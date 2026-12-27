@@ -1,0 +1,3 @@
+#!/bin/sh
+# Nothing is committed that fails lint, types or tests.
+exec npm run check

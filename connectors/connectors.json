@@ -1,0 +1,10 @@
+[
+  { "id": "gmail", "name": "Gmail", "description": "Email threads with labels, senders and dates" },
+  { "id": "outlook", "name": "Outlook", "description": "Customer care email threads, sorted by topic" },
+  { "id": "slack", "name": "Slack", "description": "Channel threads where decisions and feedback live" },
+  { "id": "salesforce", "name": "Salesforce", "description": "Customer cases with the reason each was filed under" },
+  { "id": "zendesk", "name": "Zendesk", "description": "Support tickets with the customer’s own words" },
+  { "id": "sap", "name": "SAP", "description": "Materials, stock, prices and purchase orders" },
+  { "id": "workday", "name": "Workday", "description": "Workers, purchase requisitions and expense reports" },
+  { "id": "github", "name": "GitHub", "description": "Commits and pull requests with their changes" }
+]

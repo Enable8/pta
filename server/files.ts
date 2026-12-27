@@ -1,0 +1,50 @@
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
+import type { Validator } from '@earendil-works/pi-schema';
+import { read } from './shapes.ts';
+
+export const ROOT = resolve(import.meta.dirname, '..');
+export const DATA = resolve(process.env.DATA_DIR ?? join(ROOT, 'data'));
+
+/** Null: there is no such file. */
+export const readJson = <T>(path: string, shape: Validator<T>): T | null => (existsSync(path) ? read(shape, JSON.parse(readFileSync(path, 'utf8')), path) : null);
+
+/** Written beside the target and renamed, so a crash never leaves half a file. */
+export function write(path: string, text: string, mode?: number): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(`${path}.tmp`, text, mode === undefined ? {} : { mode });
+  renameSync(`${path}.tmp`, path);
+}
+export const writeJson = (path: string, value: unknown, mode?: number): void => write(path, `${JSON.stringify(value, null, 2)}\n`, mode);
+
+export const readJsonl = <T>(path: string, shape: Validator<T>): Array<T> =>
+  existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line, n) => read(shape, JSON.parse(line), `${path}, line ${n + 1}`)) : [];
+export const toJsonl = (rows: ReadonlyArray<unknown>): string => rows.map((row) => `${JSON.stringify(row)}\n`).join('');
+
+export const folders = (path: string): Array<string> =>
+  existsSync(path) ? readdirSync(path, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : [];
+
+/** Names come from a model or a URL, so they may never leave their folder. */
+export function safeName(name: string): string {
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) { throw new Error(`"${name}" is not a valid name. Use lowercase letters, digits and hyphens.`); }
+  return name;
+}
+export function inside(base: string, path: string): string {
+  const full = resolve(base, path);
+  if (!full.startsWith(resolve(base) + sep)) { throw new Error(`"${path}" is outside its folder.`); }
+  return full;
+}
+
+/** A markdown file with simple `key: value` lines on top. */
+export function readMarkdown(path: string): { meta: Record<string, string>; body: string } {
+  const text = readFileSync(path, 'utf8');
+  const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text);
+  if (!match) { throw new Error(`${path} has no front matter.`); }
+  const meta: Record<string, string> = {};
+  for (const line of match[1].split('\n')) {
+    const at = line.indexOf(':');
+    if (at > 0) { meta[line.slice(0, at).trim()] = line.slice(at + 1).trim(); }
+  }
+  return { meta, body: match[2].trim() };
+}
+export const listOf = (text: string | undefined): Array<string> => (text ?? '').split(',').map((s) => s.trim()).filter(Boolean);

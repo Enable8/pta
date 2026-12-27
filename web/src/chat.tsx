@@ -1,0 +1,98 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { agentsShape, datasetsShape, messageOf, runDetailsShape, stringIn } from '../../server/shapes.ts';
+import type { ChatInfo } from '../../server/shapes.ts';
+import { Conversations, mainOf, send, useApi, useConversations } from './api.ts';
+import { DatasetBody } from './datasets.tsx';
+import { Icon } from './icons.tsx';
+import { Training, TryIt } from './run.tsx';
+import { STEPS, currentOf, finishedOf } from './steps.ts';
+import type { StepId } from './steps.ts';
+import { Board, JobRow, JobView, Talk, doing, jobsOf } from './work.tsx';
+
+/** Stays at the end while something is written, unless the person scrolled up. */
+function Scroll({ children, follow, className }: { children: ReactNode; follow: unknown; className: string }) {
+  const box = useRef<HTMLDivElement>(null), end = useRef(true);
+  useLayoutEffect(() => { if (end.current && box.current) { box.current.scrollTop = box.current.scrollHeight; } }, [follow]);
+  return <div className={className} ref={box} onScroll={(e) => { const b = e.currentTarget; end.current = b.scrollHeight - b.scrollTop - b.clientHeight < 80; }}>{children}</div>;
+}
+
+export function Composer({ onSend, onStop, busy = false, hint, big = false, text, setText, children }: { onSend: (text: string) => Promise<void>; onStop?: () => void; busy?: boolean; hint: string; big?: boolean; text: string; setText: (text: string) => void; children?: ReactNode }) {
+  const [error, fail] = useState<string | null>(null), [sending, setSending] = useState(false), area = useRef<HTMLTextAreaElement>(null);
+  const typed = text.trim() !== '';
+  useLayoutEffect(() => { const a = area.current; if (a) { a.style.height = 'auto'; a.style.height = `${a.scrollHeight}px`; } }, [text]);
+  const submit = async () => {
+    if (!typed || sending) { return; }
+    setSending(true); fail(null);
+    try { await onSend(text); setText(''); } catch (error_) { fail(messageOf(error_)); } finally { setSending(false); }
+  };
+  return (
+    <form className={big ? 'box is-big' : 'box'} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <textarea ref={area} autoFocus aria-label="Message" rows={big ? 3 : 1} value={text} placeholder={hint} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); } }} />
+      <div className="box-foot">
+        {children}
+        {error && <p className="error" role="alert">{error}</p>}
+        {busy && onStop && <button type="button" className="go is-quiet" onClick={onStop}><Icon name="stop" />Stop</button>}
+        <button type="submit" className={typed ? 'go is-ready' : 'go'} disabled={!typed || sending} aria-label={big ? 'Start' : 'Send'} aria-busy={sending || undefined}>{typed && big && 'Start'}<Icon name="up" /></button>
+      </div>
+    </form>
+  );
+}
+
+type Beside = { kind: 'team' } | { kind: 'job'; call: string } | { kind: 'step'; step: StepId } | { kind: 'dataset'; name: string; task?: string | undefined } | null;
+export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined }) {
+  const all = useConversations(id), { items, live, ready } = mainOf(all), { data: agents } = useApi('/team', agentsShape);
+  const [beside, show] = useState<Beside>({ kind: 'team' }), [error, fail] = useState<string | null>(null), [text, setText] = useState('');
+  const jobs = useMemo(() => jobsOf(items, live), [items, live]), agent = (which: string) => agents?.find((a) => a.id === which);
+  const job = beside?.kind === 'job' ? jobs.find((j) => j.call === beside.call) : undefined, working = jobs.filter((j) => j.state === 'working');
+  const act = (path: string, body: unknown = {}) => { fail(null); send(`/chats/${id}/${path}`, body).catch((error_: unknown) => fail(messageOf(error_))); };
+  const dataset = (name: string) => show({ kind: 'dataset', name });
+  const told = useMemo(() => finishedOf(items), [items]), { data: run } = useApi(told.run ? `/runs/${told.run}` : null, runDetailsShape, 3000);
+  const done = run?.status === 'trained' ? { ...told, training: { result: '', name: run.id } } : told, current = currentOf(done);
+  const openStep = (step: StepId) => { const name = done[step]?.name; if (step === 'dataset' && name) { dataset(name); } else if (done[step] || step === 'try' || (step === 'training' && run)) { show({ kind: 'step', step }); } else { show({ kind: 'team' }); } };
+  const pane = useRef<HTMLDivElement>(null), where = JSON.stringify(beside);
+  useEffect(() => { pane.current?.scrollTo(0, 0); }, [where]);
+  const questions = live.calls.filter((c) => c.status === 'sleeping' && c.task !== null && stringIn(c.details, 'question'));
+  const made = new Set(new Set(items.flatMap((i) => (i.type === 'assistant' ? i.blocks.flatMap((b) => (b.type === 'text' ? [...b.text.matchAll(/`([a-z0-9][a-z0-9-]+)`/g)].map((m) => m[1]) : [])) : []))));
+  const { data: known } = useApi('/datasets', datasetsShape, 4000), ours = (known ?? []).filter((d) => made.has(d.name) || jobs.some((j) => j.task.includes(d.name)));
+  return (
+    <Conversations value={all}><div className={beside ? 'project has-pane' : 'project'}>
+      <header className="head">
+        <h1>{info?.title}</h1>
+        <ol className="path">{STEPS.map(([step, name], n) => <li key={step} aria-current={step === current ? 'step' : undefined}>{n > 0 && <Icon name="right" size={12} />}<button type="button" disabled={!done[step] && step !== current} onClick={() => openStep(step)}>{done[step] ? <Icon name="tick" size={14} /> : step === current && <i className="dot" />}{name}</button></li>)}</ol>
+        {!beside && <button type="button" className="tool" aria-label="Show the team" title="Show the team" onClick={() => show({ kind: 'team' })}><Icon name="side" /></button>}
+      </header>
+      <main className="conversation">
+        <Scroll className="conversation-scroll" follow={[items, live]}>
+          <div className="talk">
+            <Talk items={items} live={live} who="Lead" onDataset={dataset} job={(call) => { const it = jobs.find((j) => j.call === call); return it && <JobRow card job={it} agent={agent(it.agent)} onOpen={() => show({ kind: 'job', call })} />; }} />
+            {questions.map((c) => <section className="card asks" key={c.id}><p className="card-question">{stringIn(c.details, 'question')}</p><div className="buttons"><button type="button" className="btn is-main" onClick={() => act('approve', { task: c.task, yes: true })}>Yes, start it</button><button type="button" className="btn" onClick={() => act('approve', { task: c.task, yes: false })}>No</button></div></section>)}
+            {live.note && <p className="error">{live.note}</p>}{error && <p className="error" role="alert">{error}</p>}
+          </div>
+        </Scroll>
+        <div className="foot">
+          {ready && (questions.length ? <p className="now is-you"><i className="dot" />A question waits for you</p>
+            : live.busy ? <p className="now"><i className="dot is-on" /><span className="shimmer">{working.length ? `${working.map((j) => agent(j.agent)?.name).join(' and ')} ${working.length === 1 ? 'is' : 'are'} working` : doing(items, live)}</span><button type="button" className="link" onClick={() => show(working.length === 1 ? { kind: 'job', call: working[0].call } : { kind: 'team' })}>See the work</button></p> : null)}
+          <Composer busy={live.busy} hint={live.busy ? 'Add something while they work' : 'Ask, or say what should be different'} text={text} setText={setText} onStop={() => act('stop')} onSend={(t) => send(`/chats/${id}/messages`, { text: t })} />
+        </div>
+      </main>
+      {beside && (
+        <aside className="pane" aria-label="Beside the conversation">
+          <header className="pane-bar">
+            <div className="tabs"><button type="button" aria-pressed={beside.kind === 'team' || beside.kind === 'job'} onClick={() => show({ kind: 'team' })}>Team{working.length > 0 && <i className="dot is-on" />}</button>
+              {ours.map((d) => <button type="button" key={d.name} aria-pressed={beside.kind === 'dataset' && beside.name === d.name} onClick={() => dataset(d.name)}>{d.name}</button>)}
+              {beside.kind === 'dataset' && !ours.some((d) => d.name === beside.name) && <button type="button" aria-pressed>{beside.name}</button>}</div>
+            <button type="button" className="tool" aria-label="Close" title="Close" onClick={() => show(null)}><Icon name="cross" /></button>
+          </header>
+          <div className="pane-scroll" ref={pane}>
+            {beside.kind === 'step' ? <div className="pane-in"><header className="title"><h2>{STEPS.find(([s]) => s === beside.step)?.[1]}</h2></header>
+                {run && beside.step === 'training' ? <Training run={run} /> : run && beside.step === 'try' ? <TryIt key={run.id} run={run} /> : <p className="text">{done[beside.step]?.result}</p>}</div>
+              : beside.kind === 'dataset' ? <DatasetBody key={beside.name} name={beside.name} task={beside.task} onTask={(task) => show({ kind: 'dataset', name: beside.name, task })} />
+              : job && job.conversation !== null ? <JobView key={job.call} job={job} agent={agent(job.agent)} onBack={() => show({ kind: 'team' })} onDataset={dataset} />
+              : agents && <Board agents={agents} jobs={jobs} items={items} live={live} onOpen={(j) => show({ kind: 'job', call: j.call })} />}
+          </div>
+        </aside>
+      )}
+    </div></Conversations>
+  );
+}

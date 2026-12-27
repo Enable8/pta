@@ -1,0 +1,38 @@
+import type { ReactNode } from 'react';
+
+/** On a 16 pixel grid with a 1.6 stroke. Decorative: the words beside them carry the meaning. */
+const PATHS = {
+  tick: <path d="M3 8.6 6.4 12 13 4.6" />,
+  cross: <path d="M4 4l8 8M12 4l-8 8" />,
+  fill: <path d="M11.6 11.6 4.6 4.6M4.4 9.8V4.4h5.4" />,
+  back: <path d="M13 8H3.5M7.2 4.2 3.4 8l3.8 3.8" />,
+  down: <path d="M3.8 6.2 8 10.4l4.2-4.2" />,
+  right: <path d="M6.2 3.8 10.4 8l-4.2 4.2" />,
+  stop: <rect x="4.4" y="4.4" width="7.2" height="7.2" rx="1.2" />,
+  sheet: <><path d="M4 2.8h5.4L12.4 5.8v7.4H4z" /><path d="M6.2 8h4M6.2 10.4h4" /></>,
+  plus: <path d="M8 3.4v9.2M3.4 8h9.2" />,
+  up: <path d="M8 12.6V3.6M4.2 7.2 8 3.4l3.8 3.8" />,
+  data: <><ellipse cx="8" cy="4.2" rx="4.8" ry="1.9" /><path d="M3.2 4.2v7.6c0 1 2.1 1.9 4.8 1.9s4.8-.9 4.8-1.9V4.2" /><path d="M3.2 8c0 1 2.1 1.9 4.8 1.9s4.8-.9 4.8-1.9" /></>,
+  model: <><path d="M8 2.2 13 5v6l-5 2.8L3 11V5z" /><path d="M3.2 5.1 8 7.8l4.8-2.7M8 7.8v5.8" /></>,
+  plug: <><path d="M6 2.4v3.2M10 2.4v3.2" /><path d="M4.2 5.6h7.6v2a3.8 3.8 0 0 1-7.6 0z" /><path d="M8 11.4v2.2" /></>,
+  train: <><rect x="4.4" y="4.4" width="7.2" height="7.2" rx="1.4" /><path d="M6.4 2.2v2.2M9.6 2.2v2.2M6.4 11.6v2.2M9.6 11.6v2.2M2.2 6.4h2.2M2.2 9.6h2.2M11.6 6.4h2.2M11.6 9.6h2.2" /></>,
+  side: <><rect x="2.4" y="3" width="11.2" height="10" rx="2" /><path d="M6.2 3v10" /></>,
+} satisfies Record<string, ReactNode>;
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
+  return <svg className="icon" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{PATHS[name]}</svg>;
+}
+
+/** The mark: six cases, one of them waiting for you. */
+export function Mark({ size = 24 }: { size?: number }) {
+  return (
+    <svg className="mark-logo" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <g fill="currentColor">
+        <rect x="2" y="3" width="5" height="8" rx="1" opacity=".42" /><rect x="9.5" y="3" width="5" height="8" rx="1" /><rect x="17" y="3" width="5" height="8" rx="1" opacity=".42" />
+        <rect x="2" y="13" width="5" height="8" rx="1" /><rect x="9.5" y="13" width="5" height="8" rx="1" />
+      </g>
+      <rect x="17" y="13" width="5" height="8" rx="1" fill="var(--marker)" />
+    </svg>
+  );
+}

@@ -1,0 +1,153 @@
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context';
+import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
+import { arr, compile, lit, map, num, obj, opt, str, union, unknown } from '@earendil-works/pi-schema';
+import { Harness, LiveDoc, createRegistry } from '@earendil-works/pi-durable';
+import type { Conversation, ConversationId, ConversationView, EntryRecord, TaskId } from '@earendil-works/pi-durable';
+import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
+import { DATA, folders, readJson, safeName, writeJson } from './files.ts';
+import { modelOf, models } from './models.ts';
+import { chatShape, json, numberIn, open as more, read } from './shapes.ts';
+import type { Block, Chat, ChatInfo, Choice, Item, Live, Update } from './shapes.ts';
+import { LEAD } from './team.ts';
+import { Approval, Tools, setup } from './tools.ts';
+
+const registry = createRegistry();
+registry.install(Tools);
+
+interface Open { harness: Harness; root: Conversation }
+const HOME = join(DATA, 'chats');
+const open = new Map<string, Promise<Open>>();
+
+export const listChats = (): Array<Chat> => folders(HOME).map((id) => readJson(join(HOME, id, 'chat.json'), chatShape)).filter((c) => c !== null).sort((a, b) => b.created.localeCompare(a.created));
+/** What the person can choose for the lead of a new chat: `models` in agents/lead.md, its own model first. */
+export const choices = (): Array<Choice> => [...new Set([LEAD.model, ...LEAD.models])].map((id) => { const { provider, modelId } = modelOf(id); return { id, name: models.getModel(provider, modelId)?.name ?? modelId }; });
+export function createChat(first: string, model?: string): Chat {
+  if (model !== undefined && !choices().some((c) => c.id === model)) { throw new Error('There is no such model to choose.'); }
+  const line = first.trim().split('\n')[0], chat = { id: randomUUID(), title: line.length > 60 ? `${line.slice(0, 57)}...` : line, created: new Date().toISOString(), ...(model === undefined ? null : { model }) };
+  writeJson(join(HOME, chat.id, 'chat.json'), chat);
+  return chat;
+}
+/** Each chat is one Pi Durable session in one SQLite file: the conversation with the lead and those of the team. */
+export function openChat(id: string): Promise<Open> {
+  const known = open.get(safeName(id));
+  if (known) { return known; }
+  const chat = listChats().find((c) => c.id === id);
+  if (!chat) { throw new Error('There is no such chat.'); }
+  const opening = (async () => {
+    mkdirSync(join(HOME, id), { recursive: true });
+    const harness = await Harness.open(await openNodeSqliteStorage(join(HOME, id, 'session.sqlite')), {
+      models, registry, identity: { attribution: null, client: 'groundwork' }, onReport: (report) => console.error(`[${id.slice(0, 8)}]`, report.kind, report.error),
+    }, context);
+    const root = await harness.root(context, { agent: setup(LEAD, chat.model) });
+    // An old chat gets the lead as it is written today.
+    await root.configure(setup(LEAD, chat.model), context);
+    harness.resume();
+    return { harness, root };
+  })();
+  open.set(id, opening);
+  opening.catch(() => open.delete(id));
+  return opening;
+}
+/** For the menu: what each chat is doing now, and how many of the team work for it. */
+export const chatStates = (): Promise<Array<ChatInfo>> => Promise.all(listChats().map(async (chat): Promise<ChatInfo> => {
+  try {
+    const { harness, root } = await openChat(chat.id), live = await harness.snapshot(LiveDoc, root.id, context), calls = (live?.tools ?? []).filter((t) => t.status !== 'done');
+    return { ...chat, state: calls.some((t) => t.status === 'sleeping') ? 'asks' : live?.run ? 'working' : 'rests', agents: calls.filter((t) => t.name === 'delegate').length };
+  } catch { return { ...chat, state: 'rests', agents: 0 }; }
+}));
+export async function closeAll(): Promise<void> {
+  await Promise.allSettled([...open.values()].map(async (chat) => (await chat).harness.close(context)));
+}
+export async function send(id: string, text: string): Promise<void> {
+  await (await openChat(id)).root.submit({ type: 'input', content: text, whenBusy: 'steer' }, context);
+}
+export const stop = async (id: string): Promise<void> => { await (await openChat(id)).root.abort(context); };
+// Ids are plain numbers with a name in their type. Whether one exists is for the harness to say.
+const isTask = (id: number): id is TaskId => Number.isSafeInteger(id);
+const isConversation = (id: number): id is ConversationId => Number.isSafeInteger(id);
+export async function approve(id: string, task: number, yes: boolean): Promise<string> {
+  if (!isTask(task)) { throw new Error('There is no such question.'); }
+  return (await openChat(id)).harness.signal(task, Approval, 'answer', { yes }, context);
+}
+export async function removeChat(id: string): Promise<void> {
+  const chat = await openChat(id);
+  await chat.root.abort(context, { background: true });
+  await chat.harness.close(context);
+  open.delete(id);
+  rmSync(join(HOME, safeName(id)), { recursive: true });
+}
+
+// What the page gets
+
+/** The parts of Pi Durable's documents that are shown. */
+const part = union([obj({ type: lit('text'), text: str() }, more), obj({ type: lit('thinking'), thinking: str() }, more), obj({ type: lit('toolCall'), id: str(), name: str(), arguments: map(json) }, more)]);
+const liveDoc = compile(obj({
+  run: opt(unknown()),
+  generation: opt(obj({ message: opt(obj({ content: arr(part) }, more)), retry: opt(obj({ error: str() }, more)) }, more)),
+  tools: opt(arr(obj({ callId: str(), name: str(), taskId: opt(num()), status: str(), details: opt(json) }, more))),
+  runFailure: opt(obj({ reason: str(), detail: opt(str()) }, more)),
+}, more));
+const usageDoc = compile(obj({ models: opt(map(obj({ cost: opt(obj({ total: opt(num()) }, more)) }, more))) }, more));
+
+const blocksOf = (message: Pick<AssistantMessage, 'content'>): Array<Block> => message.content.flatMap((c): Array<Block> =>
+  c.type === 'text' ? [{ type: 'text', text: c.text }] : c.type === 'thinking' ? (c.thinking ? [{ type: 'thinking', text: c.thinking }] : []) : c.type === 'toolCall' ? [{ type: 'call', id: c.id, name: c.name, args: c.arguments }] : []);
+const textOf = (content: Message['content']): string => (typeof content === 'string' ? content : content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n'));
+
+export function itemOf(entry: EntryRecord): Item | null {
+  const message = entry.model?.[0], id = entry.id as number;
+  if (message?.role === 'user') { return { id, type: 'user', text: textOf(message.content) }; }
+  if (message?.role === 'assistant') { return { id, type: 'assistant', blocks: blocksOf(message), error: message.stopReason === 'error' ? message.errorMessage ?? 'The model did not answer.' : null }; }
+  if (message?.role === 'toolResult') { return { id, type: 'result', call: message.toolCallId, text: textOf(message.content).slice(0, 20_000), failed: message.isError, details: message.details ?? null }; }
+  return null;
+}
+export function liveOf(view: ConversationView): Live {
+  const live = read(liveDoc, view.docs['pi.live'] ?? {}, 'The state of the conversation'), retry = live.generation?.retry, failure = live.runFailure;
+  const usage = Object.values(read(usageDoc, view.docs['pi.usage'] ?? {}, 'The usage of the conversation').models ?? {});
+  return {
+    busy: live.run !== undefined,
+    blocks: live.generation?.message ? blocksOf(live.generation.message) : [],
+    calls: (live.tools ?? []).filter((t) => t.status !== 'done').map((t) => ({ id: t.callId, task: t.taskId ?? null, status: t.status, details: t.details ?? null })),
+    note: retry ? `Trying again: ${retry.error}` : failure && failure.reason !== 'aborted' ? failure.detail ?? failure.reason : null,
+    cost: usage.reduce((sum, u) => sum + (u.cost?.total ?? 0), 0),
+  };
+}
+/** Sends all items first, then only what is new. Entries never change, so nothing has to be sent twice. */
+export async function follow(id: string, conversation: number | null, push: (update: Update) => Promise<void>): Promise<() => Promise<void>> {
+  const { harness, root } = await openChat(id);
+  const it = conversation === null ? root : isConversation(conversation) ? await harness.conversation(conversation, context) : undefined;
+  if (!it) { throw new Error('There is no such conversation.'); }
+  const watch = await it.watch(context, { min: 5000, max: 10_000 });
+  let last = -1;
+  const update = (view: ConversationView): Update => {
+    const fresh = view.entries.filter((e) => (e.id as number) > last);
+    last = (view.entries.at(-1)?.id as number | undefined) ?? last;
+    return { items: fresh.map(itemOf).filter((i) => i !== null), live: liveOf(view) };
+  };
+  await push(update(watch.value));
+  watch.start(async (call) => { if (call.kind === 'value') {await push(update(call.value)); } });
+  return async () => { await watch.stop(); };
+}
+/** The chat and all the work handed out in it, over one connection: a browser allows only six to one address. */
+export async function followAll(id: string, push: (update: Update & { conversation: number | null }) => Promise<void>): Promise<() => Promise<void>> {
+  const stops = new Map<number | null, Promise<() => Promise<void>>>();
+  let ended = false;
+  const add = (conversation: number | null) => {
+    if (ended || stops.has(conversation)) { return; }
+    const stop = follow(id, conversation, async (update) => {
+      await push({ ...update, conversation });
+      if (conversation !== null) { return; }
+      for (const { details } of [...update.items.filter((i) => i.type === 'result'), ...update.live.calls]) {
+        const made = numberIn(details, 'conversation');
+        if (made !== undefined) { add(made); }
+      }
+    });
+    stops.set(conversation, stop);
+    if (conversation !== null) { stop.catch((error: unknown) => console.error('Work cannot be followed:', error)); }
+  };
+  add(null);
+  await stops.get(null);
+  return async () => { ended = true; await Promise.allSettled([...stops.values()].map(async (stop) => (await stop)())); };
+}

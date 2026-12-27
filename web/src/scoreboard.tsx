@@ -1,0 +1,71 @@
+import { useState } from 'react';
+import { scoreboardShape } from '../../server/shapes.ts';
+import type { Kind, Place } from '../../server/shapes.ts';
+import { useApi } from './api.ts';
+import { Back, Failed } from './bits.tsx';
+import { Icon } from './icons.tsx';
+
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+const time = (seconds: number) => (seconds < 10 ? `${seconds.toFixed(1)} s` : seconds < 90 ? `${Math.round(seconds)} s` : `${(seconds / 60).toFixed(1)} min`);
+const money = (usd: number) => (usd > 0 && usd < 0.01 ? `$${usd.toPrecision(2)}` : `$${usd.toFixed(2)}`);
+
+/** How models did on a dataset: success against cost and against time, and a table with the best first. */
+export function Scoreboard({ dataset, kind, onBack }: { dataset: string; kind: Kind; onBack: () => void }) {
+  const { data, error } = useApi(`/datasets/${dataset}/scores`, scoreboardShape, 4000), [chosen, choose] = useState<number | null>(null), [over, point] = useState<string | null>(null);
+  const shown = data?.versions.find((v) => v.number === chosen) ?? data?.versions[0], places = shown?.places ?? [];
+  // One answer costs too little to read, so a table counts a thousand.
+  const many = kind === 'table' ? 1000 : 1, one = kind === 'table' ? 'row' : 'task', costName = kind === 'table' ? 'Cost of 1,000 rows' : 'Cost of a task', timeName = `Time for a ${one}`;
+  return (
+    <div className="pane-in is-wide">
+      <Back to={dataset} onClick={onBack} />
+      <header className="title"><div className="title-line"><h2>Scoreboard</h2>
+        {data && data.versions.length > 1 && shown && <label className="choose"><select aria-label="Version" value={shown.number} onChange={(e) => choose(Number(e.target.value))}>{data.versions.map((v) => <option key={v.number} value={v.number}>Version {v.number}</option>)}</select><Icon name="down" size={12} /></label>}</div>
+        {data && shown && <p>Measured on version {shown.number}{shown.number === data.newest ? '' : `. The dataset is at version ${data.newest} now`}.</p>}</header><Failed error={error} />
+      {data && !shown && <p className="soft">No model has been measured yet. Ask for it in a chat, for example “Compare Sonnet and Haiku on {dataset}”.</p>}
+      {shown && <>
+        <div className="plots">
+          <Plot name={`Success and ${costName.toLowerCase()}`} places={places} value={(p) => p.cost * many} write={money} over={over} point={point} />
+          <Plot name={`Success and ${timeName.toLowerCase()}`} places={places} value={(p) => p.seconds} write={time} over={over} point={point} />
+        </div>
+        <div className="table is-scores"><table>
+          <thead><tr><th>Model</th><th>Success</th><th>{costName}</th><th>{timeName}</th><th>{kind === 'table' ? 'Rows' : 'Tasks'}</th></tr></thead>
+          <tbody>{places.map((p) => <tr key={p.model} className={over === p.model ? 'is-over' : ''} onPointerEnter={() => point(p.model)} onPointerLeave={() => point(null)}><td>{p.name}</td><td>{percent(p.success)}</td><td>{money(p.cost * many)}</td><td>{time(p.seconds)}</td><td>{p.cases}</td></tr>)}</tbody>
+        </table></div>
+        <p className="soft">{kind === 'table' ? 'Success is the share of rows with the same answer as the record.' : 'Success is the mean score the tests gave.'} Cost is at list prices; a model trained here costs nothing to ask.</p>
+      </>}
+    </div>
+  );
+}
+
+const W = 440, H = 270, LEFT = 40, RIGHT = 16, TOP = 14, BOTTOM = 28;
+/** Round steps from zero to just past the largest value. */
+function ticksTo(most: number): Array<number> {
+  if (most <= 0) { return [0, 1]; }
+  const rough = most / 3, ten = 10 ** Math.floor(Math.log10(rough)), step = ([1, 2, 5, 10].find((n) => n * ten >= rough) ?? 10) * ten;
+  return Array.from({ length: Math.ceil((most * 1.02) / step) + 1 }, (_, n) => n * step);
+}
+interface PlotProps { name: string; places: Array<Place>; value: (place: Place) => number; write: (value: number) => string; over: string | null; point: (model: string | null) => void }
+function Plot({ name, places, value, write, over, point }: PlotProps) {
+  const ticks = ticksTo(Math.max(...places.map(value))), end = ticks.at(-1) ?? 1;
+  const x = (v: number) => LEFT + (v / end) * (W - LEFT - RIGHT), y = (share: number) => TOP + (1 - share) * (H - TOP - BOTTOM);
+  // The higher dot is named first. A name that would touch another one moves down, and is left to the pointer when there is no room.
+  const taken: Array<{ x: number; y: number; w: number }> = places.map((p) => ({ x: x(value(p)) - 6, y: y(p.success), w: 12 }));
+  const dots = places.map((p) => {
+    const cx = x(value(p)), cy = y(p.success), w = p.name.length * 6.4, left = cx + 10 + w > W;
+    const spot = [0, 14, -14, 28, -28].map((off) => ({ x: left ? cx - 10 - w : cx + 10, y: cy + off, w })).find((s) => s.y > TOP - 6 && s.y < H - BOTTOM && taken.every((t) => Math.abs(t.y - s.y) >= 13 || t.x + t.w <= s.x || s.x + s.w <= t.x));
+    if (spot) { taken.push(spot); }
+    return { p, cx, cy, left, label: spot?.y ?? null };
+  });
+  const at = dots.find((d) => d.p.model === over);
+  return (
+    <figure className="plot"><figcaption>{name}</figcaption>
+      <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${name}. The table below has the same numbers.`}>
+        {[0, 0.25, 0.5, 0.75, 1].map((share) => <g key={share}><line x1={LEFT} x2={W - RIGHT} y1={y(share)} y2={y(share)} /><text x={LEFT - 8} y={y(share) + 4} textAnchor="end">{percent(share)}</text></g>)}
+        {ticks.map((t) => <text key={t} x={x(t)} y={H - 8} textAnchor="middle">{write(t)}</text>)}
+        {dots.map(({ p, cx, cy, left, label }) => <g key={p.model} className={over === null || over === p.model ? 'dot-of' : 'dot-of is-dim'} tabIndex={0} role="img" aria-label={`${p.name}: ${percent(p.success)}, ${write(value(p))}`} onPointerEnter={() => point(p.model)} onPointerLeave={() => point(null)} onFocus={() => point(p.model)} onBlur={() => point(null)}>
+          <circle className="hit" cx={cx} cy={cy} r="14" /><circle className="spot" cx={cx} cy={cy} r="5" />{label !== null && <text className="named" x={left ? cx - 10 : cx + 10} y={label + 4} textAnchor={left ? 'end' : 'start'}>{p.name}</text>}</g>)}
+      </svg>
+      {at && <div className={at.cy < H / 2 ? 'tip is-below' : 'tip'} style={{ left: `${(at.cx / W) * 100}%`, top: `${(at.cy / H) * 100}%` }}><b>{percent(at.p.success)}, {write(value(at.p))}</b><span>{at.p.name}</span></div>}
+    </figure>
+  );
+}

@@ -1,0 +1,222 @@
+{"id":"W-1","type":"worker","name":"Yaro Elvenny","role":"Head of Kitchen","team":"Test Kitchen","manager":"Vesna Jesprey"}
+{"id":"W-2","type":"worker","name":"Oren Hartlune","role":"Senior Recipe Developer","team":"Test Kitchen","manager":"Yaro Elvenny"}
+{"id":"W-3","type":"worker","name":"Quill Brennoch","role":"Senior Recipe Developer","team":"Test Kitchen","manager":"Yaro Elvenny"}
+{"id":"W-4","type":"worker","name":"Uma Marrowel","role":"Senior Recipe Developer","team":"Test Kitchen","manager":"Yaro Elvenny"}
+{"id":"W-5","type":"worker","name":"Lumi Silverane","role":"Recipe Developer","team":"Test Kitchen","manager":"Yaro Elvenny"}
+{"id":"W-6","type":"worker","name":"Quill Jesprey","role":"Recipe Developer","team":"Test Kitchen","manager":"Yaro Elvenny"}
+{"id":"W-7","type":"worker","name":"Dovid Netherby","role":"Recipe Developer","team":"Test Kitchen","manager":"Yaro Elvenny"}
+{"id":"W-8","type":"worker","name":"Ilse Ostrevan","role":"Recipe Developer","team":"Test Kitchen","manager":"Yaro Elvenny"}
+{"id":"W-9","type":"worker","name":"Esra Wexmoor","role":"Recipe Developer","team":"Test Kitchen","manager":"Yaro Elvenny"}
+{"id":"W-10","type":"worker","name":"Uma Elvenny","role":"Food Stylist","team":"Test Kitchen","manager":"Yaro Elvenny"}
+{"id":"W-11","type":"worker","name":"Runa Netherby","role":"Head of Purchasing","team":"Purchasing","manager":"Vesna Jesprey"}
+{"id":"W-12","type":"worker","name":"Pilar Elvenny","role":"Buyer","team":"Purchasing","manager":"Runa Netherby"}
+{"id":"W-13","type":"worker","name":"Fenn Rusgrove","role":"Buyer","team":"Purchasing","manager":"Runa Netherby"}
+{"id":"W-14","type":"worker","name":"Sefa Dreswyck","role":"Buyer","team":"Purchasing","manager":"Runa Netherby"}
+{"id":"W-15","type":"worker","name":"Yaro Caldmoor","role":"Buyer","team":"Purchasing","manager":"Runa Netherby"}
+{"id":"W-16","type":"worker","name":"Wren Yarrowin","role":"Purchasing Assistant","team":"Purchasing","manager":"Runa Netherby"}
+{"id":"W-17","type":"worker","name":"Bram Pellworth","role":"Purchasing Assistant","team":"Purchasing","manager":"Runa Netherby"}
+{"id":"W-18","type":"worker","name":"Yaro Glenmoss","role":"Head of Food Safety","team":"Food Safety","manager":"Vesna Jesprey"}
+{"id":"W-19","type":"worker","name":"Sefa Yarrowin","role":"Food Safety Specialist","team":"Food Safety","manager":"Yaro Glenmoss"}
+{"id":"W-20","type":"worker","name":"Vesna Yarrowin","role":"Food Safety Specialist","team":"Food Safety","manager":"Yaro Glenmoss"}
+{"id":"W-21","type":"worker","name":"Gita Averlind","role":"Food Safety Specialist","team":"Food Safety","manager":"Yaro Glenmoss"}
+{"id":"W-22","type":"worker","name":"Lumi Wexmoor","role":"Head of Customer Care","team":"Customer Care","manager":"Vesna Jesprey"}
+{"id":"W-23","type":"worker","name":"Adia Ostrevan","role":"Customer Care Specialist","team":"Customer Care","manager":"Lumi Wexmoor"}
+{"id":"W-24","type":"worker","name":"Kofi Ostrevan","role":"Customer Care Specialist","team":"Customer Care","manager":"Lumi Wexmoor"}
+{"id":"W-25","type":"worker","name":"Bram Farrowby","role":"Customer Care Specialist","team":"Customer Care","manager":"Lumi Wexmoor"}
+{"id":"W-26","type":"worker","name":"Nadja Ostrevan","role":"Customer Care Specialist","team":"Customer Care","manager":"Lumi Wexmoor"}
+{"id":"W-27","type":"worker","name":"Vesna Umberley","role":"Customer Care Specialist","team":"Customer Care","manager":"Lumi Wexmoor"}
+{"id":"W-28","type":"worker","name":"Kofi Caldmoor","role":"Customer Care Specialist","team":"Customer Care","manager":"Lumi Wexmoor"}
+{"id":"W-29","type":"worker","name":"Wren Farrowby","role":"Customer Care Specialist","team":"Customer Care","manager":"Lumi Wexmoor"}
+{"id":"W-30","type":"worker","name":"Pilar Caldmoor","role":"Customer Care Specialist","team":"Customer Care","manager":"Lumi Wexmoor"}
+{"id":"W-31","type":"worker","name":"Vesna Jesprey","role":"Head of Operations","team":"Operations","manager":null}
+{"id":"W-32","type":"worker","name":"Hanno Dreswyck","role":"Shift Lead","team":"Operations","manager":"Vesna Jesprey"}
+{"id":"W-33","type":"worker","name":"Mirek Vantrice","role":"Shift Lead","team":"Operations","manager":"Vesna Jesprey"}
+{"id":"W-34","type":"worker","name":"Esra Jesprey","role":"Shift Lead","team":"Operations","manager":"Vesna Jesprey"}
+{"id":"W-35","type":"worker","name":"Ilse Elvenny","role":"Shift Lead","team":"Operations","manager":"Vesna Jesprey"}
+{"id":"W-36","type":"worker","name":"Esra Ivermay","role":"Pantry Specialist","team":"Operations","manager":"Vesna Jesprey"}
+{"id":"W-37","type":"worker","name":"Yaro Vantrice","role":"Pantry Specialist","team":"Operations","manager":"Vesna Jesprey"}
+{"id":"W-38","type":"worker","name":"Fenn Pellworth","role":"Pantry Specialist","team":"Operations","manager":"Vesna Jesprey"}
+{"id":"W-39","type":"worker","name":"Quill Wexmoor","role":"Pantry Specialist","team":"Operations","manager":"Vesna Jesprey"}
+{"id":"W-40","type":"worker","name":"Yaro Farrowby","role":"Pantry Specialist","team":"Operations","manager":"Vesna Jesprey"}
+{"id":"W-41","type":"worker","name":"Hanno Averlind","role":"Pantry Specialist","team":"Operations","manager":"Vesna Jesprey"}
+{"id":"W-42","type":"worker","name":"Bram Glenmoss","role":"Head of Technology","team":"Technology","manager":"Vesna Jesprey"}
+{"id":"W-43","type":"worker","name":"Bram Netherby","role":"Software Engineer","team":"Technology","manager":"Bram Glenmoss"}
+{"id":"W-44","type":"worker","name":"Ilse Silverane","role":"Software Engineer","team":"Technology","manager":"Bram Glenmoss"}
+{"id":"W-45","type":"worker","name":"Gita Ostrevan","role":"Software Engineer","team":"Technology","manager":"Bram Glenmoss"}
+{"id":"W-46","type":"worker","name":"Mirek Wexmoor","role":"Software Engineer","team":"Technology","manager":"Bram Glenmoss"}
+{"id":"W-47","type":"worker","name":"Quill Elvenny","role":"Menu Planner","team":"Test Kitchen","manager":"Yaro Elvenny"}
+{"id":"W-48","type":"worker","name":"Adia Silverane","role":"Menu Planner","team":"Test Kitchen","manager":"Yaro Elvenny"}
+{"id":"A-1","type":"Requisition","date":"2026-06-30T16:45:13.000Z","title":"Requisition 10002201: Gochujang, USD 3,128.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-2","type":"Requisition","date":"2026-06-30T17:59:36.000Z","title":"Requisition 10002202: Panko crumbs, bag, USD 6,142.00","requested_by":"Yaro Caldmoor","status":"Denied"}
+{"id":"A-3","type":"Expense Report","date":"2026-07-03T10:54:12.000Z","title":"Expense Report: Runa Netherby, USD 20.48","requested_by":"Runa Netherby","status":"Successfully Completed"}
+{"id":"A-4","type":"Requisition","date":"2026-07-05T03:01:31.000Z","title":"Requisition 10002203: Duck leg, confit, USD 6,116.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-5","type":"Requisition","date":"2026-07-06T14:23:03.000Z","title":"Requisition 10002205: Firm tofu, USD 2,897.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-6","type":"Requisition","date":"2026-07-06T15:14:11.000Z","title":"Requisition 10002204: Cod fillet, USD 17,081.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-7","type":"Requisition","date":"2026-07-07T23:00:48.000Z","title":"Requisition 10002208: Prawns, raw, USD 20,272.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-8","type":"Requisition","date":"2026-07-08T06:31:38.000Z","title":"Requisition 10002206: Chives, USD 22,646.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-9","type":"Requisition","date":"2026-07-08T08:46:02.000Z","title":"Requisition 10002207: Cream, 35 percent, USD 1,840.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-10","type":"Expense Report","date":"2026-07-08T13:02:54.000Z","title":"Expense Report: Sefa Dreswyck, USD 189.76","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-11","type":"Expense Report","date":"2026-07-10T07:54:13.000Z","title":"Expense Report: Quill Wexmoor, USD 232.77","requested_by":"Quill Wexmoor","status":"Successfully Completed"}
+{"id":"A-12","type":"Requisition","date":"2026-07-12T03:39:37.000Z","title":"Requisition 10002209: Black beans, cooked, USD 2,301.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-13","type":"Expense Report","date":"2026-07-13T13:36:26.000Z","title":"Expense Report: Sefa Dreswyck, USD 398.55","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-14","type":"Requisition","date":"2026-07-14T14:18:20.000Z","title":"Requisition 10002210: Fish sauce, USD 9,946.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-15","type":"Requisition","date":"2026-07-15T11:20:08.000Z","title":"Requisition 10002211: Chicken thigh, boneless, USD 6,012.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-16","type":"Expense Report","date":"2026-07-20T12:59:10.000Z","title":"Expense Report: Uma Elvenny, USD 344.41","requested_by":"Uma Elvenny","status":"Successfully Completed"}
+{"id":"A-17","type":"Requisition","date":"2026-07-21T11:41:45.000Z","title":"Requisition 10002212: Pumpkin seeds, USD 14,608.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-18","type":"Requisition","date":"2026-07-22T01:39:03.000Z","title":"Requisition 10002213: Olive oil, USD 7,355.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-19","type":"Expense Report","date":"2026-07-23T13:25:38.000Z","title":"Expense Report: Hanno Averlind, USD 319.58","requested_by":"Hanno Averlind","status":"Denied"}
+{"id":"A-20","type":"Requisition","date":"2026-07-26T19:05:53.000Z","title":"Requisition 10002214: Lamb mince, USD 7,552.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-21","type":"Requisition","date":"2026-07-28T01:51:00.000Z","title":"Requisition 10002216: Insulating liner, USD 7,218.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-22","type":"Requisition","date":"2026-07-28T06:44:20.000Z","title":"Requisition 10002217: Tempeh, USD 2,556.00","requested_by":"Fenn Rusgrove","status":"Denied"}
+{"id":"A-23","type":"Expense Report","date":"2026-07-28T07:44:07.000Z","title":"Expense Report: Bram Farrowby, USD 46.75","requested_by":"Bram Farrowby","status":"Successfully Completed"}
+{"id":"A-24","type":"Requisition","date":"2026-07-28T15:13:23.000Z","title":"Requisition 10002215: Limes, USD 2,253.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-25","type":"Expense Report","date":"2026-07-28T15:47:51.000Z","title":"Expense Report: Pilar Elvenny, USD 81.33","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-26","type":"Requisition","date":"2026-08-03T04:26:07.000Z","title":"Requisition 10002218: Ginger, fresh, USD 1,890.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-27","type":"Expense Report","date":"2026-08-03T08:37:16.000Z","title":"Expense Report: Pilar Caldmoor, USD 15.29","requested_by":"Pilar Caldmoor","status":"Successfully Completed"}
+{"id":"A-28","type":"Requisition","date":"2026-08-04T04:34:57.000Z","title":"Requisition 10002220: Giant couscous, USD 797.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-29","type":"Requisition","date":"2026-08-04T15:26:43.000Z","title":"Requisition 10002219: Sumac, USD 9,440.00","requested_by":"Sefa Dreswyck","status":"Denied"}
+{"id":"A-30","type":"Requisition","date":"2026-08-05T02:34:51.000Z","title":"Requisition 10002221: Beef mince, 12 percent fat, USD 7,511.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-31","type":"Requisition","date":"2026-08-05T11:03:50.000Z","title":"Requisition 10002222: Turkey mince, USD 6,723.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-32","type":"Requisition","date":"2026-08-06T03:01:34.000Z","title":"Requisition 10002223: Tempeh, USD 3,976.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-33","type":"Expense Report","date":"2026-08-06T07:24:37.000Z","title":"Expense Report: Vesna Yarrowin, USD 329.66","requested_by":"Vesna Yarrowin","status":"Successfully Completed"}
+{"id":"A-34","type":"Requisition","date":"2026-08-06T08:04:09.000Z","title":"Requisition 10002224: Rosemary, USD 4,092.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-35","type":"Expense Report","date":"2026-08-06T10:50:54.000Z","title":"Expense Report: Bram Farrowby, USD 18.24","requested_by":"Bram Farrowby","status":"Successfully Completed"}
+{"id":"A-36","type":"Requisition","date":"2026-08-09T20:18:30.000Z","title":"Requisition 10002227: Dill, USD 2,268.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-37","type":"Requisition","date":"2026-08-10T06:33:14.000Z","title":"Requisition 10002225: Ice pack, 500 g, USD 1,386.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-38","type":"Expense Report","date":"2026-08-10T12:44:15.000Z","title":"Expense Report: Hanno Averlind, USD 240.81","requested_by":"Hanno Averlind","status":"Successfully Completed"}
+{"id":"A-39","type":"Requisition","date":"2026-08-10T19:18:08.000Z","title":"Requisition 10002226: Ricotta, USD 3,213.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-40","type":"Requisition","date":"2026-08-10T21:51:37.000Z","title":"Requisition 10002228: Green olives, USD 10,748.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-41","type":"Requisition","date":"2026-08-12T21:00:16.000Z","title":"Requisition 10002229: Tuna in oil, USD 2,576.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-42","type":"Expense Report","date":"2026-08-14T07:47:18.000Z","title":"Expense Report: Gita Averlind, USD 201.67","requested_by":"Gita Averlind","status":"Successfully Completed"}
+{"id":"A-43","type":"Requisition","date":"2026-08-16T22:02:47.000Z","title":"Requisition 10002230: Honey, USD 2,144.00","requested_by":"Sefa Dreswyck","status":"Denied"}
+{"id":"A-44","type":"Requisition","date":"2026-08-17T11:44:06.000Z","title":"Requisition 10002231: Herb bag, small, USD 5,443.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-45","type":"Requisition","date":"2026-08-17T19:52:35.000Z","title":"Requisition 10002232: Duck leg, confit, USD 18,750.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-46","type":"Requisition","date":"2026-08-18T06:43:13.000Z","title":"Requisition 10002233: Tamari, USD 1,519.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-47","type":"Expense Report","date":"2026-08-20T14:37:05.000Z","title":"Expense Report: Runa Netherby, USD 435.36","requested_by":"Runa Netherby","status":"Successfully Completed"}
+{"id":"A-48","type":"Expense Report","date":"2026-08-21T14:00:13.000Z","title":"Expense Report: Uma Elvenny, USD 440.71","requested_by":"Uma Elvenny","status":"Successfully Completed"}
+{"id":"A-49","type":"Requisition","date":"2026-08-23T00:13:00.000Z","title":"Requisition 10002234: Panko crumbs, bag, USD 3,630.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-50","type":"Requisition","date":"2026-08-24T05:46:35.000Z","title":"Requisition 10002235: Soy sauce, USD 832.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-51","type":"Requisition","date":"2026-08-24T18:36:29.000Z","title":"Requisition 10002236: Jasmine rice, USD 187.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-52","type":"Requisition","date":"2026-08-26T13:29:41.000Z","title":"Requisition 10002237: Sesame seeds, USD 6,890.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-53","type":"Expense Report","date":"2026-08-26T14:56:17.000Z","title":"Expense Report: Hanno Dreswyck, USD 344.80","requested_by":"Hanno Dreswyck","status":"Successfully Completed"}
+{"id":"A-54","type":"Requisition","date":"2026-08-27T01:05:50.000Z","title":"Requisition 10002239: Tomato puree, USD 2,807.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-55","type":"Requisition","date":"2026-08-27T01:44:52.000Z","title":"Requisition 10002238: Chicken breast, USD 8,050.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-56","type":"Expense Report","date":"2026-08-27T14:11:24.000Z","title":"Expense Report: Pilar Elvenny, USD 435.40","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-57","type":"Requisition","date":"2026-08-27T14:44:49.000Z","title":"Requisition 10002240: Chicken mince, USD 4,732.00","requested_by":"Fenn Rusgrove","status":"Denied"}
+{"id":"A-58","type":"Expense Report","date":"2026-08-28T07:10:42.000Z","title":"Expense Report: Yaro Farrowby, USD 187.41","requested_by":"Yaro Farrowby","status":"Successfully Completed"}
+{"id":"A-59","type":"Expense Report","date":"2026-08-28T15:50:30.000Z","title":"Expense Report: Yaro Glenmoss, USD 184.17","requested_by":"Yaro Glenmoss","status":"Successfully Completed"}
+{"id":"A-60","type":"Requisition","date":"2026-08-30T05:58:25.000Z","title":"Requisition 10002241: Cider vinegar, USD 2,612.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-61","type":"Requisition","date":"2026-08-31T09:44:22.000Z","title":"Requisition 10002242: Herb bag, small, USD 27.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-62","type":"Expense Report","date":"2026-09-01T09:35:24.000Z","title":"Expense Report: Sefa Yarrowin, USD 451.74","requested_by":"Sefa Yarrowin","status":"Denied"}
+{"id":"A-63","type":"Requisition","date":"2026-09-03T07:21:56.000Z","title":"Requisition 10002243: Bulgur, USD 720.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-64","type":"Expense Report","date":"2026-09-04T12:27:20.000Z","title":"Expense Report: Kofi Caldmoor, USD 332.44","requested_by":"Kofi Caldmoor","status":"Successfully Completed"}
+{"id":"A-65","type":"Requisition","date":"2026-09-07T17:31:18.000Z","title":"Requisition 10002244: Curry powder, mild, USD 9,569.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-66","type":"Requisition","date":"2026-09-09T00:13:34.000Z","title":"Requisition 10002245: Olive oil, USD 4,756.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-67","type":"Expense Report","date":"2026-09-09T16:49:41.000Z","title":"Expense Report: Esra Jesprey, USD 463.04","requested_by":"Esra Jesprey","status":"Successfully Completed"}
+{"id":"A-68","type":"Requisition","date":"2026-09-10T03:42:42.000Z","title":"Requisition 10002247: Rapeseed oil, USD 5,885.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-69","type":"Requisition","date":"2026-09-10T05:01:28.000Z","title":"Requisition 10002246: Eggs, free range, USD 1,419.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-70","type":"Requisition","date":"2026-09-10T15:42:37.000Z","title":"Requisition 10002248: Almonds, flaked, USD 8,163.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-71","type":"Requisition","date":"2026-09-14T23:07:30.000Z","title":"Requisition 10002250: Garam masala, USD 19,510.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-72","type":"Requisition","date":"2026-09-15T05:15:20.000Z","title":"Requisition 10002249: Lamb mince, USD 10,429.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-73","type":"Requisition","date":"2026-09-16T05:56:08.000Z","title":"Requisition 10002251: Pork mince, USD 144.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-74","type":"Expense Report","date":"2026-09-16T07:43:23.000Z","title":"Expense Report: Hanno Dreswyck, USD 130.22","requested_by":"Hanno Dreswyck","status":"Successfully Completed"}
+{"id":"A-75","type":"Expense Report","date":"2026-09-17T08:11:06.000Z","title":"Expense Report: Uma Elvenny, USD 476.14","requested_by":"Uma Elvenny","status":"Successfully Completed"}
+{"id":"A-76","type":"Requisition","date":"2026-09-20T17:15:46.000Z","title":"Requisition 10002252: Soy sauce, USD 288.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-77","type":"Requisition","date":"2026-09-22T01:36:04.000Z","title":"Requisition 10002253: Soy sauce, USD 1,920.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-78","type":"Expense Report","date":"2026-09-22T07:36:13.000Z","title":"Expense Report: Ilse Silverane, USD 82.29","requested_by":"Ilse Silverane","status":"Successfully Completed"}
+{"id":"A-79","type":"Requisition","date":"2026-09-22T17:23:44.000Z","title":"Requisition 10002254: Kit box, four meals, USD 2,919.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-80","type":"Requisition","date":"2026-09-22T20:24:28.000Z","title":"Requisition 10002256: Gochujang, USD 4,330.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-81","type":"Requisition","date":"2026-09-22T22:30:51.000Z","title":"Requisition 10002255: Red pepper, USD 589.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-82","type":"Requisition","date":"2026-09-23T13:00:55.000Z","title":"Requisition 10002257: Haddock, smoked, USD 7,941.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-83","type":"Requisition","date":"2026-09-24T22:06:28.000Z","title":"Requisition 10002258: Merguez sausage, USD 8,059.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-84","type":"Requisition","date":"2026-09-27T12:36:47.000Z","title":"Requisition 10002259: Greek yoghurt, USD 7,377.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-85","type":"Requisition","date":"2026-09-28T06:40:51.000Z","title":"Requisition 10002260: Butter, salted, USD 10,282.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-86","type":"Requisition","date":"2026-09-28T06:48:56.000Z","title":"Requisition 10002262: Za'atar, USD 13,774.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-87","type":"Requisition","date":"2026-09-28T13:13:15.000Z","title":"Requisition 10002261: Prawns, raw, USD 18,115.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-88","type":"Requisition","date":"2026-09-28T21:17:24.000Z","title":"Requisition 10002263: Ice pack, 500 g, USD 695.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-89","type":"Requisition","date":"2026-09-29T08:20:57.000Z","title":"Requisition 10002264: Turkey mince, USD 4,388.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-90","type":"Requisition","date":"2026-09-29T23:26:22.000Z","title":"Requisition 10002266: Pork mince, USD 2,880.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-91","type":"Requisition","date":"2026-09-30T04:24:55.000Z","title":"Requisition 10002265: Pork loin, USD 12,951.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-92","type":"Requisition","date":"2026-09-30T18:47:36.000Z","title":"Requisition 10002267: Oranges, USD 1,090.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-93","type":"Requisition","date":"2026-09-30T21:15:27.000Z","title":"Requisition 10002268: Puff pastry sheet, USD 8,902.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-94","type":"Expense Report","date":"2026-10-01T10:19:39.000Z","title":"Expense Report: Pilar Elvenny, USD 102.57","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-95","type":"Requisition","date":"2026-10-01T19:39:13.000Z","title":"Requisition 10002269: Tempeh, USD 4,872.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-96","type":"Expense Report","date":"2026-10-02T07:27:27.000Z","title":"Expense Report: Yaro Glenmoss, USD 292.50","requested_by":"Yaro Glenmoss","status":"Successfully Completed"}
+{"id":"A-97","type":"Requisition","date":"2026-10-04T16:28:34.000Z","title":"Requisition 10002270: Bacon lardons, USD 182.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-98","type":"Requisition","date":"2026-10-04T17:39:51.000Z","title":"Requisition 10002271: Salmon fillet, USD 13,024.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-99","type":"Requisition","date":"2026-10-05T11:11:30.000Z","title":"Requisition 10002272: Cashews, USD 1,792.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-100","type":"Requisition","date":"2026-10-05T18:50:50.000Z","title":"Requisition 10002273: Plum tomatoes, USD 912.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-101","type":"Requisition","date":"2026-10-07T02:46:21.000Z","title":"Requisition 10002275: Haddock, smoked, USD 11,905.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-102","type":"Requisition","date":"2026-10-07T12:12:27.000Z","title":"Requisition 10002274: Brioche bun, USD 5,173.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-103","type":"Requisition","date":"2026-10-11T03:49:45.000Z","title":"Requisition 10002276: Pork mince, USD 10,647.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-104","type":"Expense Report","date":"2026-10-12T16:26:52.000Z","title":"Expense Report: Hanno Dreswyck, USD 219.92","requested_by":"Hanno Dreswyck","status":"Successfully Completed"}
+{"id":"A-105","type":"Requisition","date":"2026-10-13T02:36:31.000Z","title":"Requisition 10002277: Almonds, flaked, USD 5,956.00","requested_by":"Sefa Dreswyck","status":"Denied"}
+{"id":"A-106","type":"Requisition","date":"2026-10-16T01:10:37.000Z","title":"Requisition 10002278: Sea salt flakes, USD 1,586.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-107","type":"Requisition","date":"2026-10-19T01:27:56.000Z","title":"Requisition 10002279: Jasmine rice, USD 2,194.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-108","type":"Expense Report","date":"2026-10-19T11:57:47.000Z","title":"Expense Report: Fenn Pellworth, USD 276.91","requested_by":"Fenn Pellworth","status":"Successfully Completed"}
+{"id":"A-109","type":"Requisition","date":"2026-10-21T00:21:25.000Z","title":"Requisition 10002281: Haddock, smoked, USD 24,337.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-110","type":"Requisition","date":"2026-10-21T05:59:24.000Z","title":"Requisition 10002280: Pork loin, USD 3,354.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-111","type":"Requisition","date":"2026-10-21T23:35:44.000Z","title":"Requisition 10002282: Peas, frozen, USD 2,749.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-112","type":"Requisition","date":"2026-10-25T10:21:52.000Z","title":"Requisition 10002283: Flatbread, plain, USD 12,272.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-113","type":"Requisition","date":"2026-10-26T16:41:42.000Z","title":"Requisition 10002284: Vegetable stock powder, USD 11,321.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-114","type":"Requisition","date":"2026-10-27T06:05:13.000Z","title":"Requisition 10002285: Beef mince, 12 percent fat, USD 15,107.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-115","type":"Requisition","date":"2026-10-27T12:59:13.000Z","title":"Requisition 10002286: Sesame oil, toasted, USD 792.00","requested_by":"Sefa Dreswyck","status":"Denied"}
+{"id":"A-116","type":"Requisition","date":"2026-10-28T02:17:45.000Z","title":"Requisition 10002287: Butter, unsalted, USD 8,910.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-117","type":"Requisition","date":"2026-10-28T06:12:50.000Z","title":"Requisition 10002288: Firm tofu, USD 1,804.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-118","type":"Expense Report","date":"2026-10-28T08:55:14.000Z","title":"Expense Report: Kofi Caldmoor, USD 50.47","requested_by":"Kofi Caldmoor","status":"Successfully Completed"}
+{"id":"A-119","type":"Expense Report","date":"2026-10-29T07:20:57.000Z","title":"Expense Report: Quill Wexmoor, USD 258.06","requested_by":"Quill Wexmoor","status":"Successfully Completed"}
+{"id":"A-120","type":"Requisition","date":"2026-11-01T08:12:41.000Z","title":"Requisition 10002289: Creme fraiche, USD 2,893.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-121","type":"Requisition","date":"2026-11-02T03:07:18.000Z","title":"Requisition 10002291: Butter, unsalted, USD 2,784.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-122","type":"Requisition","date":"2026-11-02T23:29:53.000Z","title":"Requisition 10002290: Corn tortilla, USD 486.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-123","type":"Requisition","date":"2026-11-04T11:38:43.000Z","title":"Requisition 10002293: White miso paste, USD 6,618.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-124","type":"Requisition","date":"2026-11-04T17:41:49.000Z","title":"Requisition 10002292: Beef mince, 12 percent fat, USD 1,274.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-125","type":"Requisition","date":"2026-11-05T05:36:44.000Z","title":"Requisition 10002294: Parmesan, grated, USD 11,166.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-126","type":"Requisition","date":"2026-11-05T12:45:09.000Z","title":"Requisition 10002295: Lamb mince, USD 11,170.00","requested_by":"Sefa Dreswyck","status":"Denied"}
+{"id":"A-127","type":"Requisition","date":"2026-11-09T21:41:11.000Z","title":"Requisition 10002297: Chicken breast, USD 16,201.00","requested_by":"Pilar Elvenny","status":"Denied"}
+{"id":"A-128","type":"Requisition","date":"2026-11-10T06:57:50.000Z","title":"Requisition 10002298: Rice vinegar, USD 10,108.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-129","type":"Requisition","date":"2026-11-11T00:33:11.000Z","title":"Requisition 10002296: Tamarind paste, USD 15,966.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-130","type":"Requisition","date":"2026-11-12T22:46:19.000Z","title":"Requisition 10002299: Sesame seeds, USD 11,119.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-131","type":"Expense Report","date":"2026-11-13T10:42:50.000Z","title":"Expense Report: Oren Hartlune, USD 16.23","requested_by":"Oren Hartlune","status":"Successfully Completed"}
+{"id":"A-132","type":"Expense Report","date":"2026-11-13T12:11:59.000Z","title":"Expense Report: Yaro Farrowby, USD 120.60","requested_by":"Yaro Farrowby","status":"Denied"}
+{"id":"A-133","type":"Requisition","date":"2026-11-14T18:41:39.000Z","title":"Requisition 10002301: Couscous, USD 864.00","requested_by":"Sefa Dreswyck","status":"Denied"}
+{"id":"A-134","type":"Requisition","date":"2026-11-15T09:47:07.000Z","title":"Requisition 10002300: Butter, unsalted, USD 5,335.50","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-135","type":"Requisition","date":"2026-11-16T11:38:21.000Z","title":"Requisition 10002302: Sugar snap peas, USD 2,666.50","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-136","type":"Expense Report","date":"2026-11-17T10:00:43.000Z","title":"Expense Report: Yaro Glenmoss, USD 413.45","requested_by":"Yaro Glenmoss","status":"Successfully Completed"}
+{"id":"A-137","type":"Requisition","date":"2026-11-17T22:57:59.000Z","title":"Requisition 10002304: Harissa, USD 3,139.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-138","type":"Requisition","date":"2026-11-18T05:08:50.000Z","title":"Requisition 10002303: Prawns, raw, USD 15,718.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-139","type":"Requisition","date":"2026-11-18T23:51:11.000Z","title":"Requisition 10002306: Duck leg, confit, USD 11,693.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-140","type":"Requisition","date":"2026-11-19T11:12:53.000Z","title":"Requisition 10002305: Dried apricots, USD 5,662.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-141","type":"Requisition","date":"2026-11-20T02:07:21.000Z","title":"Requisition 10002308: Sumac, USD 7,236.00","requested_by":"Sefa Dreswyck","status":"Denied"}
+{"id":"A-142","type":"Requisition","date":"2026-11-20T08:24:36.000Z","title":"Requisition 10002307: Turkey mince, USD 10,246.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-143","type":"Requisition","date":"2026-11-22T00:03:40.000Z","title":"Requisition 10002309: Sesame oil, toasted, USD 4,851.00","requested_by":"Fenn Rusgrove","status":"Successfully Completed"}
+{"id":"A-144","type":"Requisition","date":"2026-11-23T02:00:12.000Z","title":"Requisition 10002310: Butter, unsalted, USD 3,861.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-145","type":"Requisition","date":"2026-11-24T01:52:02.000Z","title":"Requisition 10002313: Butter, salted, USD 13,529.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-146","type":"Requisition","date":"2026-11-24T04:17:48.000Z","title":"Requisition 10002311: Ice pack, 500 g, USD 4,685.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-147","type":"Requisition","date":"2026-11-24T04:49:19.000Z","title":"Requisition 10002314: Eggs, free range, USD 6,974.50","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-148","type":"Requisition","date":"2026-11-25T04:23:06.000Z","title":"Requisition 10002312: Mozzarella, USD 5,636.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-149","type":"Expense Report","date":"2026-11-25T11:24:17.000Z","title":"Expense Report: Fenn Pellworth, USD 77.50","requested_by":"Fenn Pellworth","status":"Successfully Completed"}
+{"id":"A-150","type":"Expense Report","date":"2026-11-25T16:32:14.000Z","title":"Expense Report: Yaro Elvenny, USD 340.87","requested_by":"Yaro Elvenny","status":"Successfully Completed"}
+{"id":"A-151","type":"Requisition","date":"2026-11-26T14:53:42.000Z","title":"Requisition 10002315: Red miso paste, USD 4,455.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-152","type":"Requisition","date":"2026-11-29T09:08:15.000Z","title":"Requisition 10002316: Thai basil, USD 7,498.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-153","type":"Requisition","date":"2026-12-01T04:12:38.000Z","title":"Requisition 10002318: Cream, 35 percent, USD 7,459.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-154","type":"Requisition","date":"2026-12-01T05:20:03.000Z","title":"Requisition 10002317: Greek yoghurt, USD 8,415.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-155","type":"Expense Report","date":"2026-12-01T15:37:04.000Z","title":"Expense Report: Yaro Elvenny, USD 52.44","requested_by":"Yaro Elvenny","status":"Successfully Completed"}
+{"id":"A-156","type":"Requisition","date":"2026-12-02T14:45:28.000Z","title":"Requisition 10002319: Corn tortilla, USD 2,712.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-157","type":"Expense Report","date":"2026-12-03T11:35:42.000Z","title":"Expense Report: Esra Ivermay, USD 40.83","requested_by":"Esra Ivermay","status":"Denied"}
+{"id":"A-158","type":"Requisition","date":"2026-12-06T14:33:37.000Z","title":"Requisition 10002320: Maple syrup, USD 6,256.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-159","type":"Requisition","date":"2026-12-07T01:37:46.000Z","title":"Requisition 10002321: Thyme, USD 447.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-160","type":"Requisition","date":"2026-12-07T09:43:07.000Z","title":"Requisition 10002322: Nori sheets, USD 23,783.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-161","type":"Expense Report","date":"2026-12-07T16:11:09.000Z","title":"Expense Report: Dovid Netherby, USD 243.40","requested_by":"Dovid Netherby","status":"Successfully Completed"}
+{"id":"A-162","type":"Requisition","date":"2026-12-07T19:15:52.000Z","title":"Requisition 10002323: Panko crumbs, bag, USD 6,160.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-163","type":"Requisition","date":"2026-12-09T08:46:53.000Z","title":"Requisition 10002324: Lamb mince, USD 1,280.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-164","type":"Requisition","date":"2026-12-10T05:08:44.000Z","title":"Requisition 10002325: Prawns, raw, USD 8,950.00","requested_by":"Yaro Caldmoor","status":"Successfully Completed"}
+{"id":"A-165","type":"Requisition","date":"2026-12-14T06:23:01.000Z","title":"Requisition 10002326: Puff pastry sheet, USD 8,215.00","requested_by":"Sefa Dreswyck","status":"Successfully Completed"}
+{"id":"A-166","type":"Requisition","date":"2026-12-14T23:34:33.000Z","title":"Requisition 10002327: Creme fraiche, USD 6,297.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-167","type":"Requisition","date":"2026-12-15T04:31:21.000Z","title":"Requisition 10002328: Coriander, fresh, USD 7,970.00","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-168","type":"Expense Report","date":"2026-12-16T13:22:16.000Z","title":"Expense Report: Pilar Elvenny, USD 27.89","requested_by":"Pilar Elvenny","status":"Successfully Completed"}
+{"id":"A-169","type":"Expense Report","date":"2026-12-17T16:00:00.000Z","title":"Expense Report: Yaro Caldmoor, USD 401.18","requested_by":"Yaro Caldmoor","status":"Denied"}
+{"id":"A-170","type":"Expense Report","date":"2026-12-17T18:00:00.000Z","title":"Expense Report: Esra Wexmoor, USD 142.34","requested_by":"Esra Wexmoor","status":"In Progress"}
+{"id":"A-171","type":"Expense Report","date":"2026-12-17T18:00:00.000Z","title":"Expense Report: Sefa Yarrowin, USD 165.98","requested_by":"Sefa Yarrowin","status":"In Progress"}
+{"id":"A-172","type":"Expense Report","date":"2026-12-17T19:00:00.000Z","title":"Expense Report: Gita Ostrevan, USD 23.10","requested_by":"Gita Ostrevan","status":"Successfully Completed"}
+{"id":"A-173","type":"Expense Report","date":"2026-12-17T19:00:00.000Z","title":"Expense Report: Quill Wexmoor, USD 331.67","requested_by":"Quill Wexmoor","status":"In Progress"}
+{"id":"A-174","type":"Expense Report","date":"2026-12-17T23:00:00.000Z","title":"Expense Report: Esra Jesprey, USD 182.31","requested_by":"Esra Jesprey","status":"In Progress"}
