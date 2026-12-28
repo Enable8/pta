@@ -20,7 +20,7 @@ npm run check    # lint, types and tests; runs before every commit
 npm run app
 ```
 
-`desktop/main.ts` shows `web/` in a window with [Electron](https://electronjs.org). It starts the server itself, on the Node inside Electron, and stops it when it closes. To sign in, the app opens the browser and the server keeps the login for it (`server/app.ts`). Google accepts that only on port 4320, so stop `npm start` first.
+`desktop/main.ts` shows `web/` in a window with [Electron](https://electronjs.org). It starts the server itself, on the Node inside Electron, and stops it when it closes. To sign in, the app opens the browser and the server keeps the login for it (`server/app.ts`). Google accepts that only on port 4320, so the app does not open while `npm start` runs.
 
 ### Signing in
 

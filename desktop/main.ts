@@ -7,22 +7,25 @@ import { BrowserWindow, app, dialog, shell } from 'electron';
 /** Groundwork as an app: it starts the server on the Node inside Electron, and shows its pages in a window. */
 const ROOT = resolve(import.meta.dirname, '..'), SECRET = randomUUID();
 
-/** Google sends people back only to the port that was registered with it. When that one is taken, any port will do for the rest. */
-const portOf = (wanted: number): Promise<number> => new Promise((done, fail) => {
-  const probe = createServer().once('error', fail);
-  probe.listen(wanted, '127.0.0.1', () => { const at = probe.address(); probe.close(() => done(at !== null && typeof at === 'object' ? at.port : wanted)); });
+/** The only port that Google sends people back to, because it is registered there. */
+const PORT = 4320;
+const isFree = (port: number): Promise<boolean> => new Promise((done) => {
+  const probe = createServer().once('error', () => done(false));
+  probe.listen(port, '127.0.0.1', () => { probe.close(() => done(true)); });
 });
 
-async function start(): Promise<string> {
-  const port = await portOf(4320).catch(() => portOf(0)), home = `http://127.0.0.1:${port}`;
+async function start(): Promise<void> {
+  // Two servers would also work on the same data at the same time.
+  if (!(await isFree(PORT))) { dialog.showErrorBox('Groundwork is already running', `Something else uses port ${PORT}, most likely "npm start". Stop it, then open the app again.`); app.quit(); return; }
+  const home = `http://127.0.0.1:${PORT}`;
   // The server ends when its input closes, so it never outlives the app, not even after a crash.
-  const server = spawn(process.execPath, [join(ROOT, 'server/main.ts')], { cwd: ROOT, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', PORT: String(port), GROUNDWORK_APP: SECRET }, stdio: ['pipe', 'inherit', 'pipe'] });
+  const server = spawn(process.execPath, [join(ROOT, 'server/main.ts')], { cwd: ROOT, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', PORT: String(PORT), GROUNDWORK_APP: SECRET }, stdio: ['pipe', 'inherit', 'pipe'] });
   let said = '';
   server.stderr.setEncoding('utf8').on('data', (text: string) => { process.stderr.write(text); said = (said + text).slice(-1500); });
   server.once('exit', () => { dialog.showErrorBox('The server of Groundwork stopped', said); app.quit(); });
   app.once('will-quit', () => { server.removeAllListeners('exit'); server.stdin.end(); });
   for (;;) {
-    try { await fetch(`${home}/api/account`); return home; } catch { await new Promise((next) => { setTimeout(next, 100); }); }
+    try { await fetch(`${home}/api/account`); open(home); return; } catch { await new Promise((next) => { setTimeout(next, 100); }); }
   }
 }
 const outside = (url: string): void => { if (/^https?:/.test(url)) { void shell.openExternal(url); } };
@@ -48,5 +51,5 @@ if (app.requestSingleInstanceLock()) {
   app.on('second-instance', () => { const [window] = BrowserWindow.getAllWindows(); window?.restore(); window?.focus(); });
   app.on('window-all-closed', () => app.quit());
   // Not awaited here: Electron gets ready only after this file has run to its end.
-  void app.whenReady().then(start).then(open);
+  void app.whenReady().then(start);
 } else { app.quit(); }
