@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compile, map, nullable, num, obj, opt, str } from '@earendil-works/pi-schema';
-import { missingFiles, saveCheck, taskHome } from './datasets.ts';
+import { isImported, missingFiles, saveCheck, taskHome } from './datasets.ts';
 import { open, read } from './shapes.ts';
 import type { Check } from './shapes.ts';
 
@@ -37,12 +37,12 @@ async function trial(task: string, agent: string, jobs: string, signal?: AbortSi
 
 /** A task is good when the reference solution earns the full reward and doing nothing does not. */
 export async function checkTask(dataset: string, task: string, signal?: AbortSignal): Promise<Check> {
-  const missing = missingFiles(dataset, task), at = new Date().toISOString();
+  const ours = !isImported(dataset, task), missing = ours ? missingFiles(dataset, task) : [], at = new Date().toISOString();
   if (missing.length) { return { passed: false, report: `Missing files: ${missing.join(', ')}`, at }; }
   const folder = taskHome(dataset, task), jobs = mkdtempSync(join(tmpdir(), 'harbor-'));
   try {
-    const lint = await run('harbor', ['lint', folder], { env: { HARBOR_TELEMETRY: '0' }, signal });
-    if (lint.code !== 0) { return { passed: false, report: `harbor lint:\n${lint.out.slice(-3000)}`, at }; }
+    const lint = ours ? await run('harbor', ['lint', folder], { env: { HARBOR_TELEMETRY: '0' }, signal }) : null;
+    if (lint && lint.code !== 0) { return { passed: false, report: `harbor lint:\n${lint.out.slice(-3000)}`, at }; }
     // One after the other: both build the same image.
     const oracle = await trial(folder, 'oracle', jobs, signal);
     const nop = oracle.reward === 1 ? await trial(folder, 'nop', jobs, signal) : null;

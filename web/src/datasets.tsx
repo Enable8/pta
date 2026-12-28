@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { datasetPageShape, datasetsShape, taskFileShape, taskPageShape } from '../../server/shapes.ts';
+import type { From } from '../../server/shapes.ts';
 import { useApi } from './api.ts';
 import { Back, Failed, Fold, Text, cell, count, day } from './bits.tsx';
 import { Icon } from './icons.tsx';
@@ -9,11 +10,13 @@ import { Scoreboard } from './scoreboard.tsx';
 
 const Checked = ({ check }: { check: { passed: boolean } | null }) => (check ? <span className={`status ${check.passed ? 'is-good' : 'is-failed'}`}><Icon name={check.passed ? 'tick' : 'cross'} size={14} />{check.passed ? 'Check passed' : 'Check failed'}</span> : <span className="status">Not checked yet</span>);
 
+const pageOf = ({ hub, id, version }: From) => (hub === 'harbor' ? `https://hub.harborframework.com/datasets/${id}` : `https://huggingface.co/datasets/${id}/tree/${version}`);
+
 export function Datasets() {
   const { data, error } = useApi('/datasets', datasetsShape, 4000);
   return (
-    <div className="plain"><div className="plain-in"><header className="title"><h1>Datasets</h1></header><Failed error={error} />
-      {data?.length === 0 && <p className="soft">No datasets yet. Ask for one in a chat.</p>}
+    <div className="plain"><div className="plain-in"><header className="title"><div className="title-line"><h1>Datasets</h1><Link className="btn" to="/import">Import</Link></div></header><Failed error={error} />
+      {data?.length === 0 && <p className="soft">No datasets yet. Ask for one in a chat, or import one.</p>}
       <div className="rows">{data?.map((d) => <Link key={d.name} className="row" to={`/datasets/${d.name}`}><span className="tile"><Icon name={d.kind === 'table' ? 'data' : 'model'} /></span><span className="row-main"><b>{d.name}</b><span className="soft">{d.description}</span></span><span className="row-end">{count(d.size, d.kind === 'table' ? 'row' : 'task')}<small>{day(d.created)}</small></span><Icon name="right" /></Link>)}</div>
     </div></div>
   );
@@ -31,7 +34,7 @@ export function DatasetBody({ name, task, onTask, onBack }: { name: string; task
     <div className="pane-in">
       <Back to="All rows" onClick={() => show(null)} />
       <article className="card case">
-        <header><b>Row {row.id.slice(1)}</b><span className="soft">{row.sources.length ? `From ${row.sources.join(', ')}` : 'No record behind it'}</span></header>
+        <header><b>Row {row.id.slice(1)}</b><span className="soft">{row.sources.length ? <>From {row.sources.map((s, n) => <Fragment key={s}>{n > 0 && ', '}{s.startsWith('https://') ? <a href={s} target="_blank" rel="noreferrer">{s}</a> : s}</Fragment>)}</> : 'No record behind it'}</span></header>
         {columns.map((c) => <section key={c}><h3>{c}</h3><div className="value">{cell(row[c])}</div></section>)}
       </article>
       <div className="pager"><button type="button" className="btn" disabled={at === 0} onClick={() => show(rows[at - 1].id)}>Previous</button><span className="soft">{offset + at + 1} of {total.toLocaleString('en-US')}</span><button type="button" className="btn" disabled={at === rows.length - 1} onClick={() => show(rows[at + 1].id)}>Next</button></div>
@@ -40,7 +43,7 @@ export function DatasetBody({ name, task, onTask, onBack }: { name: string; task
   return (
     <div className="pane-in is-wide">
       {onBack && <Back to="Datasets" onClick={onBack} />}
-      <header className="title"><div className="title-line"><h2>{name}</h2><div className="buttons"><button type="button" className="btn" onClick={() => look('history')}>History</button>{data?.scorable && <button type="button" className="btn" onClick={() => look('scores')}>Scoreboard</button>}</div></div>{data && <p>{data.description}</p>}{data && <p>{data.kind === 'table' ? count(total, 'row') : count(data.tasks.length, 'task')}. Made on {day(data.created)}.</p>}</header><Failed error={error} />
+      <header className="title"><div className="title-line"><h2>{name}</h2><div className="buttons"><button type="button" className="btn" onClick={() => look('history')}>History</button>{data?.scorable && <button type="button" className="btn" onClick={() => look('scores')}>Scoreboard</button>}</div></div>{data && <p>{data.description}</p>}{data && <p>{data.kind === 'table' ? count(total, 'row') : count(data.tasks.length, 'task')}. Made on {day(data.created)}.{data.from && <> Read from <a className="link" href={pageOf(data.from)} target="_blank" rel="noreferrer">{data.from.hub === 'harbor' ? 'Harbor Hub' : 'Hugging Face'}, version {data.from.version.replace('sha256:', '').slice(0, 7)}</a></>}</p>}{!data && !error && <p className="soft shimmer">Reading</p>}</header><Failed error={error} />
       {table && (total === 0 ? <p className="soft">No rows yet. They appear here as they are added.</p> : <>
         <div className="table"><table>
           <thead><tr><th>Row</th>{columns.map((c) => <th key={c}>{c}</th>)}<th>From</th></tr></thead>
@@ -50,7 +53,7 @@ export function DatasetBody({ name, task, onTask, onBack }: { name: string; task
         {table.spread.length > 0 && <div className="folds">{table.spread.map(({ column, values }) => <Fold key={column} name={`How many of each ${column}`} open={column === 'answer' || table.spread.length === 1}><ul className="bars">{values.map(([value, n]) => <li key={value}><span>{value || '(empty)'}</span><i><i style={{ width: `${(n / values[0][1]) * 100}%` }} /></i><b>{n.toLocaleString('en-US')}</b></li>)}</ul></Fold>)}</div>}
       </>)}
       {data?.kind === 'harbor' && (data.tasks.length === 0 ? <p className="soft">No tasks yet. They appear here as they are written.</p>
-        : <div className="rows">{data.tasks.map((t) => <button type="button" className="row" key={t.name} onClick={() => onTask(t.name)}><span className="row-main"><b>{t.title}</b><span className="soft">{t.name}</span></span><Checked check={t.check} /><Icon name="right" /></button>)}</div>)}
+        : <div className="rows">{data.tasks.map((t) => <button type="button" className="row" key={t.name} onClick={() => onTask(t.name)}><span className="row-main"><b>{t.title}</b><span className="soft">{t.description || t.name}</span></span><Checked check={t.check} /><Icon name="right" /></button>)}</div>)}
     </div>
   );
 }
@@ -61,11 +64,11 @@ function TaskView({ dataset, task, onBack }: { dataset: string; task: string; on
   return (
     <div className="pane-in is-wide">
       <Back to="All tasks" onClick={onBack} /><Failed error={error} />
-      {data && <><header className="title with-status"><div><h2>{title ?? task}</h2><p>{task}</p></div><Checked check={data.check} /></header>
+      {data && <><header className="title with-status"><div><h2>{title ?? task}</h2>{title && <p>{task}</p>}{data.description && <p>{data.description}</p>}</div><Checked check={data.check} /></header>
         <div className="task"><nav className="files" aria-label="Files"><button type="button" aria-pressed={file === null} onClick={() => pick(null)}>Overview</button><Branch files={data.files} under="" file={file} pick={pick} /></nav>
         {file !== null ? <FileView key={file} dataset={dataset} task={task} file={file} /> : <div className="task-main">
-        {data.readme ? <Text>{data.readme.replace(/^#\s+.+\n?/m, '')}</Text> : <p className="soft">The description is not written yet.</p>}
-        <article className="card case"><header><b>What the agent is told</b></header>{data.instruction ? <Text>{data.instruction}</Text> : <p className="soft">The instruction is not written yet.</p>}</article></div>}</div></>}
+        {data.readme ? <Text>{data.readme.replace(/^#\s+.+\n?/m, '')}</Text> : !data.description && <p className="soft">This task has no description.</p>}
+        {data.instructions.map(({ step, text }) => <Fold className="card case" key={step} open name={<><b>What the agent is told</b>{step && <span className="soft"> {step}</span>}</>}>{text ? <Text>{text}</Text> : <p className="soft">The instruction is not written yet.</p>}</Fold>)}</div>}</div></>}
     </div>
   );
 }

@@ -6,7 +6,7 @@ Start with profile_dataset for a table. It counts what code can see. Then read.
 
 ## How much to read
 
-Read at least 30 rows in full, or all if there are fewer. Take them from every answer and from the start, middle and end. Open the records behind at least 10 of them with read_records. For Harbor, read every task up to 10.
+Read at least 30 rows in full, or all if there are fewer. Take them from every answer and from the start, middle and end. Open the records behind at least 10 of them with read_records. For Harbor, read every task up to 10. A source that starts with `huggingface:` or `harbor:` is a public dataset, and read_records cannot open it. One that starts with `https://` is a public page: open at least 10 of those with curl in your sandbox and compare them with the row.
 
 ## In this order
 

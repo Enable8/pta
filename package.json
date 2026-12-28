@@ -19,13 +19,17 @@
     "@earendil-works/pi-schema": "^1.12.0",
     "@fontsource-variable/inter": "^6.0.1",
     "@hono/node-server": "^2.2.0",
+    "@nangohq/frontend": "^0.72.10",
     "better-auth": "^1.7.32",
     "hono": "^5.0.6",
+    "hyparquet": "^1.35.3",
+    "hyparquet-compressors": "^1.1.5",
     "proper-lockfile": "^4.1.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "smol-toml": "^1.9.1"
   },
   "devDependencies": {
     "@cloudflare/oxlint-config": "^0.4.0",
@@ -34,6 +38,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "hyparquet-writer": "^0.18.12",
     "oxlint": "^1.99.0",
     "tsrs": "^7.1.0",
     "typescript": "^7.1.2",

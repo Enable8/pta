@@ -5,11 +5,13 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { ROOT } from './files.ts';
+import { messageOf } from './shapes.ts';
 
 if (existsSync(join(ROOT, '.env'))) { process.loadEnvFile(join(ROOT, '.env')); }
-const [chats, sets, systems, { LEAD, skills, team }, training, providers, scores] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./connectors.ts'), import('./team.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts')]);
+const [chats, sets, systems, { skills }, { listAgents }, training, providers, scores, hubs, search, sandboxes, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./connectors.ts'), import('./team.ts'), import('./tools.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./search.ts'), import('./sandbox.ts'), import('./shapes.ts')]);
 
-const PORT = Number(process.env.PORT || 4320);
+const { LOGIN, LOGINS, as, everyone } = await import('./who.ts');
+const PORT = Number(process.env.PORT || 4320), HOME = `http://127.0.0.1:${PORT}`;
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const app = new Hono();
 app.onError((error, c) => c.json({ error: error.message }, 400));
@@ -20,11 +22,26 @@ app.use('/api/*', async (c, next) => {
   return next();
 });
 
-app.get('/api/team', (c) => c.json([LEAD, ...team].map(({ id, name, description, model }) => ({ id, name, description, model: model.split('/').at(-1) }))));
+// Signing in. Without a way to sign in, everything belongs to whoever sits at this computer.
+const login = LOGIN ? await (await import('./login.ts')).openLogin(HOME) : null;
+if (login) {
+  // A login ends at this one address, and its cookie counts only there.
+  app.use('*', async (c, next) => { const { host, pathname, search } = new URL(c.req.url); return host.startsWith('localhost:') && c.req.method === 'GET' ? c.redirect(`${HOME}${pathname}${search}`) : next(); });
+  app.on(['GET', 'POST'], '/api/auth/*', (c) => login.handler(c.req.raw));
+}
+app.get('/api/account', async (c) => c.json({ logins: LOGINS, name: login ? (await login.api.getSession({ headers: c.req.raw.headers }))?.user.name ?? null : null }));
+app.use('/api/*', async (c, next) => {
+  if (!login) { return next(); }
+  const session = await login.api.getSession({ headers: c.req.raw.headers });
+  return session ? as(session.user.id, next) : c.json({ error: 'Sign in first.' }, 401);
+});
+
+app.get('/api/team', (c) => c.json(listAgents()));
 app.get('/api/choices', (c) => c.json(chats.choices()));
 app.get('/api/skills', (c) => c.json(skills));
-app.get('/api/connectors', (c) => c.json(systems.listConnectors()));
-app.post('/api/connectors/:id', async (c) => { systems.setAdded(c.req.param('id'), (await c.req.json<{ added: boolean }>()).added === true); return c.json({}); });
+app.get('/api/connectors', async (c) => c.json(await systems.listConnectors()));
+app.post('/api/connectors/:id', async (c) => c.json(await systems.connect(c.req.param('id'))));
+app.delete('/api/connectors/:id', async (c) => { await systems.remove(c.req.param('id')); return c.json({}); });
 app.get('/api/models', (c) => c.json(training.trainedModels()));
 
 app.get('/api/runs/:id', (c) => c.json(training.detailsOf(c.req.param('id'))));
@@ -34,7 +51,18 @@ app.get('/api/providers', (c) => c.json({ local: providers.local(), hosted: prov
 app.post('/api/providers/:id', async (c) => { await providers.connect(c.req.param('id'), String((await c.req.json<{ key: string }>()).key ?? '')); return c.json({}); });
 app.delete('/api/providers/:id', (c) => { providers.disconnect(c.req.param('id')); return c.json({}); });
 
+app.get('/api/sandboxes', (c) => c.json(sandboxes.listSandboxes()));
+app.post('/api/sandboxes/:id', async (c) => { await sandboxes.connectSandbox(c.req.param('id'), String((await c.req.json<{ key: string }>()).key ?? '')); return c.json({}); });
+app.delete('/api/sandboxes/:id', (c) => { sandboxes.disconnectSandbox(c.req.param('id')); return c.json({}); });
+app.get('/api/search', (c) => c.json(search.listEngines()));
+app.post('/api/search/:id', async (c) => { await search.connectEngine(c.req.param('id'), String((await c.req.json<{ key: string }>()).key ?? '')); return c.json({}); });
+app.delete('/api/search/:id', (c) => { search.disconnectEngine(c.req.param('id')); return c.json({}); });
+
+app.get('/api/hubs/huggingface/parts', async (c) => c.json(await hubs.partsOf(c.req.query('id') ?? '')));
+app.get('/api/hubs/:hub', async (c) => c.json(await hubs.findDatasets(read(hubShape, c.req.param('hub'), 'The hub'), c.req.query('q') ?? '')));
+app.post('/api/hubs/:hub', async (c) => { const { id, part } = await c.req.json<{ id: string; part?: string }>(); return c.json(await sets.importDataset(read(hubShape, c.req.param('hub'), 'The hub'), String(id), part)); });
 app.get('/api/datasets', (c) => c.json(sets.listDatasets()));
+for (const path of ['/api/datasets/:name', '/api/datasets/:name/tasks/*']) { app.use(path, async (c, next) => { await sets.ready(c.req.param('name') ?? ''); return next(); }); }
 app.get('/api/datasets/:name', (c) => {
   const dataset = sets.getDataset(c.req.param('name'));
   if (dataset.kind === 'harbor') { return c.json({ ...dataset, scorable: true, tasks: sets.listTasks(dataset.name) }); }
@@ -75,8 +103,8 @@ app.use('/*', serveStatic({ root: join(ROOT, 'web/dist') }));
 app.get('/*', serveStatic({ path: join(ROOT, 'web/dist/index.html') }));
 
 // Work that a restart interrupted goes on by itself.
-for (const chat of chats.listChats()) { chats.openChat(chat.id).catch((error: unknown) => console.error(`Chat "${chat.title}" cannot be opened:`, error)); }
-setInterval(() => void training.refresh().catch((error: unknown) => console.error('Prime Intellect:', error)), 60_000);
+everyone(() => { for (const chat of chats.listChats()) { chats.openChat(chat.id).catch((error: unknown) => console.error(`Chat "${chat.title}" cannot be opened:`, error)); } });
+setInterval(() => everyone(() => void training.refresh().catch((error: unknown) => console.error('Training:', messageOf(error)))), 60_000);
 
-const server = serve({ fetch: app.fetch, port: PORT, hostname: '127.0.0.1' }, () => console.log(`http://127.0.0.1:${PORT}`));
+const server = serve({ fetch: app.fetch, port: PORT, hostname: '127.0.0.1' }, () => console.log(HOME));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) { process.once(signal, () => { server.close(); void chats.closeAll().finally(() => process.exit(0)); }); }

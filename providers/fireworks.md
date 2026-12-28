@@ -5,7 +5,7 @@ models: 36 models
 data: Chat examples, preference pairs, or a reward function in code. Harbor tasks through its cookbook
 price: Per token on shared machines, per GPU-hour on your own
 result: Can be put online there, or downloaded
-agents: Not yet
+agents: SFT with table datasets, on 5 of these models. Never tried on a real account
 ---
 | Model | Weights | Weights with RL | Per token |
 | --- | --- | --- | --- |

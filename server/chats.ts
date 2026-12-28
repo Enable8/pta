@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context';
@@ -7,38 +7,39 @@ import { arr, compile, lit, map, num, obj, opt, str, union, unknown } from '@ear
 import { Harness, LiveDoc, createRegistry } from '@earendil-works/pi-durable';
 import type { Conversation, ConversationId, ConversationView, EntryRecord, TaskId } from '@earendil-works/pi-durable';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
-import { DATA, folders, readJson, safeName, writeJson } from './files.ts';
+import { folders, readJson, safeName, writeJson } from './files.ts';
 import { modelOf, models } from './models.ts';
 import { chatShape, json, numberIn, open as more, read } from './shapes.ts';
 import type { Block, Chat, ChatInfo, Choice, Item, Live, Update } from './shapes.ts';
 import { LEAD } from './team.ts';
 import { Approval, Tools, setup } from './tools.ts';
+import { mine } from './who.ts';
 
 const registry = createRegistry();
 registry.install(Tools);
 
 interface Open { harness: Harness; root: Conversation }
-const HOME = join(DATA, 'chats');
+const HOME = () => mine('chats');
 const open = new Map<string, Promise<Open>>();
 
-export const listChats = (): Array<Chat> => folders(HOME).map((id) => readJson(join(HOME, id, 'chat.json'), chatShape)).filter((c) => c !== null).sort((a, b) => b.created.localeCompare(a.created));
+export const listChats = (): Array<Chat> => folders(HOME()).map((id) => readJson(join(HOME(), id, 'chat.json'), chatShape)).filter((c) => c !== null).sort((a, b) => b.created.localeCompare(a.created));
 /** What the person can choose for the lead of a new chat: `models` in agents/lead.md, its own model first. */
 export const choices = (): Array<Choice> => [...new Set([LEAD.model, ...LEAD.models])].map((id) => { const { provider, modelId } = modelOf(id); return { id, name: models.getModel(provider, modelId)?.name ?? modelId }; });
 export function createChat(first: string, model?: string): Chat {
   if (model !== undefined && !choices().some((c) => c.id === model)) { throw new Error('There is no such model to choose.'); }
   const line = first.trim().split('\n')[0], chat = { id: randomUUID(), title: line.length > 60 ? `${line.slice(0, 57)}...` : line, created: new Date().toISOString(), ...(model === undefined ? null : { model }) };
-  writeJson(join(HOME, chat.id, 'chat.json'), chat);
+  writeJson(join(HOME(), chat.id, 'chat.json'), chat);
   return chat;
 }
 /** Each chat is one Pi Durable session in one SQLite file: the conversation with the lead and those of the team. */
 export function openChat(id: string): Promise<Open> {
-  const known = open.get(safeName(id));
-  if (known) { return known; }
-  const chat = listChats().find((c) => c.id === id);
+  // First whether it is theirs: `open` holds the chats of everybody.
+  const home = join(HOME(), safeName(id)), chat = readJson(join(home, 'chat.json'), chatShape);
   if (!chat) { throw new Error('There is no such chat.'); }
+  const known = open.get(id);
+  if (known) { return known; }
   const opening = (async () => {
-    mkdirSync(join(HOME, id), { recursive: true });
-    const harness = await Harness.open(await openNodeSqliteStorage(join(HOME, id, 'session.sqlite')), {
+    const harness = await Harness.open(await openNodeSqliteStorage(join(home, 'session.sqlite')), {
       models, registry, identity: { attribution: null, client: 'groundwork' }, onReport: (report) => console.error(`[${id.slice(0, 8)}]`, report.kind, report.error),
     }, context);
     const root = await harness.root(context, { agent: setup(LEAD, chat.model) });
@@ -55,7 +56,9 @@ export function openChat(id: string): Promise<Open> {
 export const chatStates = (): Promise<Array<ChatInfo>> => Promise.all(listChats().map(async (chat): Promise<ChatInfo> => {
   try {
     const { harness, root } = await openChat(chat.id), live = await harness.snapshot(LiveDoc, root.id, context), calls = (live?.tools ?? []).filter((t) => t.status !== 'done');
-    return { ...chat, state: calls.some((t) => t.status === 'sleeping') ? 'asks' : live?.run ? 'working' : 'rests', agents: calls.filter((t) => t.name === 'delegate').length };
+    // A teammate asks in a conversation of its own.
+    const theirs = await Promise.all(calls.map(async ({ details }) => { const made = numberIn(details, 'conversation'); return made !== undefined && isConversation(made) ? (await harness.snapshot(LiveDoc, made, context))?.tools ?? [] : []; }));
+    return { ...chat, state: [...calls, ...theirs.flat()].some((t) => t.status === 'sleeping') ? 'asks' : live?.run ? 'working' : 'rests', agents: calls.filter((t) => t.name === 'delegate').length };
   } catch { return { ...chat, state: 'rests', agents: 0 }; }
 }));
 export async function closeAll(): Promise<void> {
@@ -77,7 +80,7 @@ export async function removeChat(id: string): Promise<void> {
   await chat.root.abort(context, { background: true });
   await chat.harness.close(context);
   open.delete(id);
-  rmSync(join(HOME, safeName(id)), { recursive: true });
+  rmSync(join(HOME(), safeName(id)), { recursive: true });
 }
 
 // What the page gets

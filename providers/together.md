@@ -5,7 +5,7 @@ models: 40 models
 data: Chat examples, preference pairs, or a reward function in code
 price: Per token as a job, per GPU-minute in an own loop
 result: Can be put online there for most models, or downloaded
-agents: Not yet
+agents: SFT with table datasets, on 9 of these models. Never tried on a real account
 ---
 | Model | As a job: SFT, DPO | In an own loop: SFT, DPO, RL |
 | --- | --- | --- |

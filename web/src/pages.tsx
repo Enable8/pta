@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { chatShape, choicesShape, connectorPages, messageOf, runsShape, skillsShape } from '../../server/shapes.ts';
-import type { ConnectorPage } from '../../server/shapes.ts';
-import { api, send, useApi } from './api.ts';
-import { Back, Failed, Text, count, day } from './bits.tsx';
+import { agentsShape, chatShape, choicesShape, runsShape, skillsShape } from '../../server/shapes.ts';
+import { api, useApi } from './api.ts';
+import { Back, Failed, Fold, Text, count, day } from './bits.tsx';
 import { Composer } from './chat.tsx';
 import { Icon } from './icons.tsx';
 import { Link, go } from './main.tsx';
@@ -32,15 +31,20 @@ export function Models() {
     </div></div>
   );
 }
-export function Connectors() {
-  const { data, error, reload } = useApi('/connectors', connectorPages), [failed, fail] = useState<string | null>(null);
-  const set = (c: ConnectorPage) => send(`/connectors/${c.id}`, { added: !c.added }).then(() => { fail(null); reload(); }, (error_: unknown) => fail(messageOf(error_)));
+export function Agents({ id }: { id: string | undefined }) {
+  const { data, error } = useApi('/team', agentsShape), agent = data?.find((a) => a.id === id);
+  if (agent) { return (
+    <div className="plain"><div className="plain-in"><Back to="Agents" onClick={() => go('/agents')} /><header className="title"><h1>{agent.name}</h1><p>{agent.description}</p><p>Model: {agent.model}</p></header>
+      <div className="folds">
+        <Fold name={count(agent.tools.length, 'tool')}>{agent.tools.map((t) => <Fold key={t.name} name={t.name}><p className="soft">{t.description}</p></Fold>)}</Fold>
+        <Fold name={count(agent.skills.length, 'skill')}>{agent.skills.map((s) => <Link key={s.id} to={`/skills/${s.id}`}>{s.name}</Link>)}</Fold>
+      </div>
+      <article className="card case"><section><h3>Prompt</h3><Text>{agent.prompt}</Text></section></article>
+    </div></div>
+  ); }
   return (
-    <div className="plain"><div className="plain-in is-wide"><header className="title"><h1>Connectors</h1></header><Failed error={error ?? failed} />
-      <ul className="connectors">{data?.map((c) => { const does = c.added ? `Remove ${c.name}` : `Add ${c.name}`; return (
-        <li key={c.id}><img src={`/logos/${c.id}.svg`} className={['github', 'zendesk', 'workday'].includes(c.id) ? 'dark-ink' : ''} alt="" />
-          <div><b>{c.name}</b><p>{c.description}</p><p>Connector<i>·</i>Sample records</p></div>
-          <button type="button" className={c.added ? 'add is-added' : 'add'} aria-label={does} data-tip={does} onClick={() => void set(c)}><Icon name={c.added ? 'tick' : 'plus'} />{c.added && <Icon name="cross" />}</button></li>); })}</ul>
+    <div className="plain"><div className="plain-in"><header className="title"><h1>Agents</h1></header><Failed error={error} />
+      <div className="rows">{data?.map((a) => <Link key={a.id} className="row" to={`/agents/${a.id}`}><span className="tile"><Icon name="agent" /></span><span className="row-main"><b>{a.name}</b><span className="soft">{a.description}</span></span><span className="row-end"><span>{a.model}</span></span><Icon name="right" /></Link>)}</div>
     </div></div>
   );
 }

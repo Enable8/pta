@@ -5,7 +5,7 @@ models: 21 models
 data: Chat examples, preference pairs, or an environment in code. Harbor tasks through its cookbook
 price: Per token. Inkling 2 Mini has a free version
 result: Can be downloaded. Some models can be put online there
-agents: Not yet
+agents: SFT with table datasets. Never tried on a real account
 ---
 | Model | Longest text | Can be online there |
 | --- | --- | --- |

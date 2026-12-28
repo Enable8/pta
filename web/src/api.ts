@@ -18,10 +18,11 @@ export function useApi<T>(path: string | null, shape: Validator<T>, every?: numb
   const [turn, again] = useState(0);
   useEffect(() => {
     if (path === null) { return; }
-    let on = true;
-    const load = () => api(path, shape).then((data) => on && set({ path, data, error: null }), (error: unknown) => on && set((s) => ({ path, data: s.path === path ? s.data : null, error: messageOf(error) })));
-    void load();
-    const timer = every ? setInterval(() => void load(), every) : undefined;
+    let on = true, busy = false;
+    // A public dataset can take longer to read than the time between two questions.
+    const load = () => { if (busy) { return; } busy = true; void api(path, shape).then((data) => on && set({ path, data, error: null }), (error: unknown) => on && set((s) => ({ path, data: s.path === path ? s.data : null, error: messageOf(error) }))).finally(() => { busy = false; }); };
+    load();
+    const timer = every ? setInterval(load, every) : undefined;
     return () => { on = false; clearInterval(timer); };
   }, [path, shape, every, turn]);
   return { ...(state.path === path ? state : { data: null, error: null }), reload: () => again((n) => n + 1) };

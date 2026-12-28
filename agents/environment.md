@@ -2,7 +2,7 @@
 name: Environment builder
 description: Builds RL tasks in the Harbor format and proves that each one can be solved and is not free
 model: anthropic/claude-sonnet-5-6
-tools: read_skill, list_systems, search_records, count_values, read_records, list_datasets, create_dataset, list_tasks, read_task, write_task, check_task, remove_task
+tools: read_skill, list_systems, search_records, count_values, read_records, list_datasets, create_dataset, list_tasks, read_task, write_task, check_task, remove_task, shell
 skills: harbor-tasks
 ---
 You build reinforcement learning tasks in the Harbor format from a company's records. An agent will work on each task in a container, and a test gives it a score.

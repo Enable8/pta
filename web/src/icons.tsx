@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 const PATHS = {
   tick: <path d="M3 8.6 6.4 12 13 4.6" />,
   cross: <path d="M4 4l8 8M12 4l-8 8" />,
+  more: <path d="M3.4 8h.01M8 8h.01M12.6 8h.01" strokeWidth="2.2" />,
   fill: <path d="M11.6 11.6 4.6 4.6M4.4 9.8V4.4h5.4" />,
   back: <path d="M13 8H3.5M7.2 4.2 3.4 8l3.8 3.8" />,
   down: <path d="M3.8 6.2 8 10.4l4.2-4.2" />,
@@ -16,6 +17,9 @@ const PATHS = {
   model: <><path d="M8 2.2 13 5v6l-5 2.8L3 11V5z" /><path d="M3.2 5.1 8 7.8l4.8-2.7M8 7.8v5.8" /></>,
   plug: <><path d="M6 2.4v3.2M10 2.4v3.2" /><path d="M4.2 5.6h7.6v2a3.8 3.8 0 0 1-7.6 0z" /><path d="M8 11.4v2.2" /></>,
   train: <><rect x="4.4" y="4.4" width="7.2" height="7.2" rx="1.4" /><path d="M6.4 2.2v2.2M9.6 2.2v2.2M6.4 11.6v2.2M9.6 11.6v2.2M2.2 6.4h2.2M2.2 9.6h2.2M11.6 6.4h2.2M11.6 9.6h2.2" /></>,
+  search: <><circle cx="7" cy="7" r="4.2" /><path d="m10.2 10.2 3.2 3.2" /></>,
+  shell: <><rect x="2.4" y="3" width="11.2" height="10" rx="2" /><path d="m5 6.4 1.8 1.7L5 9.8M8.6 10h2.4" /></>,
+  agent: <><circle cx="8" cy="5.2" r="2.6" /><path d="M3 13.4c.4-2.7 2.4-4.2 5-4.2s4.6 1.5 5 4.2" /></>,
   side: <><rect x="2.4" y="3" width="11.2" height="10" rx="2" /><path d="M6.2 3v10" /></>,
 } satisfies Record<string, ReactNode>;
 export type IconName = keyof typeof PATHS;

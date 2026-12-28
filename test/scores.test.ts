@@ -14,9 +14,9 @@ const faux = fauxProvider();
 models.setProvider(faux.provider);
 LEAD.models = ['faux/faux-1'];
 
-void test('every change to a table is a version that says what changed', () => {
+void test('every change to a table is a version that says what changed', async () => {
   sets.createDataset('kept', 'table', 'Kept');
-  sets.addRows('kept', [{ data: { q: 'one', a: 'x' }, sources: [] }, { data: { q: 'two', a: 'y' }, sources: [] }]);
+  await sets.addRows('kept', [{ data: { q: 'one', a: 'x' }, sources: [] }, { data: { q: 'two', a: 'y' }, sources: [] }]);
   sets.updateRows('kept', [{ id: 'r1', data: { a: 'z' } }]);
   sets.updateRows('kept', [{ id: 'r1', data: { a: 'z' } }]);
   sets.removeRows('kept', ['r2']);
@@ -28,10 +28,10 @@ void test('every change to a table is a version that says what changed', () => {
   assert.equal(changes[2].added.total, 2);
   assert.throws(() => sets.datasetChanges('kept', '--output=x'), /no such version/);
 });
-void test('a change to a task shows its files', () => {
+void test('a change to a task shows its files', async () => {
   sets.createDataset('jobs', 'harbor', 'Jobs');
-  sets.writeTask('jobs', 'one', [{ path: 'README.md', content: 'old\n' }], []);
-  sets.writeTask('jobs', 'one', [{ path: 'README.md', content: 'new\n' }], []);
+  await sets.writeTask('jobs', 'one', [{ path: 'README.md', content: 'old\n' }], []);
+  await sets.writeTask('jobs', 'one', [{ path: 'README.md', content: 'new\n' }], []);
   const changes = sets.datasetChanges('jobs', sets.datasetVersions('jobs')[0].id);
   assert.ok(changes.kind === 'harbor');
   assert.deepEqual(changes.files, [{ path: 'tasks/one/README.md', patch: '@@ -1 +1 @@\n-old\n+new' }]);
@@ -44,7 +44,7 @@ void test('only datasets with one right answer can be scored', () => {
 });
 void test('a score counts only the test rows, belongs to a version, and is not a change', async () => {
   sets.createDataset('asked', 'table', 'Asked');
-  sets.addRows('asked', Array.from({ length: 8 }, (_, n) => ({ data: { q: `q${n}`, a: n % 2 ? 'Yes' : 'No', split: n < 4 ? 'test' : 'train' }, sources: [] })));
+  await sets.addRows('asked', Array.from({ length: 8 }, (_, n) => ({ data: { q: `q${n}`, a: n % 2 ? 'Yes' : 'No', split: n < 4 ? 'test' : 'train' }, sources: [] })));
   const order = { dataset: 'asked', models: ['faux/faux-1'], prompt_column: 'q', answer_column: 'a' }, plan = scores.prepareScores(order);
   assert.match(plan.question, /on 4 test rows of asked\? It costs at most about \$/);
   assert.throws(() => scores.prepareScores({ ...order, answer_column: 'q' }), /has to be one of: a/);

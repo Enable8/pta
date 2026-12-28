@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { stringIn } from '../server/shapes.ts';
-import type { Update } from '../server/shapes.ts';
+import type { JsonObject, Update } from '../server/shapes.ts';
 
 /** A stand-in for the CLI of Prime Intellect. It notes what it was asked and answers in the forms its help describes. */
 const DATA = mkdtempSync(join(tmpdir(), 'groundwork-')), LOG = join(DATA, 'asked.txt');
@@ -23,7 +23,7 @@ esac
 chmodSync(join(DATA, 'uvx'), 0o755);
 Object.assign(process.env, { DATA_DIR: DATA, PRIME_API_KEY: 'test', PATH: `${DATA}:${process.env.PATH}` });
 
-const { LEAD } = await import('../server/team.ts'), chats = await import('../server/chats.ts'), { models } = await import('../server/models.ts');
+const { LEAD, team } = await import('../server/team.ts'), chats = await import('../server/chats.ts'), { models } = await import('../server/models.ts');
 const sets = await import('../server/datasets.ts'), training = await import('../server/training.ts');
 const faux = fauxProvider();
 models.setProvider(faux.provider);
@@ -47,7 +47,7 @@ async function ask(name: string) {
 
 void test('nothing is sent before a yes, and the question names price and size', async () => {
   sets.createDataset('rows', 'table', 'Rows');
-  sets.addRows('rows', [{ data: { q: 'one', a: '1' }, sources: [] }]);
+  await sets.addRows('rows', [{ data: { q: 'one', a: '1' }, sources: [] }]);
   const { chat, call, seen, stop } = await ask('yes');
   assert.match(stringIn(call.details, 'question') ?? '', /1 examples.*\$2\.50 per GPU hour/);
   assert.doesNotMatch(asked(), /volumes|--volume/);
@@ -75,5 +75,96 @@ void test('a no starts nothing', async () => {
   await until(() => seen.at(-1)?.live.busy === false);
   assert.doesNotMatch(asked(), /groundwork-no/);
   assert.equal(training.getRun('no').status, 'prepared');
+  await stop();
+});
+void test('the web is searched only after a yes, and the question names the queries and the price', async (t) => {
+  process.env.EXA_API_KEY = 'test';
+  const real = globalThis.fetch, sent: Array<string> = [];
+  t.mock.method(globalThis, 'fetch', async (...args: Parameters<typeof fetch>) => { const [it] = args; if (typeof it === 'object' && 'url' in it && it.url.startsWith('https://api.exa.ai')) { sent.push(await it.text()); return Response.json({ results: [] }); } return real(...args); });
+  for (const yes of [false, true]) {
+    faux.setResponses([fauxAssistantMessage([fauxToolCall('web_search', { queries: ['sourdough', 'rye'], provider: 'exa' }, { id: 'call-1' })], { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('Done.')])]);
+    const chat = chats.createChat('Look it up'), seen: Array<Update> = [];
+    await chats.send(chat.id, 'Look it up');
+    const stop = await chats.follow(chat.id, null, async (u) => { seen.push(u); }), call = await until(() => seen.at(-1)?.live.calls.find((c) => c.status === 'sleeping'));
+    assert.match(stringIn(call.details, 'question') ?? '', /Exa.*“sourdough”, “rye”.*\$0\.008/);
+    assert.equal(sent.length, 0);
+    await chats.approve(chat.id, call.task!, yes);
+    await until(() => seen.at(-1)?.live.busy === false);
+    assert.equal(sent.length, yes ? 2 : 0);
+    await stop();
+  }
+});
+const turn = (...commands: Array<string>) => faux.setResponses([fauxAssistantMessage(commands.map((command) => fauxToolCall('shell', { command }, { id: `call-${command}` })), { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('Done.')])]);
+void test('a sandbox opens after one yes, runs the next command without asking, and asks again when it is gone', async (t) => {
+  process.env.DAYTONA_API_KEY = 'secret-key';
+  const real = globalThis.fetch, sent: Array<string> = [];
+  let status = 'running';
+  t.mock.method(globalThis, 'fetch', async (...args: Parameters<typeof fetch>) => {
+    const [to, init] = args, url = String(to);
+    if (!url.includes('daytona.test') && !url.startsWith('https://api.daytona.com')) { return real(...args); }
+    sent.push(`${init?.method} ${url} ${typeof init?.body === 'string' ? init.body : ''}`);
+    if (url.includes('/processes')) { return Response.json({ state: 'terminal', exitCode: 0, logs: { frames: [{ data: 'hel' }, { data: 'lo' }] } }, { status: 201 }); }
+    return init?.method === 'POST' ? Response.json({ id: 'box', toolbox_proxy_url: 'https://daytona.test/toolbox', status: 'pending' }, { status: 202 }) : Response.json({ status });
+  });
+  const opened = () => sent.filter((s) => s.startsWith('POST https://api.daytona.com')).length, ran = () => sent.filter((s) => s.includes('/processes')).length;
+  const chat = chats.createChat('Look'), seen: Array<Update> = [], asks = () => seen.at(-1)?.live.calls.find((c) => c.status === 'sleeping');
+  turn('one');
+  await chats.send(chat.id, 'Look');
+  const stop = await chats.follow(chat.id, null, async (u) => { seen.push(u); }), first = await until(asks);
+  assert.match(stringIn(first.details, 'question') ?? '', /at most about \$0\.09.*60 minutes.*one$/);
+  assert.equal(sent.length, 0);
+  await chats.approve(chat.id, first.task!, true);
+  await until(() => ran() === 1 && seen.at(-1)?.live.busy === false);
+  assert.match(sent[0], /"cores_max":1.*"memory_max_mib":2048.*"timeout_seconds":3600,"on_timeout":"delete"/);
+  assert.match(JSON.stringify(seen), /Exit code 0\\nhello/);
+  assert.ok(!sent.join('').includes('secret-key'));
+  turn('two', 'too');
+  await chats.send(chat.id, 'Again');
+  await until(() => ran() === 3 && seen.at(-1)?.live.busy === false);
+  assert.equal(opened(), 1);
+  status = 'deleted';
+  turn('three');
+  await chats.send(chat.id, 'Again');
+  const third = await until(asks);
+  await chats.approve(chat.id, third.task!, false);
+  await until(() => seen.at(-1)?.live.busy === false);
+  assert.deepEqual([opened(), ran()], [1, 3]);
+  await stop();
+});
+const line = (n: number) => JSON.stringify({ url: `https://github.com/a/b/commit/${n}`, diff: `+ "${n}"\n`, label: 'harmless' });
+const call = (name: string, args: JsonObject) => fauxAssistantMessage([fauxToolCall(name, args, { id: `call-${name}` })], { stopReason: 'toolUse' });
+void test('a teammate asks for its own sandbox, and a file from there becomes rows', async (t) => {
+  process.env.DAYTONA_API_KEY = 'secret-key';
+  sets.createDataset('commits', 'table', 'Commits');
+  const real = globalThis.fetch, builder = team.find((r) => r.id === 'builder')!, was = builder.model;
+  const read: Array<string> = [];
+  t.mock.method(globalThis, 'fetch', async (...args: Parameters<typeof fetch>) => {
+    const [to, init] = args, url = String(to);
+    if (!url.includes('daytona.test') && !url.startsWith('https://api.daytona.com')) { return real(...args); }
+    if (url.includes('/files/download')) { read.push(url); return new Response(`${line(1)}\n${line(2)}\n${line(2)}\n`); }
+    if (url.includes('/processes')) { return Response.json({ state: 'terminal', exitCode: 0 }, { status: 201 }); }
+    return init?.method === 'POST' ? Response.json({ id: 'theirs', toolbox_proxy_url: 'https://daytona.test/toolbox' }, { status: 202 }) : Response.json({ status: 'running' });
+  });
+  builder.model = 'faux/faux-1';
+  t.after(() => { builder.model = was; });
+  faux.setResponses([
+    call('delegate', { agent: 'builder', title: 'Collect', task: 'Collect commits' }), call('shell', { command: 'collect' }),
+    call('import_file', { dataset: 'commits', file: '/tmp/c.jsonl', columns: { prompt: '{diff}', answer: '{label}' }, source: '{url}', limit: 100 }),
+    fauxAssistantMessage([fauxText('Two rows.')]), fauxAssistantMessage([fauxText('Done.')]),
+  ]);
+  const chat = chats.createChat('Commits'), seen: Array<Update & { conversation: number | null }> = [];
+  await chats.send(chat.id, 'Commits');
+  const stop = await chats.followAll(chat.id, async (u) => { seen.push(u); });
+  const asks = await until(() => seen.findLast((u) => u.conversation !== null)?.live.calls.find((c) => c.status === 'sleeping'));
+  assert.equal((await chats.chatStates()).find((c) => c.id === chat.id)?.state, 'asks');
+  await chats.approve(chat.id, asks.task!, true);
+  await until(() => seen.findLast((u) => u.conversation === null)?.live.busy === false);
+  assert.deepEqual(read, ['https://daytona.test/toolbox/theirs/files/download?path=%2Ftmp%2Fc.jsonl']);
+  assert.deepEqual(sets.readRows('commits').map(({ prompt, sources }) => [prompt, sources]), [1, 2].map((n) => [`+ "${n}"\n`, [`https://github.com/a/b/commit/${n}`]]));
+  const again = (text: string, limit = 100) => sets.importLines('commits', text, { prompt: '{diff}' }, '{url}', limit);
+  assert.deepEqual([again(line(1)).skipped, again(`${line(3)}\n${line(4)}`, 1).more], [1, true]);
+  assert.throws(() => again(`${line(5)}\nnot json`), /Line 2 is not a JSON object/);
+  assert.throws(() => again(JSON.stringify({ url: 'made up', diff: 'x' })), /no https link/);
+  assert.equal(sets.readRows('commits').length, 3);
   await stop();
 });

@@ -3,23 +3,27 @@ import { join } from 'node:path';
 import { arr, bool, compile, nullable, num, obj, opt, str } from '@earendil-works/pi-schema';
 import type { Validator } from '@earendil-works/pi-schema';
 import { readRows } from './datasets.ts';
-import { DATA, folders, readJson, readJsonl, safeName, toJsonl, write, writeJson } from './files.ts';
+import { folders, readJson, readJsonl, safeName, toJsonl, write, writeJson } from './files.ts';
+import { HOSTS, goesOn, isHost, missing as missingThere, modelOf as modelThere, plan, question as hostedQuestion, start as startThere } from './hosted.ts';
+import type { Host } from './hosted.ts';
 import { keyOf } from './providers.ts';
 import { MODEL, MOST_TESTS, REVISION, alive, answers, ask as askMac, logOf, missing, progressOf, question as macQuestion, start as startMac, stop as stopMac, testsOf } from './mac.ts';
 import { run } from './run.ts';
 import { anObject, open, read, runShape, stringIn } from './shapes.ts';
 import type { Answer, Row, Run, RunDetails, Settings } from './shapes.ts';
+import { everyone, mine } from './who.ts';
 
-/** On this Mac (mac.ts), or at Prime Intellect. */
+/** On this Mac (mac.ts), at Prime Intellect, or at one of the others (hosted.ts). */
 export type Where = Run['where'];
 /*
  * Training at Prime Intellect through its own CLI. The commands follow its documentation and the help of version 0.36.1.
  * They were never run against a real account.
  */
-const HOME = join(DATA, 'runs');
-const file = (id: string, name: string) => join(HOME, safeName(id), name);
+const HOME = () => mine('runs');
+const file = (id: string, name: string) => join(HOME(), safeName(id), name);
 const key = () => keyOf('prime');
-export const connected = (where: Where): boolean => (where === 'mac' ? missing() === null : key() !== null);
+export const connected = (where: Where): boolean => (where === 'mac' ? missing() === null : keyOf(where) !== null);
+export const nameOf = (where: Where): string => (where === 'mac' ? 'this Mac' : where === 'prime' ? 'Prime Intellect' : HOSTS[where].name);
 
 async function must(...args: Array<string>): Promise<string> {
   const PRIME_API_KEY = key();
@@ -36,17 +40,23 @@ const state = compile(obj({ run: obj({ status: str() }, open) }, open));
 export const getRun = (id: string): Run => {
   const found = readJson(file(id, 'run.json'), runShape);
   if (!found) { throw new Error(`There is no prepared training "${id}".`); }
-  if (found.where !== 'mac' || found.status !== 'running') { return found; }
+  if (found.where === 'prime' || found.status !== 'running') { return found; }
   // Whether it lives is asked first: a run that ends in between has written its last file by then.
   const lives = alive(file(id, ''), Number(found.provider_run)), finished = new Date().toISOString();
   if (lives) { return found; }
+  if (found.where !== 'mac') {
+    const provider_run = modelThere(file(id, ''));
+    if (provider_run !== null) { return save({ ...found, status: 'trained', finished, provider_run }); }
+    return goesOn(file(id, '')) ? found : save({ ...found, status: 'failed', finished, error: logOf(file(id, '')) || 'It ended without a word.' });
+  }
   return save(testsOf(file(id, '')) ? { ...found, status: 'trained', finished } : { ...found, status: 'failed', finished, error: logOf(file(id, '')) || 'It ended without a word.' });
 };
 /** For the page: how far a run is, and what came out. */
-export const detailsOf = (id: string): RunDetails => { const it = getRun(id); return { ...it, ...(it.where === 'mac' ? { progress: progressOf(file(id, '')), tests: testsOf(file(id, '')) } : { progress: null, tests: null }) }; };
+export const detailsOf = (id: string): RunDetails => { const it = getRun(id); return { ...it, ...(it.where !== 'prime' ? { progress: progressOf(file(id, '')), tests: testsOf(file(id, '')) } : { progress: null, tests: null }) }; };
 export function stop(id: string): void {
   const it = getRun(id);
-  if (it.where !== 'mac' || it.status !== 'running') { throw new Error('Only a training that runs on this Mac can be stopped here.'); }
+  if (it.where === 'prime' || it.status !== 'running') { throw new Error('This training cannot be stopped from here.'); }
+  if (it.where !== 'mac' && !alive(file(id, ''), Number(it.provider_run))) { throw new Error('The connection to this training is being restored. Try again in a minute.'); }
   stopMac(file(id, ''), Number(it.provider_run));
   save({ ...it, status: 'failed', finished: new Date().toISOString(), error: 'You stopped it.' });
 }
@@ -62,7 +72,7 @@ export async function answersOf(id: string, prompts: ReadonlyArray<string>) {
   if (known) { throw new Error(`It was trained on ${known} of the ${prompts.length} rows it would be tested with.`); }
   return answers(file(id, ''), prompts);
 }
-export const listRuns = (): Array<Run> => folders(HOME).filter((id) => existsSync(file(id, 'run.json'))).map(getRun);
+export const listRuns = (): Array<Run> => folders(HOME()).filter((id) => existsSync(file(id, 'run.json'))).map(getRun);
 export const trainedModels = (): Array<Run> => listRuns().filter((r) => r.status === 'trained').sort((a, b) => (b.finished ?? '').localeCompare(a.finished ?? ''));
 const save = (next: Run): Run => { writeJson(file(next.id, 'run.json'), next); return next; };
 
@@ -75,7 +85,7 @@ export interface Order { name: string; where: Where; dataset: string; base_model
 export function prepare({ name, where, dataset, base_model: wished, prompt_column, answer_column, system_prompt, settings }: Order): Run {
   if (existsSync(file(name, 'run.json'))) { throw new Error(`A training "${name}" exists already. Choose another name.`); }
   const base_model = where === 'mac' ? MODEL : wished;
-  if (!/^[\w.-]+\/[\w.-]+$/.test(base_model)) { throw new Error('Name the base model as on Hugging Face: owner/model.'); }
+  if (!/^[\w.-]+\/[\w.:-]+$/.test(base_model)) { throw new Error('Name the base model as on Hugging Face: owner/model.'); }
   const rows = readRows(dataset);
   const train = rows.filter((row) => row['split'] !== 'test');
   if (!train.length) { throw new Error('There is no row to train on.'); }
@@ -83,9 +93,9 @@ export function prepare({ name, where, dataset, base_model: wished, prompt_colum
   const exampleOf = (row: Row) => ({ messages: [...system, { role: 'user', content: textIn(row, prompt_column) }, { role: 'assistant', content: textIn(row, answer_column) }] });
   const examples = train.map(exampleOf);
   write(file(name, 'dataset/train.jsonl'), toJsonl(examples));
-  if (where === 'mac') {
+  if (where !== 'prime') {
     write(file(name, 'test.jsonl'), toJsonl(rows.filter((row) => row['split'] === 'test').slice(0, MOST_TESTS).map(exampleOf)));
-    writeJson(file(name, 'settings.json'), { model: MODEL, revision: REVISION, system, ...settings });
+    if (where === 'mac') { writeJson(file(name, 'settings.json'), { model: MODEL, revision: REVISION, system, ...settings }); }
   } else {
     write(file(name, 'config.toml'), `mode = "sft"
 max_steps = ${settings.max_steps}
@@ -115,7 +125,20 @@ gpus_per_node = 1
 export async function question(id: string): Promise<string> {
   const it = getRun(id);
   if (it.where === 'mac') { return `Train "${id}" on this Mac? It learns from ${it.examples} examples from ${it.dataset}. ${macQuestion(readFileSync(file(id, 'dataset/train.jsonl'), 'utf8').length, (it.settings.max_steps * it.settings.batch_size) / it.examples)}`; }
+  if (it.where !== 'prime') {
+    const todo = await planOf(it);
+    writeJson(file(id, 'settings.json'), todo);
+    return `Start training "${id}" at ${nameOf(it.where)}? It sends ${it.examples} examples from ${it.dataset}${it.where === 'together' ? '' : ' and its test rows'}, ${hostedQuestion(it.where, todo)}`;
+  }
   return `Start training "${id}" at Prime Intellect? It uploads ${it.examples} examples from ${it.dataset}, trains ${it.base_model} for ${it.settings.max_steps} steps and costs ${await price()}.`;
+}
+async function planOf(it: Run) {
+  if (!isHost(it.where)) { throw new Error('This training needs no such plan.'); }
+  const gone = missingThere();
+  if (gone !== null) { throw new Error(gone); }
+  const text = (name: string) => readJsonl(file(it.id, name), exampleShape), length = (all: ReturnType<typeof text>) => all.reduce((sum, e) => sum + e.messages.reduce((n, m) => n + m.content.length, 0), 0);
+  const train = text('dataset/train.jsonl'), tests = text('test.jsonl');
+  return plan(it.where, it.id, it.base_model, { examples: train.length, characters: length(train), tests: tests.length, testCharacters: length(tests), settings: it.settings });
 }
 async function price(): Promise<string> {
   const { onDemand = [] } = answerOf(gpus, await must('train', 'gpus', '-o', 'json'));
@@ -126,10 +149,10 @@ export async function start(id: string): Promise<Run> {
   const it = getRun(id);
   if (it.status !== 'prepared') { throw new Error(`"${id}" was started already.`); }
   if (it.where === 'mac') {
-    const other = listRuns().find((r) => r.where === 'mac' && r.status === 'running');
-    if (other) { throw new Error(`"${other.id}" is training on this Mac now. One at a time.`); }
+    if (everyone(listRuns).flat().some((r) => r.where === 'mac' && r.status === 'running')) { throw new Error('Another model is training on this Mac now. One at a time.'); }
     return save({ ...it, status: 'running', provider_run: String(startMac(file(id, ''))) });
   }
+  if (it.where !== 'prime') { return save({ ...it, status: 'running', provider_run: String(startThere(it.where, file(id, ''), hostKey(it.where))) }); }
   const volume = `groundwork-${id}`;
   await must('volumes', 'create', volume, '--size', '100Gi', '--no-warm');
   await must('volumes', 'put', volume, file(id, 'dataset'), `datasets/${id}`);
@@ -139,7 +162,14 @@ export async function start(id: string): Promise<Run> {
   if (provider_run === undefined) { throw new Error('Prime Intellect named no run. Look at its dashboard before you try again: a run may be going.'); }
   return save({ ...it, status: 'running', provider_run });
 }
+const hostKey = (where: Host): string => {
+  const found = keyOf(where);
+  if (found === null) { throw new Error(`${nameOf(where)} is not connected.`); }
+  return found;
+};
 export async function refresh(): Promise<void> {
+  // A job that lost our process is watched again. It is not started anew: hosted.py finds its number.
+  for (const it of listRuns()) { if (it.where === 'together' && it.status === 'running' && connected('together') && !alive(file(it.id, ''), Number(it.provider_run))) { save({ ...it, provider_run: String(startThere('together', file(it.id, ''), hostKey('together'))) }); } }
   if (!connected('prime')) { return; }
   for (const it of listRuns().filter((r) => r.where === 'prime' && r.status === 'running')) {
     const { status } = answerOf(state, await must('train', 'get', it.provider_run ?? '', '-o', 'json')).run;

@@ -1,20 +1,25 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkSources, search } from './connectors.ts';
+import { parse } from 'smol-toml';
+import { checkSources, full, search } from './connectors.ts';
 import type { Query } from './connectors.ts';
-import { DATA, folders, inside, readJson, readJsonl, safeName, toJsonl, write, writeJson } from './files.ts';
-import { checksShape, datasetShape, rowShape, stringLists } from './shapes.ts';
-import type { Changes, Check, Dataset, JsonObject, Kind, Row, Spread, Task, TaskPage, Version } from './shapes.ts';
+import { load, loaded, pointTo } from './hubs.ts';
+import { folders, inside, readJson, readJsonl, safeName, toJsonl, write, writeJson } from './files.ts';
+import { aboutTaskShape, anObject, checksShape, datasetShape, rowShape, stringLists } from './shapes.ts';
+import type { Changes, Check, Dataset, Hub, JsonObject, Kind, Row, Spread, Task, TaskPage, Version } from './shapes.ts';
 import { changesIn, keep, versionsOf } from './versions.ts';
+import { everyone, mine } from './who.ts';
 
-const HOME = join(DATA, 'datasets');
+const HOME = () => mine('datasets');
 export const TASK_FILES = ['README.md', 'instruction.md', 'task.toml', 'environment/Dockerfile', 'tests/test.sh', 'solution/solve.sh'];
 const amount = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
-const home = (name: string) => join(HOME, safeName(name));
+const home = (name: string) => join(HOME(), safeName(name));
 const rowsFile = (name: string) => join(home(name), 'rows.jsonl');
-export const taskHome = (name: string, task: string) => join(home(name), 'tasks', safeName(task));
+/** The tasks of a public dataset lie in a folder that is gone when the server ends. */
+const tasksHome = (name: string): string => { const { from } = getDataset(name); return from ? loaded(from).folder : join(home(name), 'tasks'); };
+export const taskHome = (name: string, task: string): string => join(tasksHome(name), safeName(task));
 
 export function getDataset(name: string, kind?: Kind): Dataset {
   const dataset = readJson(join(home(name), 'dataset.json'), datasetShape);
@@ -29,15 +34,48 @@ export function createDataset(name: string, kind: Kind, description: string): Da
   keep(home(name), 'Created');
   return dataset;
 }
+/** A public dataset stays where it is. Here is only a pointer to one version of it. */
+export async function importDataset(hub: Hub, id: string, part?: string): Promise<Dataset> {
+  const dataset = { ...await pointTo(hub, id, part), created: new Date().toISOString() }, folder = home(dataset.name);
+  if (existsSync(folder)) { throw new Error(`A dataset "${dataset.name}" exists already.`); }
+  writeJson(join(folder, 'dataset.json'), dataset);
+  keep(folder, `Points to ${dataset.from.id}, version ${dataset.from.version.replace('sha256:', '').slice(0, 7)}`);
+  return dataset;
+}
+/** Has to be awaited before the rows or tasks of a dataset are read, because those of a public one lie elsewhere. */
+export async function ready(name: string): Promise<void> { const { from } = getDataset(name); if (from) { await load(from); } }
+function own(name: string): void {
+  const { from } = getDataset(name);
+  if (from) { throw new Error(`"${name}" only points to ${from.id}, so what it holds cannot be changed.`); }
+}
+/** The page asks for the list every few seconds, so the rows are counted without reading what is in them. */
+function countRows(name: string): number {
+  if (!existsSync(rowsFile(name))) { return 0; }
+  const bytes = readFileSync(rowsFile(name));
+  let rows = 0;
+  for (let at = bytes.indexOf(10); at >= 0; at = bytes.indexOf(10, at + 1)) { rows++; }
+  return rows;
+}
 export const listDatasets = (): Array<Dataset & { size: number }> =>
-  folders(HOME).filter((name) => existsSync(join(HOME, name, 'dataset.json'))).map((name) => {
+  folders(HOME()).filter((name) => existsSync(join(HOME(), name, 'dataset.json'))).map((name) => {
     const dataset = getDataset(name);
-    return { ...dataset, size: dataset.kind === 'table' ? readRows(name).length : folders(join(home(name), 'tasks')).length };
+    return { ...dataset, size: dataset.from?.size ?? (dataset.kind === 'table' ? countRows(name) : folders(tasksHome(name)).length) };
   });
 
 // Tables
 
-export const readRows = (name: string): Array<Row> => { getDataset(name, 'table'); return readJsonl(rowsFile(name), rowShape); };
+export function readRows(name: string): Array<Row> {
+  const { from } = getDataset(name, 'table');
+  if (!from) { return readJsonl(rowsFile(name), rowShape); }
+  const { rows } = loaded(from);
+  if (!from.split) { return rows; }
+  const rule = JSON.stringify(from.split), known = halved.get(rows);
+  if (known?.rule === rule) { return known.rows; }
+  const made = sidesOf(rows, from.split.share, from.split.group_by);
+  halved.set(rows, { rule, rows: made });
+  return made;
+}
+const halved = new WeakMap<Array<Row>, { rule: string; rows: Array<Row> }>();
 export const columnsOf = (rows: ReadonlyArray<Row>): Array<string> => [...new Set(rows.flatMap((row) => Object.keys(row)))].filter((c) => c !== 'id' && c !== 'sources');
 
 /** How often each value occurs, for the columns that hold a short list of values. */
@@ -52,10 +90,15 @@ export function answerColumns(rows: ReadonlyArray<Row>): Array<string> {
   return spreadOf(rows).flatMap(({ column, values }) => (column !== 'split' && values.every(([value]) => value.length <= 60) ? [column] : []));
 }
 export interface NewRow { data: JsonObject; sources: Array<string> }
-export function addRows(name: string, added: ReadonlyArray<NewRow>): Array<Row> {
+export async function addRows(name: string, added: ReadonlyArray<NewRow>): Promise<Array<Row>> {
+  own(name);
+  await checkSources(added.flatMap((row) => row.sources));
+  return append(name, added);
+}
+function append(name: string, added: ReadonlyArray<NewRow>): Array<Row> {
+  // Read only now: a teammate may have added rows in the meantime.
   const rows = readRows(name);
-  for (const { data, sources } of added) {
-    checkSources(sources);
+  for (const { data } of added) {
     if ('id' in data || 'sources' in data) { throw new Error('"id" and "sources" are kept by the system. Choose other column names.'); }
   }
   let next = rows.reduce((most, row) => Math.max(most, Number(row.id.slice(1))), 0);
@@ -65,28 +108,58 @@ export function addRows(name: string, added: ReadonlyArray<NewRow>): Array<Row> 
   return made;
 }
 
-/** Fills columns straight from records, so nothing is retyped or made up by a model. `{field}` in a template stands for a field. */
-export function importRecords(name: string, system: string, query: Query & { ids?: Array<string> | undefined }, columns: Record<string, string>, limit: number): { added: Array<Row>; skipped: number } {
-  const used = new Set(readRows(name).flatMap((row) => row.sources));
-  const wanted = query.ids && new Set(query.ids);
-  let skipped = 0;
-  const added: Array<NewRow> = [];
-  for (const record of search(system, query)) {
-    if (added.length >= limit) { break; }
-    if (wanted && !wanted.has(record.id)) { continue; }
-    const source = `${system}:${record.id}`;
-    let empty = used.has(source);
-    const data = Object.fromEntries(Object.entries(columns).map(([column, template]) => [column, template.replaceAll(/\{(\w+)\}/g, (_, field: string) => {
-      const value = record[field];
-      if (value === undefined || value === null || value === '') { empty = true; return ''; }
-      return typeof value === 'string' ? value : JSON.stringify(value);
-    })]));
-    if (empty) { skipped++; }
-    else { added.push({ data, sources: [source] }); }
+/** `{field}` in a template stands for a field. Nothing comes back when one of them is empty. */
+function fill(record: JsonObject | undefined, columns: Record<string, string>): Record<string, string> | null {
+  let empty = record === undefined;
+  const data = Object.fromEntries(Object.entries(columns).map(([column, template]) => [column, template.replaceAll(/\{(\w+)\}/g, (_, field: string) => {
+    const value = record?.[field];
+    if (value === undefined || value === null || value === '') { empty = true; return ''; }
+    return typeof value === 'string' ? value : JSON.stringify(value);
+  })]));
+  return empty ? null : data;
+}
+/** Fills columns straight from records, so nothing is retyped or made up by a model. */
+export async function importRecords(name: string, system: string, query: Query & { ids?: Array<string> | undefined }, columns: Record<string, string>, limit: number): Promise<{ added: Array<Row>; skipped: number; more: boolean }> {
+  const { ids } = query, usedNow = () => new Set(readRows(name).flatMap((row) => row.sources)), used = usedNow();
+  // Ids alone need no search, which in a real system reaches only the newest records.
+  const { rows: found, more } = ids && !query.text && !query.where ? { rows: ids.map((id) => ({ id })), more: false } : await search(system, query);
+  const matching = found.map((r) => r.id).filter((id) => !ids || ids.includes(id)), fresh = matching.filter((id) => !used.has(`${system}:${id}`));
+  let skipped = matching.length - fresh.length;
+  const added: Array<NewRow & { sources: [string] }> = [];
+  // A few at a time: a real system is asked for each record in full.
+  for (let at = 0; at < fresh.length && added.length < limit; at += 50) {
+    const some = fresh.slice(at, at + 50), whole = await full(system, some);
+    for (const id of some) {
+      if (added.length >= limit) { break; }
+      const data = fill(whole.get(id), columns);
+      if (data) { added.push({ data, sources: [`${system}:${id}`] }); } else { skipped++; }
+    }
   }
-  return { added: addRows(name, added), skipped };
+  // A teammate may have taken some of them in the meantime.
+  const taken = usedNow(), left = added.filter((row) => !taken.has(row.sources[0]));
+  return { added: await addRows(name, left), skipped: skipped + added.length - left.length, more };
+}
+/** The same from a file with one JSON object per line. The source of a row is a public link, and each link gives one row. */
+export function importLines(name: string, text: string, columns: Record<string, string>, source: string, limit: number): { added: Array<Row>; skipped: number; more: boolean } {
+  own(name);
+  const used = new Set(readRows(name).flatMap((row) => row.sources)), added: Array<NewRow> = [];
+  let skipped = 0, more = false;
+  for (const [n, line] of text.split('\n').entries()) {
+    if (!line.trim()) { continue; }
+    let record: unknown;
+    try { record = JSON.parse(line); } catch { /* Said below. */ }
+    if (!anObject.check(record)) { throw new Error(`Line ${n + 1} is not a JSON object. Nothing was added.`); }
+    const data = fill(record, columns), link = fill(record, { source })?.['source'];
+    if (!data || link === undefined || used.has(link)) { skipped++; continue; }
+    if (!URL.canParse(link) || new URL(link).protocol !== 'https:') { throw new Error(`Line ${n + 1} has no https link as its source: "${link.slice(0, 100)}". Nothing was added.`); }
+    if (added.length >= limit) { more = true; break; }
+    used.add(link);
+    added.push({ data, sources: [link] });
+  }
+  return { added: added.length ? append(name, added) : [], skipped, more };
 }
 export function updateRows(name: string, changes: ReadonlyArray<{ id: string; data: JsonObject }>): number {
+  own(name);
   const rows = readRows(name), byId = new Map(rows.map((row) => [row.id, row]));
   for (const { id, data } of changes) {
     const row = byId.get(id);
@@ -99,6 +172,7 @@ export function updateRows(name: string, changes: ReadonlyArray<{ id: string; da
   return changes.length;
 }
 export function removeRows(name: string, ids: ReadonlyArray<string>): number {
+  own(name);
   const rows = readRows(name), gone = new Set(ids), left = rows.filter((row) => !gone.has(row.id));
   write(rowsFile(name), toJsonl(left));
   keep(home(name), `Removed ${amount(rows.length - left.length, 'row')}`);
@@ -106,8 +180,8 @@ export function removeRows(name: string, ids: ReadonlyArray<string>): number {
 }
 
 /** Rows that share a source or a group stay together, so the test never holds something the model was trained on. */
-export function split(name: string, share: number, groupBy?: string): { train: number; test: number } {
-  const rows = readRows(name), parent = new Map<string, string>();
+function sidesOf(rows: ReadonlyArray<Row>, share: number, groupBy?: string): Array<Row> {
+  const parent = new Map<string, string>(), testing = new Set<string>();
   const top = (x: string): string => { const up = parent.get(x) ?? x; if (up === x) { return x; } const root = top(up); parent.set(x, root); return root; };
   for (const row of rows) { for (const mark of [...row.sources, ...(groupBy ? [`=${JSON.stringify(row[groupBy] ?? row.id)}`] : [])]) { parent.set(top(row.id), top(mark)); } }
   const groups = Map.groupBy(rows, (row) => top(row.id));
@@ -117,9 +191,13 @@ export function split(name: string, share: number, groupBy?: string): { train: n
   for (const [, members] of mixed) {
     const held = test + members.length <= Math.round(rows.length * share);
     if (held) { test += members.length; }
-    for (const row of members) { row['split'] = held ? 'test' : 'train'; }
+    if (held) { for (const row of members) { testing.add(row.id); } }
   }
-  write(rowsFile(name), toJsonl(rows));
+  return rows.map((row) => ({ ...row, split: testing.has(row.id) ? 'test' : 'train' }));
+}
+export function split(name: string, share: number, groupBy?: string): { train: number; test: number } {
+  const dataset = getDataset(name, 'table'), { from } = dataset, rows = sidesOf(readRows(name), share, groupBy), test = rows.filter((row) => row['split'] === 'test').length;
+  if (from) { writeJson(join(home(name), 'dataset.json'), { ...dataset, from: { ...from, split: { share, ...(groupBy === undefined ? null : { group_by: groupBy }) } } }); } else { write(rowsFile(name), toJsonl(rows)); }
   keep(home(name), `Split into ${rows.length - test} to train and ${test} to test`);
   return { train: rows.length - test, test };
 }
@@ -154,14 +232,25 @@ export function profile(name: string): string {
 const checksFile = (name: string) => join(home(name), 'checks.json');
 const checksOf = (name: string): Record<string, Check> => readJson(checksFile(name), checksShape) ?? {};
 const sourcesFile = (name: string) => join(home(name), 'sources.json');
-const sourcesOf = (name: string): Record<string, Array<string>> => readJson(sourcesFile(name), stringLists) ?? {};
+function sourcesOf(name: string): Record<string, Array<string>> {
+  const { from } = getDataset(name);
+  return from ? Object.fromEntries(Object.entries(loaded(from).sources).map(([task, source]) => [task, [source]])) : readJson(sourcesFile(name), stringLists) ?? {};
+}
+/** What task.toml says the task is, and its steps in order. Empty when the file is missing, says nothing, or is half written. */
+function aboutTask(folder: string): { description: string; steps: Array<string> } {
+  try {
+    const settings: unknown = parse(readFileSync(join(folder, 'task.toml'), 'utf8'));
+    if (aboutTaskShape.check(settings)) { return { description: settings.task?.description?.trim() ?? '', steps: settings.steps?.map((s) => s.name) ?? [] }; }
+  } catch { /* As good as empty. */ }
+  return { description: '', steps: [] };
+}
 export function listTasks(name: string): Array<Task> {
   getDataset(name, 'harbor');
   const checks = checksOf(name);
-  return folders(join(home(name), 'tasks')).map((task) => {
+  return folders(tasksHome(name)).map((task) => {
     const readme = join(taskHome(name, task), 'README.md');
     const title = existsSync(readme) ? /^#\s+(.+)$/m.exec(readFileSync(readme, 'utf8'))?.[1] : undefined;
-    return { name: task, title: title ?? task, check: checks[task] ?? null };
+    return { name: task, title: title ?? task, description: aboutTask(taskHome(name, task)).description, check: checks[task] ?? null };
   });
 }
 const filesIn = (folder: string): Array<string> =>
@@ -173,15 +262,21 @@ export function readTask(name: string, task: string): TaskPage {
   const folder = taskHome(name, task);
   if (!existsSync(folder)) { throw new Error(`There is no task "${task}" in "${name}".`); }
   const text = (file: string) => (existsSync(join(folder, file)) ? readFileSync(join(folder, file), 'utf8') : '');
-  return { name: task, readme: text('README.md'), instruction: text('instruction.md'), files: filesIn(folder), sources: sourcesOf(name)[task] ?? [], check: checksOf(name)[task] ?? null };
+  const { description, steps } = aboutTask(folder), files = filesIn(folder);
+  // A step is named by others, so its file is read only when it is one of this task.
+  const told = (step: string, file: string) => ({ step, text: files.includes(file) ? text(file) : '' });
+  const instructions = steps.length ? steps.map((step) => told(step, `steps/${step}/instruction.md`)) : [told('', 'instruction.md')];
+  return { name: task, description, readme: text('README.md'), instructions, files, sources: sourcesOf(name)[task] ?? [], check: checksOf(name)[task] ?? null };
 }
 export function readTaskFile(name: string, task: string, file: string): string {
   readTask(name, task);
-  return readFileSync(inside(taskHome(name, task), file), 'utf8');
+  const bytes = readFileSync(inside(taskHome(name, task), file));
+  return bytes.subarray(0, 8000).includes(0) ? `Not a text file. ${bytes.length.toLocaleString('en-US')} bytes.` : bytes.toString('utf8');
 }
-export function writeTask(name: string, task: string, files: ReadonlyArray<{ path: string; content: string }>, sources: ReadonlyArray<string>): void {
+export async function writeTask(name: string, task: string, files: ReadonlyArray<{ path: string; content: string }>, sources: ReadonlyArray<string>): Promise<void> {
   getDataset(name, 'harbor');
-  checkSources(sources);
+  own(name);
+  await checkSources(sources);
   const folder = taskHome(name, task);
   // A compose file could mount folders of this computer into the container.
   if (files.some((file) => /compose[^/]*\.ya?ml$/i.test(file.path))) { throw new Error('Compose files are not allowed. Use environment/Dockerfile.'); }
@@ -194,10 +289,13 @@ export function writeTask(name: string, task: string, files: ReadonlyArray<{ pat
   writeJson(checksFile(name), checks);
   keep(home(name), `Wrote the task ${task}`);
 }
+/** Written by others, so our own rules on form do not apply. */
+export const isImported = (name: string, task: string): boolean => (sourcesOf(name)[task] ?? []).some((s) => s.startsWith('harbor:'));
 export function saveCheck(name: string, task: string, check: Check): void {
   writeJson(checksFile(name), { ...checksOf(name), [task]: check });
 }
 export function removeTask(name: string, task: string): void {
+  own(name);
   readTask(name, task);
   rmSync(taskHome(name, task), { recursive: true });
   keep(home(name), `Removed the task ${task}`);
@@ -209,4 +307,4 @@ export const datasetVersions = (name: string): Array<Version> => { getDataset(na
 export const datasetChanges = (name: string, id: string): Changes => changesIn(home(name), getDataset(name).kind, id);
 export const scoresFile = (name: string): string => join(home(name), 'scores.json');
 // Datasets from before there were versions, and files that somebody changed by hand.
-for (const name of folders(HOME)) { if (existsSync(join(HOME, name, 'dataset.json'))) { keep(join(HOME, name), existsSync(join(HOME, name, '.git')) ? 'Changed outside Groundwork' : 'As it was when versions began'); } }
+everyone(() => { for (const { name } of listDatasets()) { keep(home(name), existsSync(join(home(name), '.git')) ? 'Changed outside Groundwork' : 'As it was when versions began'); } });

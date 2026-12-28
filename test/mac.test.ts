@@ -21,7 +21,7 @@ after(() => rmSync(DATA, { recursive: true, force: true }));
 async function until(look: () => boolean) { for (let i = 0; i < 200; i++) { if (look()) { return; } await new Promise((r) => { setTimeout(r, 25); }); } throw new Error('It never happened.'); }
 
 sets.createDataset('rows', 'table', 'Rows');
-sets.addRows('rows', [{ data: { q: 'one', a: '1', split: 'train' }, sources: [] }, { data: { q: 'two', a: '2', split: 'test' }, sources: [] }]);
+await sets.addRows('rows', [{ data: { q: 'one', a: '1', split: 'train' }, sources: [] }, { data: { q: 'two', a: '2', split: 'test' }, sources: [] }]);
 const prepare = (name: string) => training.prepare({ name, where: 'mac', dataset: 'rows', base_model: '', prompt_column: 'q', answer_column: 'a', settings: { max_steps: 5, learning_rate: 5e-5, batch_size: 4, seq_len: 512 } });
 
 void test('a training on this Mac ends as a model, with the test rows kept out of it', async () => {

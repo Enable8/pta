@@ -32,13 +32,22 @@ export const anObject = compile(map(json)), strings = compile(arr(str())), texts
 const connector = { id: str(), name: str(), description: str() };
 export type Connector = Static<typeof connectorSchema>;
 const connectorSchema = obj(connector, open);
-export const connectorsShape = compile(arr(connectorSchema)), connectorPages = compile(arr(obj({ ...connector, added: bool() }, open)));
-export type ConnectorPage = Connector & { added: boolean };
+/** Something a person types before a system can be added. `login`: a part of the login, not of the address. */
+const ask = obj({ id: str(), name: str(), example: opt(str()), secret: opt(bool()), login: opt(bool()) }, open);
+export type Ask = Static<typeof ask>;
+export const connectorsShape = compile(arr(connectorSchema)), connectorPages = compile(arr(obj({ ...connector, added: bool(), asks: arr(ask) }, open)));
+export type ConnectorPage = Connector & { added: boolean; asks: Array<Ask> };
+/** What the browser needs to connect a system by itself. */
+const connect = obj({ token: str(), integration: str(), host: str() }, open);
+export type Connect = Static<typeof connect>;
+export const connectShape = compile(connect);
+const account = obj({ logins: arr(oneOf(['google', 'github'])), name: nullable(str()) }, open);
+export const accountShape = compile(account), signInShape = compile(obj({ url: str() }, open));
 
 export type RecordRow = { id: string; type: string } & JsonObject;
 export const recordShape = compile(unsafe<RecordRow>(obj({ id: str(), type: str() }, open)));
 
-const agent = obj({ id: str(), name: str(), description: str(), model: str() }, open);
+const agent = obj({ id: str(), name: str(), description: str(), model: str(), prompt: str(), tools: arr(obj({ name: str(), description: str() }, open)), skills: arr(obj({ id: str(), name: str() }, open)) }, open);
 export type Agent = Static<typeof agent>;
 export const agentsShape = compile(arr(agent));
 
@@ -47,15 +56,21 @@ export type Skill = Static<typeof skill>;
 export const skillsShape = compile(arr(skill));
 
 const about = obj({ meta: map(str()), body: str() }, open);
-const provider = obj({ id: str(), name: str(), logo: str(), keys: str(), env: str(), about, connected: nullable(oneOf(['key', 'env'])) }, open);
+const keyed = { id: str(), name: str(), logo: str(), keys: str(), env: str(), connected: nullable(oneOf(['key', 'env'])) };
+const provider = obj({ ...keyed, about }, open), searchProvider = obj({ ...keyed, about: str(), price: str() }, open);
 const providers = obj({ local: obj({ about, missing: nullable(str()) }, open), hosted: arr(provider) }, open);
 export type About = Static<typeof about>;
 export type Provider = Static<typeof provider>;
-export const providersShape = compile(providers);
+export type SearchProvider = Static<typeof searchProvider>;
+export const providersShape = compile(providers), searchProvidersShape = compile(arr(searchProvider));
 
 // Datasets
 
-const dataset = { name: str(), description: str(), created: str() }, kind = oneOf(['table', 'harbor']), datasetSchema = obj({ ...dataset, kind }, open);
+const hub = oneOf(['huggingface', 'harbor']);
+/** Where a public dataset lies, and in which version. Nothing of it is kept here. A table can be split by a rule, which is worked out anew each time. */
+const from = obj({ hub, id: str(), version: str(), part: opt(str()), size: num(), split: opt(obj({ share: num(), group_by: opt(str()) }, open)) }, open);
+export type From = Static<typeof from>;
+const dataset = { name: str(), description: str(), created: str(), from: opt(from) }, kind = oneOf(['table', 'harbor']), datasetSchema = obj({ ...dataset, kind }, open);
 export type Kind = Static<typeof kind>;
 export type Dataset = Static<typeof datasetSchema>;
 export const datasetShape = compile(datasetSchema), datasetsShape = compile(arr(obj({ ...dataset, kind, size: num() }, open)));
@@ -64,7 +79,7 @@ export type Row = { id: string; sources: Array<string> } & JsonObject;
 const row = unsafe<Row>(obj({ id: str(), sources: arr(str()) }, open));
 export const rowShape = compile(row);
 
-const check = obj({ passed: bool(), report: str(), at: str() }, open), task = obj({ name: str(), title: str(), check: nullable(check) }, open);
+const check = obj({ passed: bool(), report: str(), at: str() }, open), task = obj({ name: str(), title: str(), description: str(), check: nullable(check) }, open);
 export type Check = Static<typeof check>;
 export type Task = Static<typeof task>;
 export const checksShape = compile(map(check));
@@ -77,9 +92,17 @@ const datasetPage = union([
 ]);
 export type DatasetPage = Static<typeof datasetPage>;
 export const datasetPageShape = compile(datasetPage);
-const taskPage = obj({ name: str(), readme: str(), instruction: str(), files: arr(str()), sources: arr(str()), check: nullable(check) }, open);
+const taskPage = obj({ name: str(), description: str(), readme: str(), instructions: arr(obj({ step: str(), text: str() }, open)), files: arr(str()), sources: arr(str()), check: nullable(check) }, open);
+export const aboutTaskShape = compile(obj({ task: opt(obj({ description: opt(str()) }, open)), steps: opt(arr(obj({ name: str() }, open))) }, open));
 export type TaskPage = Static<typeof taskPage>;
 export const taskPageShape = compile(taskPage), taskFileShape = compile(obj({ text: str() }, open));
+
+/** A public dataset that can be imported. A part is a subset with columns of its own. */
+const hubDataset = obj({ hub, id: str(), description: str(), facts: arr(str()) }, open), part = obj({ name: str(), rows: num() }, open);
+export type Hub = Static<typeof hub>;
+export type HubDataset = Static<typeof hubDataset>;
+export type Part = Static<typeof part>;
+export const hubShape = compile(hub), hubDatasetsShape = compile(arr(hubDataset)), partsShape = compile(arr(part)), madeShape = compile(datasetSchema);
 
 /** One change to a dataset. The id is that of the commit, the number counts from the first. */
 const version = obj({ id: str(), number: num(), at: str(), what: str() }, open), someRows = obj({ total: num(), first: arr(row) }, open);
@@ -108,7 +131,7 @@ export const scoreboardShape = compile(obj({ newest: num(), versions: arr(obj({ 
 
 const settings = obj({ max_steps: num(), learning_rate: num(), batch_size: num(), seq_len: num() }, open);
 const run = {
-  id: str(), where: oneOf(['mac', 'prime']), dataset: str(), base_model: str(), examples: num(), settings, created: str(),
+  id: str(), where: oneOf(['mac', 'prime', 'fireworks', 'together', 'tinker']), dataset: str(), base_model: str(), examples: num(), settings, created: str(),
   status: oneOf(['prepared', 'running', 'trained', 'failed']), provider_run: nullable(str()), finished: nullable(str()), error: nullable(str()),
 };
 const progress = obj({ step: num(), phase: oneOf(['before', 'training', 'after']), loss: opt(nullable(num())) }, open);
