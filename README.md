@@ -14,6 +14,14 @@ npm start        # http://127.0.0.1:4320
 npm run check    # lint, types and tests; runs before every commit
 ```
 
+### The desktop app
+
+```
+npm run app
+```
+
+`desktop/main.ts` shows `web/` in a window with [Electron](https://electronjs.org). It starts the server itself, on the Node inside Electron, and stops it when it closes. To sign in, the app opens the browser and the server keeps the login for it (`server/app.ts`). Google accepts that only on port 4320, so stop `npm start` first.
+
 ### Signing in
 
 Without the keys below there is no login, and everything belongs to whoever sits at this computer. With them, people sign in with Google or GitHub ([Better Auth](https://better-auth.com), `server/login.ts`), and each has a folder of their own in `data/users/` (`server/who.ts`). What was made before stays in `data/` and shows again without the keys.

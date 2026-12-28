@@ -10,7 +10,7 @@ import { messageOf } from './shapes.ts';
 if (existsSync(join(ROOT, '.env'))) { process.loadEnvFile(join(ROOT, '.env')); }
 const [chats, sets, systems, { skills }, { listAgents }, training, providers, scores, hubs, search, sandboxes, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./connectors.ts'), import('./team.ts'), import('./tools.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./search.ts'), import('./sandbox.ts'), import('./shapes.ts')]);
 
-const { LOGIN, LOGINS, as, everyone } = await import('./who.ts');
+const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'), { headersOf, signInFor } = await import('./app.ts');
 const PORT = Number(process.env.PORT || 4320), HOME = `http://127.0.0.1:${PORT}`;
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const app = new Hono();
@@ -28,11 +28,12 @@ if (login) {
   // A login ends at this one address, and its cookie counts only there.
   app.use('*', async (c, next) => { const { host, pathname, search } = new URL(c.req.url); return host.startsWith('localhost:') && c.req.method === 'GET' ? c.redirect(`${HOME}${pathname}${search}`) : next(); });
   app.on(['GET', 'POST'], '/api/auth/*', (c) => login.handler(c.req.raw));
+  signInFor(app, login, HOME);
 }
-app.get('/api/account', async (c) => c.json({ logins: LOGINS, name: login ? (await login.api.getSession({ headers: c.req.raw.headers }))?.user.name ?? null : null }));
+app.get('/api/account', async (c) => c.json({ logins: LOGINS, name: login ? (await login.api.getSession({ headers: headersOf(c.req.raw) }))?.user.name ?? null : null }));
 app.use('/api/*', async (c, next) => {
   if (!login) { return next(); }
-  const session = await login.api.getSession({ headers: c.req.raw.headers });
+  const session = await login.api.getSession({ headers: headersOf(c.req.raw) });
   return session ? as(session.user.id, next) : c.json({ error: 'Sign in first.' }, 401);
 });
 
@@ -107,4 +108,7 @@ everyone(() => { for (const chat of chats.listChats()) { chats.openChat(chat.id)
 setInterval(() => everyone(() => void training.refresh().catch((error: unknown) => console.error('Training:', messageOf(error)))), 60_000);
 
 const server = serve({ fetch: app.fetch, port: PORT, hostname: '127.0.0.1' }, () => console.log(HOME));
-for (const signal of ['SIGINT', 'SIGTERM'] as const) { process.once(signal, () => { server.close(); void chats.closeAll().finally(() => process.exit(0)); }); }
+const end = () => { server.close(); void chats.closeAll().finally(() => process.exit(0)); };
+for (const signal of ['SIGINT', 'SIGTERM'] as const) { process.once(signal, end); }
+// The desktop app holds our input open. It closes with the app, also after a crash, and on Windows, which has no signals.
+if (process.env.GROUNDWORK_APP) { process.stdin.resume().once('end', end); }

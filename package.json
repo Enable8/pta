@@ -2,11 +2,13 @@
   "name": "groundwork",
   "private": true,
   "type": "module",
+  "main": "desktop/main.ts",
   "engines": {
     "node": ">=25.1.0"
   },
   "scripts": {
     "start": "vite build web --logLevel warn && node server/main.ts",
+    "app": "vite build web --logLevel warn && electron .",
     "dev": "node --watch server/main.ts & vite web",
     "prepare": "git config core.hooksPath .githooks",
     "lint": "oxlint .",
@@ -38,6 +40,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
     "hyparquet-writer": "^0.18.12",
     "oxlint": "^1.99.0",
     "tsrs": "^7.1.0",

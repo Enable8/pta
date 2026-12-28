@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
@@ -36,10 +36,18 @@ function Project({ chat, current, onDeleted }: { chat: ChatInfo; current: boolea
       <button type="button" role="menuitem" className="is-bad" onClick={() => ask(true)}>Delete</button></div></div>;
 }
 const LOGINS = { google: 'Google', github: 'GitHub' };
+/** Google lets nobody sign in inside an app, so there the browser of the person does it (`server/app.ts`). */
+const IN_APP = navigator.userAgent.includes('Electron');
 function SignIn({ logins }: { logins: ReadonlyArray<keyof typeof LOGINS> }) {
-  const [error, fail] = useState<string | null>(null);
-  const start = async (provider: string) => { try { const { url } = await api('/auth/sign-in/social', signInShape, { provider, callbackURL: '/' }); location.href = url; } catch (error_) { fail(messageOf(error_)); } };
-  return <div className="sign-in"><Mark size={28} /><h1>Groundwork</h1>{logins.map((id) => <button key={id} type="button" className="btn" onClick={() => void start(id)}>Continue with {LOGINS[id]}</button>)}<Failed error={error} /></div>;
+  const [error, fail] = useState<string | null>(null), [waiting, wait] = useState(false), { data } = useApi(waiting ? '/account' : null, accountShape, 1500);
+  useEffect(() => { if (data?.name) { location.reload(); } }, [data]);
+  const start = async (provider: string) => {
+    try {
+      if (IN_APP) { await send('/app/sign-in', {}); wait(true); window.open(`/app/sign-in/${provider}`); return; }
+      const { url } = await api('/auth/sign-in/social', signInShape, { provider, callbackURL: '/' }); location.href = url;
+    } catch (error_) { fail(messageOf(error_)); }
+  };
+  return <div className="sign-in"><Mark size={28} /><h1>Groundwork</h1>{waiting && <p className="soft">Finish in your browser</p>}{logins.map((id) => <button key={id} type="button" className="btn" onClick={() => void start(id)}>Continue with {LOGINS[id]}</button>)}<Failed error={error} /></div>;
 }
 function Start() {
   const { data, error } = useApi('/account', accountShape);
@@ -56,7 +64,7 @@ function App({ name }: { name: string | null }) {
         <div className="entries"><Link to="/" className="entry" current={!tab}><Icon name="plus" />New project</Link>
           {TABS.map(([id, name, icon]) => <Link key={id} to={`/${id}`} className="entry" current={tab === id || (tab === 'import' && id === 'datasets')}><Icon name={icon} />{name}</Link>)}</div>
         {!!chats?.length && <div className="chats"><h2>Projects</h2>{chats.map((c) => <Project key={c.id} chat={c} current={first === c.id} onDeleted={() => { reload(); if (location.pathname === `/chats/${c.id}`) { go('/'); } }} />)}</div>}
-        {name !== null && <div className="account"><span>{name}</span><button type="button" className="soft" onClick={() => void send('/auth/sign-out', {}).then(() => location.assign('/'))}>Sign out</button></div>}
+        {name !== null && <div className="account"><span>{name}</span><button type="button" className="soft" onClick={() => void send(IN_APP ? '/app/sign-out' : '/auth/sign-out', {}).then(() => location.assign('/'))}>Sign out</button></div>}
       </nav>
       <div className="page">
         {tab === 'chats' && first ? <ChatPage key={first} id={first} info={chats?.find((c) => c.id === first)} />
