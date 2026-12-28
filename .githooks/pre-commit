@@ -1,3 +1,5 @@
 #!/bin/sh
 # Nothing is committed that fails lint, types or tests.
+# Git hands a hook its own variables. Without them the tests see the same as outside a commit, also in a second worktree.
+unset $(git rev-parse --local-env-vars)
 exec npm run check
