@@ -4,31 +4,34 @@ import { randomUUID } from 'node:crypto';
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context';
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
 import { arr, compile, lit, map, num, obj, opt, str, union, unknown } from '@earendil-works/pi-schema';
-import { Harness, LiveDoc, createRegistry } from '@earendil-works/pi-durable';
+import { Harness, LiveDoc, createRegistry, defineExtension } from '@earendil-works/pi-durable';
 import type { Conversation, ConversationId, ConversationView, EntryRecord, TaskId } from '@earendil-works/pi-durable';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import { folders, readJson, safeName, writeJson } from './files.ts';
 import { modelOf, models } from './models.ts';
 import { chatShape, json, numberIn, open as more, read } from './shapes.ts';
 import type { Block, Chat, ChatInfo, Choice, Item, Live, Update } from './shapes.ts';
-import { LEAD } from './team.ts';
-import { Approval, Tools, setup } from './tools.ts';
+import { happened } from './calls.ts';
+import { LEAD, roleOr } from './team.ts';
+import { Approval, Tools, callsOf, ownTools, setup } from './tools.ts';
 import { mine } from './who.ts';
 
-const registry = createRegistry();
-registry.install(Tools);
-
-interface Open { harness: Harness; root: Conversation }
+interface Open { harness: Harness; root: Conversation; registry: ReturnType<typeof createRegistry> }
+const own = () => defineExtension({ name: 'groundwork-own', tools: ownTools() });
+/** What a chat works with: its own agent, or the lead, as they are written today. */
+const agentOf = (chat: Chat) => setup(roleOr(chat.agent), chat.model);
 const HOME = () => mine('chats');
 const open = new Map<string, Promise<Open>>();
 
 export const listChats = (): Array<Chat> => folders(HOME()).map((id) => readJson(join(HOME(), id, 'chat.json'), chatShape)).filter((c) => c !== null).sort((a, b) => b.created.localeCompare(a.created));
+export const choice = (id: string): Choice => { const { provider, modelId } = modelOf(id); return { id, name: models.getModel(provider, modelId)?.name ?? modelId }; };
 /** What the person can choose for the lead of a new chat: `models` in agents/lead.md, its own model first. */
-export const choices = (): Array<Choice> => [...new Set([LEAD.model, ...LEAD.models])].map((id) => { const { provider, modelId } = modelOf(id); return { id, name: models.getModel(provider, modelId)?.name ?? modelId }; });
-export function createChat(first: string, model?: string): Chat {
+export const choices = (): Array<Choice> => [...new Set([roleOr(LEAD.id).model, ...LEAD.models])].map(choice);
+export function createChat(first: string, model?: string, from?: { agent: string; trigger: string }): Chat {
   if (model !== undefined && !choices().some((c) => c.id === model)) { throw new Error('There is no such model to choose.'); }
-  const line = first.trim().split('\n')[0], chat = { id: randomUUID(), title: line.length > 60 ? `${line.slice(0, 57)}...` : line, created: new Date().toISOString(), ...(model === undefined ? null : { model }) };
+  const line = first.trim().split('\n')[0], chat = { id: randomUUID(), title: line.length > 60 ? `${line.slice(0, 57)}...` : line, created: new Date().toISOString(), ...(model === undefined ? null : { model }), ...from };
   writeJson(join(HOME(), chat.id, 'chat.json'), chat);
+  if (!from) { happened({ on: 'project', note: `A new project was started: ${chat.title}` }); }
   return chat;
 }
 /** Each chat is one Pi Durable session in one SQLite file: the conversation with the lead and those of the team. */
@@ -39,33 +42,42 @@ export function openChat(id: string): Promise<Open> {
   const known = open.get(id);
   if (known) { return known; }
   const opening = (async () => {
+    // Tools differ from person to person, so each chat has a registry of its own.
+    const registry = createRegistry();
+    registry.install(Tools); registry.install(own()); registry.install(callsOf(id, () => roleOr(chat.agent).id, chat.trigger === undefined));
     const harness = await Harness.open(await openNodeSqliteStorage(join(home, 'session.sqlite')), {
       models, registry, identity: { attribution: null, client: 'groundwork' }, onReport: (report) => console.error(`[${id.slice(0, 8)}]`, report.kind, report.error),
     }, context);
-    const root = await harness.root(context, { agent: setup(LEAD, chat.model) });
-    // An old chat gets the lead as it is written today.
-    await root.configure(setup(LEAD, chat.model), context);
+    const root = await harness.root(context, { agent: agentOf(chat) });
+    await root.configure(agentOf(chat), context);
     harness.resume();
-    return { harness, root };
+    return { harness, root, registry };
   })();
   open.set(id, opening);
   opening.catch(() => open.delete(id));
   return opening;
 }
-/** For the menu: what each chat is doing now, and how many of the team work for it. */
-export const chatStates = (): Promise<Array<ChatInfo>> => Promise.all(listChats().map(async (chat): Promise<ChatInfo> => {
+/** After the person changed agents, skills or tools: their open chats use them from the next request on. */
+export async function refresh(): Promise<void> {
+  const mineNow = own();
+  await Promise.all(listChats().map(async (chat) => { const it = await open.get(chat.id); if (it) { it.registry.install(mineNow); await it.root.configure(agentOf(chat), context); } }));
+}
+async function stateOf(chat: Chat): Promise<ChatInfo> {
   try {
     const { harness, root } = await openChat(chat.id), live = await harness.snapshot(LiveDoc, root.id, context), calls = (live?.tools ?? []).filter((t) => t.status !== 'done');
     // A teammate asks in a conversation of its own.
     const theirs = await Promise.all(calls.map(async ({ details }) => { const made = numberIn(details, 'conversation'); return made !== undefined && isConversation(made) ? (await harness.snapshot(LiveDoc, made, context))?.tools ?? [] : []; }));
     return { ...chat, state: [...calls, ...theirs.flat()].some((t) => t.status === 'sleeping') ? 'asks' : live?.run ? 'working' : 'rests', agents: calls.filter((t) => t.name === 'delegate').length };
   } catch { return { ...chat, state: 'rests', agents: 0 }; }
-}));
+}
+/** For the menu: what each chat is doing now, and how many of the team work for it. */
+export const chatStates = (): Promise<Array<ChatInfo>> => Promise.all(listChats().map(stateOf));
+export const rests = async (id: string): Promise<boolean> => { const chat = listChats().find((c) => c.id === id); return !chat || (await stateOf(chat)).state === 'rests'; };
 export async function closeAll(): Promise<void> {
   await Promise.allSettled([...open.values()].map(async (chat) => (await chat).harness.close(context)));
 }
-export async function send(id: string, text: string): Promise<void> {
-  await (await openChat(id)).root.submit({ type: 'input', content: text, whenBusy: 'steer' }, context);
+export async function send(id: string, text: string, whenBusy: 'steer' | 'followUp' = 'steer'): Promise<void> {
+  await (await openChat(id)).root.submit({ type: 'input', content: text, whenBusy }, context);
 }
 export const stop = async (id: string): Promise<void> => { await (await openChat(id)).root.abort(context); };
 // Ids are plain numbers with a name in their type. Whether one exists is for the harness to say.

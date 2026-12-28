@@ -38,12 +38,22 @@ All of them read real accounts through [Nango](https://nango.dev), which keeps t
 - One search looks at the newest 300 records, in Gmail 100. Slack shows only public channels the app was added to.
 - A record is kept in `records/` once a row or task rests on it, also after the system is removed.
 
+### Agents, Skills, Tools and MCP
+
+What a person changes on these pages lies in `data/team/` as markdown files over those in `agents/` and `skills/`. The folder is a git repository, so every change has a version to go back to. Open chats use a change from the next request on.
+
+- **Tools** a person makes are a shell command, a Python script or an HTTP request (`server/custom.ts`). Commands and scripts run in the agent's sandbox at Daytona, never on this computer.
+- **MCP** servers are remote only (`server/mcp.ts`), with a key if they need one. Logins with OAuth are not supported.
+- A new tool or server is on for no agent, and asks before each call until that is switched off. Keys stay in `tools.json` and `mcp.json`, outside of git, and never go to the page. With signing in, private addresses are refused.
+- **Triggers** start an agent on a schedule, or when a project starts, a dataset or training ends, or a tool is called (`server/triggers.ts`). The chats they start use the model without a question, but everything else that costs money still asks there. They set off no other triggers.
+- `calls.jsonl` has one line per call of a tool: when, which agent, and whether it worked.
+
 ## How it is put together
 
 | Folder | What it is |
 | --- | --- |
-| `agents/` | One markdown file per agent: model, tools, skills, prompt. A new file is a new agent. The Agents tab shows these files |
-| `skills/` | What the agents can read up on. The Skills tab shows these files |
+| `agents/` | The agents that come with Groundwork, one markdown file each: model, tools, skills, prompt |
+| `skills/` | What the agents can read up on, as it comes with Groundwork |
 | `providers/` | What each training provider can do: techniques, models, data, price. The page and the agents read these files |
 | `connectors/` | The list of systems and their logos |
 | `server/` | The harness on Pi Durable (`chats.ts`, `tools.ts`), datasets, training, and the web server |

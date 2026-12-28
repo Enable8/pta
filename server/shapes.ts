@@ -47,13 +47,50 @@ export const accountShape = compile(account), signInShape = compile(obj({ url: s
 export type RecordRow = { id: string; type: string } & JsonObject;
 export const recordShape = compile(unsafe<RecordRow>(obj({ id: str(), type: str() }, open)));
 
-const agent = obj({ id: str(), name: str(), description: str(), model: str(), prompt: str(), tools: arr(obj({ name: str(), description: str() }, open)), skills: arr(obj({ id: str(), name: str() }, open)) }, open);
+const called = { calls: num(), last: nullable(str()) };
+/** Whose file it is: ours, ours with the changes of the person, or one the person made. */
+const origin = oneOf(['built-in', 'changed', 'own']);
+const agent = obj({ id: str(), name: str(), description: str(), model: str(), prompt: str(), tools: arr(str()), skills: arr(str()), mcp: arr(str()), turns: num(), origin }, open);
 export type Agent = Static<typeof agent>;
-export const agentsShape = compile(arr(agent));
+export const agentsShape = compile(arr(agent)), agentShape = compile(agent);
+/** What the page can change of an agent. Only what is named changes. */
+const agentEdit = obj({ name: opt(str()), description: opt(str()), model: opt(str()), prompt: opt(str()), tools: opt(arr(str())), skills: opt(arr(str())), mcp: opt(arr(str())), turns: opt(num()) });
+export type AgentEdit = Static<typeof agentEdit>;
+export const agentEditShape = compile(agentEdit);
 
-const skill = obj({ id: str(), name: str(), description: str(), body: str(), agents: arr(str()) }, open);
+const skill = obj({ id: str(), name: str(), description: str(), body: str(), origin, ...called }, open), skillEdit = obj({ name: opt(str()), description: opt(str()), body: opt(str()) });
 export type Skill = Static<typeof skill>;
-export const skillsShape = compile(arr(skill));
+export type SkillEdit = Static<typeof skillEdit>;
+/** `missed`: skills that agents asked for and that do not exist. */
+export const skillsShape = compile(obj({ skills: arr(skill), missed: arr(obj({ id: str(), ...called }, open)) }, open)), skillShape = compile(skill), skillEditShape = compile(skillEdit);
+/** What one version of an agent or a skill changed, as the lines of a patch. */
+export const patchShape = compile(obj({ patch: str() }, open));
+
+/** A tool that a person made. Commands and scripts run in the sandbox of the agent, never on this computer. `{name}` in a text stands for a parameter. */
+export const customTool = obj({
+  name: str(), description: str(), kind: oneOf(['command', 'script', 'http']), parameters: arr(obj({ name: str(), description: str(), type: oneOf(['string', 'number', 'boolean']), required: bool() })),
+  /** The command, the Python script, or the body of the request. */
+  text: str(), method: opt(oneOf(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])), url: opt(str()), header: opt(str()), ask: bool(), seconds: num(),
+});
+export type CustomTool = Static<typeof customTool>;
+export const customToolShape = compile(customTool);
+const toolRow = obj({ name: str(), description: str(), custom: nullable(customTool), keyed: bool(), ...called }, open);
+export type ToolRow = Static<typeof toolRow>;
+export const toolsShape = compile(arr(toolRow));
+
+/** A server of tools at a web address. `ask`: the person says yes to each call. The key itself never goes to the page. */
+const mcpServer = { id: str(), name: str(), url: str(), header: str(), ask: bool(), tools: arr(obj({ name: str(), description: str() }, open)), checked: nullable(str()), error: nullable(str()) };
+const mcpPage = obj({ ...mcpServer, keyed: bool() }, open);
+export type McpServer = Static<typeof mcpPage>;
+export const mcpShape = compile(arr(mcpPage));
+export const mcpEditShape = compile(obj({ name: opt(str()), url: opt(str()), header: opt(str()), key: opt(str()), ask: opt(bool()) }));
+
+/** Starts an agent without a message from the person. `one`: always in the same project, one run after the other. `new`: a project each time. */
+const triggerEdit = { on: oneOf(['schedule', 'project', 'dataset', 'training', 'call']), minutes: num(), tools: arr(str()), message: str(), where: oneOf(['one', 'new']), enabled: bool() };
+const trigger = obj({ ...triggerEdit, id: str(), agent: str(), last: nullable(str()), chat: nullable(str()) }, open);
+export type Trigger = Static<typeof trigger>;
+export type TriggerEdit = Omit<Trigger, 'id' | 'agent' | 'last' | 'chat'>;
+export const triggersShape = compile(arr(trigger)), triggerEditShape = compile(obj(triggerEdit));
 
 const about = obj({ meta: map(str()), body: str() }, open);
 const keyed = { id: str(), name: str(), logo: str(), keys: str(), env: str(), connected: nullable(oneOf(['key', 'env'])) };
@@ -146,7 +183,8 @@ export const runShape = compile(runSchema), runsShape = compile(arr(runSchema)),
 
 // Chats
 
-const chat = { id: str(), title: str(), created: str(), model: opt(str()) }, chatSchema = obj(chat, open), chatInfo = obj({ ...chat, state: oneOf(['asks', 'working', 'rests']), agents: num() }, open);
+/** `agent` and `trigger`: only in a chat that a trigger started. */
+const chat = { id: str(), title: str(), created: str(), model: opt(str()), agent: opt(str()), trigger: opt(str()) }, chatSchema = obj(chat, open), chatInfo = obj({ ...chat, state: oneOf(['asks', 'working', 'rests']), agents: num() }, open);
 export type Chat = Static<typeof chatSchema>;
 export type ChatInfo = Static<typeof chatInfo>;
 /** A model that the lead of a new chat can use. */

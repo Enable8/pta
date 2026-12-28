@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { arr, bool, compile, nullable, num, obj, opt, str } from '@earendil-works/pi-schema';
 import type { Validator } from '@earendil-works/pi-schema';
+import { happened } from './calls.ts';
 import { readRows } from './datasets.ts';
 import { folders, readJson, readJsonl, safeName, toJsonl, write, writeJson } from './files.ts';
 import { HOSTS, goesOn, isHost, missing as missingThere, modelOf as modelThere, plan, question as hostedQuestion, start as startThere } from './hosted.ts';
@@ -74,7 +75,11 @@ export async function answersOf(id: string, prompts: ReadonlyArray<string>) {
 }
 export const listRuns = (): Array<Run> => folders(HOME()).filter((id) => existsSync(file(id, 'run.json'))).map(getRun);
 export const trainedModels = (): Array<Run> => listRuns().filter((r) => r.status === 'trained').sort((a, b) => (b.finished ?? '').localeCompare(a.finished ?? ''));
-const save = (next: Run): Run => { writeJson(file(next.id, 'run.json'), next); return next; };
+const save = (next: Run): Run => {
+  writeJson(file(next.id, 'run.json'), next);
+  if (next.status === 'trained' || next.status === 'failed') { happened({ on: 'training', note: `The training ${next.id} on the dataset ${next.dataset} ${next.status === 'trained' ? 'is finished' : `failed: ${next.error}`}.` }); }
+  return next;
+};
 
 const textIn = (row: Row, column: string): string => {
   const value = row[column];

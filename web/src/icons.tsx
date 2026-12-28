@@ -20,6 +20,8 @@ const PATHS = {
   search: <><circle cx="7" cy="7" r="4.2" /><path d="m10.2 10.2 3.2 3.2" /></>,
   shell: <><rect x="2.4" y="3" width="11.2" height="10" rx="2" /><path d="m5 6.4 1.8 1.7L5 9.8M8.6 10h2.4" /></>,
   agent: <><circle cx="8" cy="5.2" r="2.6" /><path d="M3 13.4c.4-2.7 2.4-4.2 5-4.2s4.6 1.5 5 4.2" /></>,
+  tool: <path d="M13.2 5.2a3.4 3.4 0 0 1-4.6 3.7l-4 4a1.2 1.2 0 0 1-1.7-1.7l4-4a3.4 3.4 0 0 1 4.3-4.4L9.3 4.7l.3 1.7 1.7.3z" />,
+  server: <><rect x="2.6" y="2.8" width="10.8" height="4.4" rx="1.4" /><rect x="2.6" y="8.8" width="10.8" height="4.4" rx="1.4" /><path d="M5.2 5h.01M5.2 11h.01" strokeWidth="2" /></>,
   side: <><rect x="2.4" y="3" width="11.2" height="10" rx="2" /><path d="M6.2 3v10" /></>,
 } satisfies Record<string, ReactNode>;
 export type IconName = keyof typeof PATHS;

@@ -8,7 +8,7 @@ import { ROOT } from './files.ts';
 import { messageOf } from './shapes.ts';
 
 if (existsSync(join(ROOT, '.env'))) { process.loadEnvFile(join(ROOT, '.env')); }
-const [chats, sets, systems, { skills }, { listAgents }, training, providers, scores, hubs, search, sandboxes, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./connectors.ts'), import('./team.ts'), import('./tools.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./search.ts'), import('./sandbox.ts'), import('./shapes.ts')]);
+const [chats, sets, systems, team, tools, custom, mcp, triggers, training, providers, scores, hubs, search, sandboxes, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./connectors.ts'), import('./team.ts'), import('./tools.ts'), import('./custom.ts'), import('./mcp.ts'), import('./triggers.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./search.ts'), import('./sandbox.ts'), import('./shapes.ts')]);
 
 const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'), { headersOf, signInFor } = await import('./app.ts');
 const PORT = Number(process.env.PORT || 4320), HOME = `http://127.0.0.1:${PORT}`;
@@ -37,9 +37,37 @@ app.use('/api/*', async (c, next) => {
   return session ? as(session.user.id, next) : c.json({ error: 'Sign in first.' }, 401);
 });
 
-app.get('/api/team', (c) => c.json(listAgents()));
 app.get('/api/choices', (c) => c.json(chats.choices()));
-app.get('/api/skills', (c) => c.json(skills));
+
+// Agents, skills, tools and MCP. A change reaches the open chats at once.
+app.use('/api/:part{team|skills|tools|mcp}/*', async (c, next) => { await next(); if (c.req.method !== 'GET' && c.res.ok) { await chats.refresh(); } });
+app.get('/api/team', (c) => c.json(tools.listAgents()));
+app.get('/api/models-for-agents', (c) => c.json(team.agentModels().map(chats.choice)));
+app.post('/api/team', async (c) => c.json(tools.agentPage(team.addRole(await c.req.json<{ name?: string; description?: string }>()))));
+app.patch('/api/team/:id', async (c) => c.json(tools.agentPage(team.editRole(c.req.param('id'), await c.req.json()))));
+app.delete('/api/team/:id', (c) => { team.resetRole(c.req.param('id')); triggers.forget(c.req.param('id')); return c.json({}); });
+app.get('/api/team/:id/triggers', (c) => c.json(triggers.listTriggers(c.req.param('id'))));
+app.post('/api/team/:id/triggers', async (c) => { triggers.addTrigger(c.req.param('id'), await c.req.json()); return c.json({}); });
+app.patch('/api/triggers/:id', async (c) => { triggers.editTrigger(c.req.param('id'), await c.req.json()); return c.json({}); });
+app.delete('/api/triggers/:id', (c) => { triggers.removeTrigger(c.req.param('id')); return c.json({}); });
+app.get('/api/skills', (c) => c.json(team.listSkills()));
+app.post('/api/skills', async (c) => c.json(team.addSkill(await c.req.json<{ name?: string; description?: string }>())));
+app.patch('/api/skills/:id', async (c) => c.json(team.editSkill(c.req.param('id'), await c.req.json())));
+app.delete('/api/skills/:id', (c) => { team.resetSkill(c.req.param('id')); return c.json({}); });
+for (const [part, history] of [['team', team.roleHistory], ['skills', team.skillHistory]] as const) {
+  app.get(`/api/${part}/:id/versions`, (c) => c.json(history.versions(c.req.param('id'))));
+  app.get(`/api/${part}/:id/versions/:version`, (c) => c.json(history.patch(c.req.param('id'), c.req.param('version'))));
+  app.post(`/api/${part}/:id/versions/:version`, (c) => { history.restore(c.req.param('id'), c.req.param('version')); return c.json({}); });
+}
+app.get('/api/tools', (c) => c.json(tools.listTools()));
+app.post('/api/tools/:name', async (c) => { await custom.saveTool(c.req.param('name'), await c.req.json(), tools.isBuiltIn); return c.json({}); });
+app.delete('/api/tools/:name', (c) => { custom.removeTool(c.req.param('name')); return c.json({}); });
+app.get('/api/mcp', (c) => c.json(mcp.listMcp()));
+app.post('/api/mcp', async (c) => c.json(await mcp.addMcp(await c.req.json())));
+app.patch('/api/mcp/:id', async (c) => c.json(await mcp.editMcp(c.req.param('id'), await c.req.json())));
+app.post('/api/mcp/:id/refresh', async (c) => c.json(await mcp.refreshMcp(c.req.param('id'))));
+app.delete('/api/mcp/:id', async (c) => { await mcp.removeMcp(c.req.param('id')); return c.json({}); });
+
 app.get('/api/connectors', async (c) => c.json(await systems.listConnectors()));
 app.post('/api/connectors/:id', async (c) => c.json(await systems.connect(c.req.param('id'))));
 app.delete('/api/connectors/:id', async (c) => { await systems.remove(c.req.param('id')); return c.json({}); });
@@ -106,9 +134,10 @@ app.get('/*', serveStatic({ path: join(ROOT, 'web/dist/index.html') }));
 // Work that a restart interrupted goes on by itself.
 everyone(() => { for (const chat of chats.listChats()) { chats.openChat(chat.id).catch((error: unknown) => console.error(`Chat "${chat.title}" cannot be opened:`, error)); } });
 setInterval(() => everyone(() => void training.refresh().catch((error: unknown) => console.error('Training:', messageOf(error)))), 60_000);
+setInterval(() => everyone(() => void triggers.tick().catch((error: unknown) => console.error('Triggers:', messageOf(error)))), 60_000);
 
 const server = serve({ fetch: app.fetch, port: PORT, hostname: '127.0.0.1' }, () => console.log(HOME));
-const end = () => { server.close(); void chats.closeAll().finally(() => process.exit(0)); };
+const end = () => { server.close(); void Promise.allSettled([chats.closeAll(), mcp.closeMcp()]).finally(() => process.exit(0)); };
 for (const signal of ['SIGINT', 'SIGTERM'] as const) { process.once(signal, end); }
 // The desktop app holds our input open. It closes with the app, also after a crash, and on Windows, which has no signals.
 if (process.env.GROUNDWORK_APP) { process.stdin.resume().once('end', end); }

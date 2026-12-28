@@ -17,6 +17,9 @@ const WORDS: Record<string, [doing: string, done: string]> = {
 };
 const SYSTEMS: Record<string, string> = { gmail: 'Gmail', outlook: 'Outlook', slack: 'Slack', salesforce: 'Salesforce', zendesk: 'Zendesk', sap: 'SAP', workday: 'Workday', github: 'GitHub', confluence: 'Confluence', notion: 'Notion', linear: 'Linear', servicenow: 'ServiceNow' };
 export function phrase({ name, args }: Call, done: boolean): string {
+  // A tool of an MCP server (`toolNames` in server/mcp.ts).
+  const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
+  if (tool !== undefined) { return `${done ? 'Used' : 'Using'} ${tool} at ${server}`; }
   const word = WORDS[name]?.[done ? 1 : 0] ?? name, system = SYSTEMS[String(args['system'])] ?? '';
   const filter = [args['text'] && `“${String(args['text'])}”`, ...Object.values(isObject(args['where']) ? args['where'] : {})].filter(Boolean).join(', ');
   if (name === 'search_records') { return `${word} ${system}${filter ? ` for ${filter}` : ''}`; }

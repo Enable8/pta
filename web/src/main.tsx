@@ -5,6 +5,7 @@ import '@fontsource-variable/inter';
 import './style.css';
 import { accountShape, chatsShape, messageOf, signInShape } from '../../server/shapes.ts';
 import type { ChatInfo } from '../../server/shapes.ts';
+import { Agents } from './agents.tsx';
 import { api, send, useApi } from './api.ts';
 import { Failed, count, day } from './bits.tsx';
 import { Connectors } from './connectors.tsx';
@@ -13,7 +14,10 @@ import { DatasetBody, Datasets } from './datasets.tsx';
 import { Import } from './import.tsx';
 import { Icon, Mark } from './icons.tsx';
 import { KeyPage, Providers } from './providers.tsx';
-import { Agents, Models, NewChat, Skills } from './pages.tsx';
+import { Mcp } from './mcp.tsx';
+import { Models, NewChat } from './pages.tsx';
+import { Skills } from './skills.tsx';
+import { Tools } from './tools.tsx';
 
 export function go(path: string): void { history.pushState(null, '', path); dispatchEvent(new PopStateEvent('popstate')); }
 const usePath = () => useSyncExternalStore((changed) => { addEventListener('popstate', changed); return () => removeEventListener('popstate', changed); }, () => location.pathname);
@@ -21,7 +25,7 @@ export const Link = ({ to, className, children, current }: { to: string; classNa
   <a href={to} className={className} aria-current={current ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) { return; } e.preventDefault(); go(to); }}>{children}</a>
 );
 
-const TABS = [['datasets', 'Datasets', 'data'], ['models', 'Models', 'model'], ['connectors', 'Connectors', 'plug'], ['providers', 'Training Providers', 'train'], ['search', 'Search Providers', 'search'], ['sandboxes', 'Sandboxes', 'shell'], ['agents', 'Agents', 'agent'], ['skills', 'Skills', 'sheet']] as const;
+const TABS = [['datasets', 'Datasets', 'data'], ['models', 'Models', 'model'], ['connectors', 'Connectors', 'plug'], ['providers', 'Training Providers', 'train'], ['search', 'Search Providers', 'search'], ['sandboxes', 'Sandboxes', 'shell'], ['agents', 'Agents', 'agent'], ['skills', 'Skills', 'sheet'], ['tools', 'Tools', 'tool'], ['mcp', 'MCP', 'server']] as const;
 const says = ({ state, agents, created }: ChatInfo) => (state === 'asks' ? 'Waiting for you' : state === 'working' ? (agents ? `${count(agents, 'agent')} working` : 'The lead is working') : day(created));
 function Project({ chat, current, onDeleted }: { chat: ChatInfo; current: boolean; onDeleted: () => void }) {
   const [asks, ask] = useState(false), [busy, setBusy] = useState(false), [error, fail] = useState<string | null>(null);
@@ -69,7 +73,7 @@ function App({ name }: { name: string | null }) {
       <div className="page">
         {tab === 'chats' && first ? <ChatPage key={first} id={first} info={chats?.find((c) => c.id === first)} />
           : tab === 'datasets' ? (first ? <div className="plain"><DatasetBody key={first} name={first} task={second} onTask={(task) => go(`/datasets/${first}${task ? `/${task}` : ''}`)} onBack={() => go('/datasets')} /></div> : <Datasets />)
-          : tab === 'import' ? <Import /> : tab === 'models' ? <Models /> : tab === 'connectors' ? <Connectors /> : tab === 'providers' ? <Providers id={first} /> : tab === 'search' ? <KeyPage key="search" path="search" title="Search Providers" /> : tab === 'sandboxes' ? <KeyPage key="sandboxes" path="sandboxes" title="Sandboxes" /> : tab === 'agents' ? <Agents id={first} /> : tab === 'skills' ? <Skills id={first} /> : <NewChat />}
+          : tab === 'import' ? <Import /> : tab === 'models' ? <Models /> : tab === 'connectors' ? <Connectors /> : tab === 'providers' ? <Providers id={first} /> : tab === 'search' ? <KeyPage key="search" path="search" title="Search Providers" /> : tab === 'sandboxes' ? <KeyPage key="sandboxes" path="sandboxes" title="Sandboxes" /> : tab === 'agents' ? <Agents id={first} tab={second} /> : tab === 'skills' ? <Skills id={first} tab={second} /> : tab === 'tools' ? <Tools name={first} /> : tab === 'mcp' ? <Mcp id={first} /> : <NewChat />}
       </div>
     </div>
   );

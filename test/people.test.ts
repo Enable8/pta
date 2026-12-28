@@ -128,3 +128,11 @@ void test('what an agent does lands with the person of its chat', async () => {
   assert.match(seen[0], /of-bob/); assert.doesNotMatch(seen[0], /secret/);
   assert.ok(existsSync(join(DATA, 'users/bob/chats', chat.id, 'session.sqlite')));
 });
+void test('agents, skills, servers and triggers of one person are unseen by another, and none reach into the network', async () => {
+  const team = await import('../server/team.ts'), triggers = await import('../server/triggers.ts'), { checkAddress } = await import('../server/address.ts');
+  as('ann', () => { team.editRole('builder', { prompt: 'Hers' }); triggers.addTrigger(team.addRole({ name: 'Cook', description: 'Cooks' }).id, { on: 'project', minutes: 0, tools: [], message: 'Cook', where: 'new', enabled: true }); });
+  assert.equal(as('ann', () => team.roleOf('builder').prompt), 'Hers');
+  as('bob', () => { assert.notEqual(team.roleOf('builder').prompt, 'Hers'); assert.throws(() => team.roleOf('cook'), /no agent/); chats.createChat('Hello'); });
+  assert.ok(as('ann', () => chats.listChats()).every((c) => c.trigger === undefined));
+  for (const url of ['http://localhost/mcp', 'https://127.0.0.1/', 'https://10.1.2.3/', 'https://169.254.169.254/', 'https://[::1]/', 'https://[::ffff:10.0.0.1]/', 'https://[fd00::1]/', 'https://localhost/']) { await as('bob', () => assert.rejects(checkAddress(url), /https|private/)); }
+});

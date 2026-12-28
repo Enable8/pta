@@ -20,10 +20,23 @@ export function keep(folder: string, what: string): void {
   git(folder, 'add', '-A', '-f', '--', '.', ':!checks.json', ':!scores.json');
   if (git(folder, 'status', '--porcelain', '--untracked-files=no').trim()) { git(folder, 'commit', '-q', '-m', what); }
 }
-/** The newest first. */
-export function versionsOf(folder: string): Array<Version> {
-  const lines = git(folder, 'log', '--format=%H%x09%cI%x09%s').trim().split('\n');
+/** The newest first. With a path, only those that changed this one file. */
+export function versionsOf(folder: string, path?: string): Array<Version> {
+  if (path !== undefined && !existsSync(join(folder, '.git'))) { return []; }
+  const lines = git(folder, 'log', '--format=%H%x09%cI%x09%s', ...(path === undefined ? [] : ['--', path])).trim().split('\n').filter(Boolean);
   return lines.map((line, n) => { const [id, at, ...what] = line.split('\t'); return { id, number: lines.length - n, at, what: what.join('\t') }; });
+}
+const known = (folder: string, id: string, path?: string) => { if (!versionsOf(folder, path).some((v) => v.id === id)) { throw new Error('There is no such version.'); } };
+/** What one version changed in one file. */
+export function patchOf(folder: string, id: string, path: string): string {
+  known(folder, id, path);
+  const lines = git(folder, 'show', '--format=', '--no-color', id, '--', path).split('\n'), start = lines.findIndex((l) => l.startsWith('@@'));
+  return start < 0 ? '' : lines.slice(start).join('\n').trimEnd();
+}
+/** One file as it was in one version. Null: that version took it away. */
+export function textAt(folder: string, id: string, path: string): string | null {
+  known(folder, id, path);
+  return git(folder, 'ls-tree', '--name-only', id, '--', path).trim() ? git(folder, 'show', `${id}:${path}`) : null;
 }
 
 const rowsAt = (folder: string, commit: string): Map<string, Row> => {
@@ -35,7 +48,7 @@ const some = <T>(all: Array<T>) => ({ total: all.length, first: all.slice(0, MOS
 
 /** What one version changed: rows by their id, or the files of tasks. */
 export function changesIn(folder: string, kind: Kind, id: string): Changes {
-  if (!versionsOf(folder).some((v) => v.id === id)) { throw new Error('There is no such version.'); }
+  known(folder, id);
   if (kind === 'harbor') {
     const files = git(folder, 'show', '--format=', '--no-color', id).split(/^diff --git /m).slice(1).flatMap((part) => {
       const [head, ...lines] = part.split('\n'), start = lines.findIndex((l) => l.startsWith('@@'));

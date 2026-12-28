@@ -21,6 +21,7 @@
     "@earendil-works/pi-schema": "^1.12.0",
     "@fontsource-variable/inter": "^6.0.1",
     "@hono/node-server": "^2.2.0",
+    "@modelcontextprotocol/client": "^2.6.0",
     "@nangohq/frontend": "^0.72.10",
     "better-auth": "^1.7.32",
     "hono": "^5.0.6",
@@ -35,6 +36,7 @@
   },
   "devDependencies": {
     "@cloudflare/oxlint-config": "^0.4.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@types/node": "^26.6.12",
     "@types/proper-lockfile": "^4.1.4",
     "@types/react": "^19.3.4",

@@ -6,7 +6,7 @@ import { useApi } from './api.ts';
 import { Back, Failed, Fold, cell, count } from './bits.tsx';
 import { Icon } from './icons.tsx';
 
-const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+export const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 /** Every version of a dataset, and what each one changed. */
 export function History({ dataset, onBack }: { dataset: string; onBack: () => void }) {
@@ -47,4 +47,4 @@ function RowChanges({ added, changed, removed }: Extract<Changes, { kind: 'table
     </>
   );
 }
-const Patch = ({ text }: { text: string }) => <pre className="patch">{text ? text.split('\n').map((line, n) => <span key={n} className={line.startsWith('+') ? 'is' : line.startsWith('-') ? 'was' : ''}>{line.startsWith('@@') ? '…' : line || ' '}</span>) : 'Not a text file.'}</pre>;
+export const Patch = ({ text }: { text: string }) => <pre className="patch">{text ? text.split('\n').map((line, n) => <span key={n} className={line.startsWith('+') ? 'is' : line.startsWith('-') ? 'was' : ''}>{line.startsWith('@@') ? '…' : line || ' '}</span>) : 'Not a text file.'}</pre>;
