@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { skillShape, skillsShape } from '../../server/shapes.ts';
 import type { Skill, SkillEdit } from '../../server/shapes.ts';
 import { api, send, useApi } from './api.ts';
-import { Failed, count } from './bits.tsx';
+import { Failed, Fold, Text, count } from './bits.tsx';
 import { Badge, Field, NewForm, SaveBar, Sheet, Sure, Tabs, Title, UsedBy, Versions, useAct, useAgents, usedText } from './edit.tsx';
 import { when } from './history.tsx';
 import { Icon } from './icons.tsx';
@@ -37,18 +37,36 @@ function Overview({ skills, missed }: { skills: ReadonlyArray<Skill>; missed: Re
   );
 }
 
+function Copy({ text }: { text: string }) {
+  const [done, tell] = useState(false);
+  useEffect(() => { if (!done) { return; } const timer = setTimeout(() => tell(false), 1500); return () => clearTimeout(timer); }, [done]);
+  return <button type="button" className="tool" aria-label={done ? 'Copied' : 'Copy'} title="Copy" onClick={() => void navigator.clipboard.writeText(text).then(() => tell(true), () => tell(false))}><Icon name={done ? 'tick' : 'copy'} /></button>;
+}
+/** The skill as a page to read. Its source and the fields to edit it take the same place. */
 function One({ skill, tab, team, reload }: { skill: Skill; tab: typeof TABS[number][0]; team: ReturnType<typeof useAgents>; reload: () => void }) {
-  const [draft, set] = useState<SkillEdit>({}), { busy, error, act } = useAct(), now = { ...skill, ...draft }, own = skill.origin === 'own', path = `/skills/${skill.id}`;
+  const [draft, set] = useState<SkillEdit>({}), { busy, error, act } = useAct(), now = { ...skill, ...draft }, path = `/skills/${skill.id}`;
+  const [view, see] = useState<'read' | 'source' | 'edit'>('read'), source = `---\nname: ${now.name}\ndescription: ${now.description}\n---\n${now.body}`;
   const changed = now.name !== skill.name || now.description !== skill.description || now.body !== skill.body, fresh = () => { set({}); reload(); };
   return (
     <>
-      <Title name={skill.name} text={usedText(skill.calls, skill.last)}>{skill.origin !== 'built-in' && <Sure key={skill.origin} name={own ? 'Delete' : 'Reset'} question={own ? 'Delete this skill?' : 'Go back to the built-in skill?'} busy={busy} onYes={() => void act(async () => { await send(path, undefined, 'DELETE'); if (own) { go('/skills'); reload(); } else { fresh(); } })} />}</Title>
+      <Title name={skill.name} text={usedText(skill.calls, skill.last)}><div className="buttons">
+        {skill.origin === 'changed' && <Sure name="Reset" question="Go back to the built-in skill?" busy={busy} onYes={() => void act(async () => { await send(`${path}/reset`, {}); fresh(); })} />}
+        <Sure name="Delete" question="Delete this skill?" busy={busy} onYes={() => void act(async () => { await send(path, undefined, 'DELETE'); go('/skills'); reload(); })} /></div></Title>
       <Tabs all={TABS} now={tab} onOpen={(it) => go(it === 'text' ? path : `${path}/${it}`)} /><Failed error={error} />
       {tab === 'agents' ? <UsedBy kind="skills" name={skill.id} team={team} /> : tab === 'history' ? <Versions path={path} onBack={fresh} /> : (
-        <form className="fields" onSubmit={(e) => { e.preventDefault(); void act(async () => { await api(path, skillShape, draft, 'PATCH'); fresh(); }); }}>
-          <Field name="Name" value={now.name} onChange={(name) => set({ ...draft, name })} />
-          <Field name="When to read it" hint="Agents see only this until they open the skill." value={now.description} onChange={(description) => set({ ...draft, description })} />
-          <Field name="Text" area code value={now.body} onChange={(body) => set({ ...draft, body })} />
+        <form className="fields" onSubmit={(e) => { e.preventDefault(); void act(async () => { await api(path, skillShape, draft, 'PATCH'); fresh(); see('read'); }); }}>
+          <div className="card skill">
+            <div className="skill-tools"><Copy text={source} />
+              <button type="button" className="tool" aria-label="Source" title="Source" aria-pressed={view === 'source'} onClick={() => see(view === 'source' ? 'read' : 'source')}><Icon name="code" /></button>
+              <button type="button" className="tool" aria-label="Edit" title="Edit" aria-pressed={view === 'edit'} onClick={() => see(view === 'edit' ? 'read' : 'edit')}><Icon name="pen" /></button></div>
+            {view === 'source' ? <ol className="source">{source.split('\n').map((line, n) => <li key={n}>{line}</li>)}</ol> : view === 'edit' ? (
+              <>
+                <Field name="Name" value={now.name} onChange={(name) => set({ ...draft, name })} />
+                <Field name="When to read it" hint="Agents see only this until they open the skill." value={now.description} onChange={(description) => set({ ...draft, description })} />
+                <Field name="Text" area code value={now.body} onChange={(body) => set({ ...draft, body })} />
+              </>
+            ) : <><Fold name="Frontmatter"><dl className="front"><dt>name</dt><dd>{now.name}</dd><dt>description</dt><dd>{now.description}</dd></dl></Fold><Text>{now.body}</Text></>}
+          </div>
           {changed && <SaveBar busy={busy} disabled={!now.name.trim() || !now.description.trim() || !now.body.trim()} onUndo={() => set({})} />}
         </form>
       )}

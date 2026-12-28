@@ -32,19 +32,21 @@ for (const role of roles) {
 
 /** The files of the person lie over these. Together they are one repository, so each change can be taken back. */
 const HOME = () => mine('team');
-interface Shelf<T extends { id: string }> { what: string; built: ReadonlyArray<T>; path: (id: string) => string; ids: () => Array<string>; read: (path: string, id: string) => T; write: (path: string, it: T) => void }
+interface Shelf<T extends { id: string }> { what: string; built: ReadonlyArray<T>; path: (id: string) => string; ids: () => Array<string>; gone?: (id: string) => boolean; read: (path: string, id: string) => T; write: (path: string, it: T) => void }
 const ROLES: Shelf<Role> = {
   what: 'agent', built: roles, path: (id) => `agents/${safeName(id)}.md`, ids: () => files(join(HOME(), 'agents')), read: readRole,
   write: (path, r) => writeMarkdown(path, { name: r.name, description: r.description, model: r.model, ...(r.models.length ? { models: r.models.join(', ') } : null), tools: r.tools.join(', '), skills: r.skills.join(', '), mcp: r.mcp.join(', '), turns: String(r.turns) }, r.prompt),
 };
+/** Marks a skill that came with Groundwork and that this person deleted. */
+const goneAt = (id: string) => join(HOME(), 'skills', safeName(id), 'deleted');
 const SKILLS: Shelf<Know> = {
-  what: 'skill', built: skills, path: (id) => `skills/${safeName(id)}/SKILL.md`, ids: () => folders(join(HOME(), 'skills')).filter((id) => existsSync(join(HOME(), 'skills', id, 'SKILL.md'))), read: readSkill,
+  what: 'skill', built: skills, path: (id) => `skills/${safeName(id)}/SKILL.md`, ids: () => folders(join(HOME(), 'skills')).filter((id) => existsSync(join(HOME(), 'skills', id, 'SKILL.md'))), gone: (id) => existsSync(goneAt(id)), read: readSkill,
   write: (path, s) => writeMarkdown(path, { name: s.name, description: s.description }, s.body),
 };
 const fileOf = <T extends { id: string }>(shelf: Shelf<T>, id: string) => join(HOME(), shelf.path(id));
 function all<T extends { id: string }>(shelf: Shelf<T>): Array<T> {
   const own = shelf.ids(), get = (id: string) => shelf.read(fileOf(shelf, id), id);
-  return [...shelf.built.map((it) => (own.includes(it.id) ? get(it.id) : it)), ...own.filter((id) => !shelf.built.some((it) => it.id === id)).map(get)];
+  return [...shelf.built.filter((it) => !shelf.gone?.(it.id)).map((it) => (own.includes(it.id) ? get(it.id) : it)), ...own.filter((id) => !shelf.built.some((it) => it.id === id)).map(get)];
 }
 function one<T extends { id: string }>(shelf: Shelf<T>, id: string): T {
   const it = all(shelf).find((x) => x.id === id);
@@ -110,7 +112,7 @@ export const roleHistory = history(ROLES), skillHistory = history(SKILLS);
 export const library = (): Array<Know> => all(SKILLS);
 export function listSkills() {
   const calls = tally('skill'), known = library();
-  return { skills: known.map((s): Skill => ({ ...s, origin: originOf(SKILLS, s.id), ...(calls.get(s.id) ?? NEVER) })), missed: [...calls].flatMap(([id, times]) => (known.some((s) => s.id === id) ? [] : [{ id, ...times }])).sort((a, b) => b.calls - a.calls) };
+  return { skills: known.map((s): Skill => ({ ...s, origin: originOf(SKILLS, s.id), ...(calls.get(s.id) ?? NEVER) })), missed: [...calls].flatMap(([id, times]) => (known.some((s) => s.id === id) || skills.some((s) => s.id === id) ? [] : [{ id, ...times }])).sort((a, b) => b.calls - a.calls) };
 }
 const skillPage = (id: string): Skill => { const it = listSkills().skills.find((s) => s.id === id); if (!it) { throw new Error(`There is no skill "${id}".`); } return it; };
 export function editSkill(id: string, body: unknown): Skill {
@@ -119,11 +121,17 @@ export function editSkill(id: string, body: unknown): Skill {
   return skillPage(id);
 }
 export function addSkill({ name, description }: { name?: string; description?: string }): Skill {
-  const id = freeName(name ?? '', library().map((s) => s.id), 'skill'), title = words(name, '', 'name');
+  const id = freeName(name ?? '', [...skills, ...library()].map((s) => s.id), 'skill'), title = words(name, '', 'name');
   save(SKILLS, { id, name: title, description: words(description, '', 'description'), body: `# ${title}\n\nWrite here what an agent should know.` }, 'Created');
   return skillPage(id);
 }
-export const resetSkill = (id: string): void => reset(SKILLS, id);
+export const resetSkill = (id: string): void => { one(SKILLS, id); reset(SKILLS, id); };
+export function deleteSkill(id: string): void {
+  one(SKILLS, id);
+  rmSync(fileOf(SKILLS, id), { force: true });
+  if (skills.some((s) => s.id === id)) { write(goneAt(id), ''); }
+  keep(HOME(), 'Deleted');
+}
 
 export function instructions(role: Role): string {
   const parts = [role.prompt], own = library().filter((s) => role.skills.includes(s.id));

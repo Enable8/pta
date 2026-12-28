@@ -8,10 +8,10 @@ import { ROOT } from './files.ts';
 import { messageOf } from './shapes.ts';
 
 if (existsSync(join(ROOT, '.env'))) { process.loadEnvFile(join(ROOT, '.env')); }
-const [chats, sets, systems, team, tools, custom, mcp, triggers, training, providers, scores, hubs, search, sandboxes, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./connectors.ts'), import('./team.ts'), import('./tools.ts'), import('./custom.ts'), import('./mcp.ts'), import('./triggers.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./search.ts'), import('./sandbox.ts'), import('./shapes.ts')]);
+const [chats, sets, team, tools, custom, mcp, triggers, training, providers, scores, hubs, find, search, sandboxes, logins, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./team.ts'), import('./tools.ts'), import('./custom.ts'), import('./mcp.ts'), import('./triggers.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./find.ts'), import('./search.ts'), import('./sandbox.ts'), import('./mcp-login.ts'), import('./shapes.ts')]);
 
 const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'), { headersOf, signInFor } = await import('./app.ts');
-const PORT = Number(process.env.PORT || 4320), HOME = `http://127.0.0.1:${PORT}`;
+const PORT = Number(process.env.PORT || 4320), HOME = `http://127.0.0.1:${PORT}`, BACK = `${HOME}/signed-in/mcp`;
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const app = new Hono();
 app.onError((error, c) => c.json({ error: error.message }, 400));
@@ -30,6 +30,8 @@ if (login) {
   app.on(['GET', 'POST'], '/api/auth/*', (c) => login.handler(c.req.raw));
   signInFor(app, login, HOME);
 }
+// Outside of /api: the desktop app signs in at MCP servers through the browser, which has no login here.
+app.get('/signed-in/mcp', async (c) => (await logins.endLogin(new URL(c.req.url).searchParams, chats.refresh) ? c.text('You are signed in. Go back to Groundwork.') : c.text('Signing in did not work. Start it again from Groundwork.', 400)));
 app.get('/api/account', async (c) => c.json({ logins: LOGINS, name: login ? (await login.api.getSession({ headers: headersOf(c.req.raw) }))?.user.name ?? null : null }));
 app.use('/api/*', async (c, next) => {
   if (!login) { return next(); }
@@ -53,7 +55,8 @@ app.delete('/api/triggers/:id', (c) => { triggers.removeTrigger(c.req.param('id'
 app.get('/api/skills', (c) => c.json(team.listSkills()));
 app.post('/api/skills', async (c) => c.json(team.addSkill(await c.req.json<{ name?: string; description?: string }>())));
 app.patch('/api/skills/:id', async (c) => c.json(team.editSkill(c.req.param('id'), await c.req.json())));
-app.delete('/api/skills/:id', (c) => { team.resetSkill(c.req.param('id')); return c.json({}); });
+app.delete('/api/skills/:id', (c) => { team.deleteSkill(c.req.param('id')); return c.json({}); });
+app.post('/api/skills/:id/reset', (c) => { team.resetSkill(c.req.param('id')); return c.json({}); });
 for (const [part, history] of [['team', team.roleHistory], ['skills', team.skillHistory]] as const) {
   app.get(`/api/${part}/:id/versions`, (c) => c.json(history.versions(c.req.param('id'))));
   app.get(`/api/${part}/:id/versions/:version`, (c) => c.json(history.patch(c.req.param('id'), c.req.param('version'))));
@@ -63,15 +66,16 @@ app.get('/api/tools', (c) => c.json(tools.listTools()));
 app.post('/api/tools/:name', async (c) => { await custom.saveTool(c.req.param('name'), await c.req.json(), tools.isBuiltIn); return c.json({}); });
 app.delete('/api/tools/:name', (c) => { custom.removeTool(c.req.param('name')); return c.json({}); });
 app.get('/api/mcp', (c) => c.json(mcp.listMcp()));
-app.post('/api/mcp', async (c) => c.json(await mcp.addMcp(await c.req.json())));
+app.post('/api/mcp', async (c) => c.json(await mcp.addMcp(await c.req.json(), BACK)));
+app.post('/api/mcp/:id/login', async (c) => c.json(await mcp.signInAgain(c.req.param('id'), BACK)));
+app.get('/api/mcp/logins/:state', async (c) => c.json(await logins.loginState(c.req.param('state'), chats.refresh)));
 app.patch('/api/mcp/:id', async (c) => c.json(await mcp.editMcp(c.req.param('id'), await c.req.json())));
 app.post('/api/mcp/:id/refresh', async (c) => c.json(await mcp.refreshMcp(c.req.param('id'))));
 app.delete('/api/mcp/:id', async (c) => { await mcp.removeMcp(c.req.param('id')); return c.json({}); });
 
-app.get('/api/connectors', async (c) => c.json(await systems.listConnectors()));
-app.post('/api/connectors/:id', async (c) => c.json(await systems.connect(c.req.param('id'))));
-app.delete('/api/connectors/:id', async (c) => { await systems.remove(c.req.param('id')); return c.json({}); });
+app.get('/api/connectors', (c) => c.json(mcp.connectors));
 app.get('/api/models', (c) => c.json(training.trainedModels()));
+app.delete('/api/models/:id', (c) => { training.deleteModel(c.req.param('id')); return c.json({}); });
 
 app.get('/api/runs/:id', (c) => c.json(training.detailsOf(c.req.param('id'))));
 app.post('/api/runs/:id/stop', (c) => { training.stop(c.req.param('id')); return c.json({}); });
@@ -88,9 +92,11 @@ app.post('/api/search/:id', async (c) => { await search.connectEngine(c.req.para
 app.delete('/api/search/:id', (c) => { search.disconnectEngine(c.req.param('id')); return c.json({}); });
 
 app.get('/api/hubs/huggingface/parts', async (c) => c.json(await hubs.partsOf(c.req.query('id') ?? '')));
-app.get('/api/hubs/:hub', async (c) => c.json(await hubs.findDatasets(read(hubShape, c.req.param('hub'), 'The hub'), c.req.query('q') ?? '')));
+app.get('/api/hubs/:hub', async (c) => c.json(await find.searchDatasets(read(hubShape, c.req.param('hub'), 'The hub'), c.req.query('q') ?? '')));
 app.post('/api/hubs/:hub', async (c) => { const { id, part } = await c.req.json<{ id: string; part?: string }>(); return c.json(await sets.importDataset(read(hubShape, c.req.param('hub'), 'The hub'), String(id), part)); });
 app.get('/api/datasets', (c) => c.json(sets.listDatasets()));
+// Before the line below: a public dataset need not be read to be deleted.
+app.delete('/api/datasets/:name', (c) => { sets.deleteDataset(c.req.param('name')); return c.json({}); });
 for (const path of ['/api/datasets/:name', '/api/datasets/:name/tasks/*']) { app.use(path, async (c, next) => { await sets.ready(c.req.param('name') ?? ''); return next(); }); }
 app.get('/api/datasets/:name', (c) => {
   const dataset = sets.getDataset(c.req.param('name'));

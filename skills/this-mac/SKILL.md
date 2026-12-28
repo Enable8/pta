@@ -2,7 +2,7 @@
 name: Training on this Mac
 description: What training on this Mac can do, how to choose settings for prepare_training, and what was measured here
 ---
-Free, and no record leaves the computer. It teaches one model, Qwen3 4B, a small add-on (LoRA) from a table dataset. Harbor tasks cannot be trained here.
+Free, and the training sends nothing away. It teaches one model, Qwen3 4B, a small add-on (LoRA) from a table dataset. Harbor tasks cannot be trained here.
 
 ## Settings for prepare_training, with where "mac"
 

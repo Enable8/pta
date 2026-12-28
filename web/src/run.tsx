@@ -5,7 +5,7 @@ import { api, send } from './api.ts';
 import { Failed, count } from './bits.tsx';
 import { Composer } from './chat.tsx';
 
-const PLACES: Record<RunDetails['where'], string> = { mac: 'on this Mac', prime: 'at Prime Intellect', fireworks: 'at Fireworks', together: 'at Together AI', tinker: 'at Tinker' };
+export const PLACES: Record<RunDetails['where'], string> = { mac: 'on this Mac', prime: 'at Prime Intellect', fireworks: 'at Fireworks', together: 'at Together AI', tinker: 'at Tinker' };
 const same = (a: string, b: string) => a.trim() === b.trim();
 export function Training({ run }: { run: RunDetails }) {
   const [error, fail] = useState<string | null>(null), { progress, settings } = run, at = progress?.phase === 'training' ? progress.step : 0;

@@ -29,7 +29,7 @@ export function Sheet({ name, onClose, children }: { name: string; onClose: () =
 export const Badge = ({ children, quiet = false }: { children: ReactNode; quiet?: boolean }) => <span className={quiet ? 'badge is-quiet' : 'badge'}>{children}</span>;
 /** The whole card opens. Buttons and boxes in it still answer for themselves. */
 export const Card = ({ to, name, code = false, icon, marks, text, children }: { to: string; name: string; code?: boolean; icon?: ReactNode; marks?: ReactNode; text: string; children?: ReactNode }) => <li className="tile-card"><div className="tile-card-top">{icon}<Link to={to} className={code ? 'whole is-code' : 'whole'}>{name}</Link>{marks}</div><p className="soft">{text}</p>{children}</li>;
-export const Title = ({ name, text, children }: { name: string; text?: string; children?: ReactNode }) => <header className="title"><div className="title-line"><h1>{name}</h1>{children}</div>{text && <p>{text}</p>}</header>;
+export const Title = ({ name, icon, text, children }: { name: string; icon?: ReactNode; text?: string; children?: ReactNode }) => <header className="title"><div className="title-line">{icon ? <div className="with-logo">{icon}<h1>{name}</h1></div> : <h1>{name}</h1>}{children}</div>{text && <p>{text}</p>}</header>;
 export const usedText = (calls: number, last: string | null) => (last === null ? 'Not used yet' : `${count(calls, 'call')}, last ${when(last)}`);
 
 export type Kind = 'tools' | 'skills' | 'mcp';

@@ -1,31 +1,33 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
 process.env.DATA_DIR = DATA;
-delete process.env.PRIME_API_KEY; delete process.env.NANGO_API_KEY;
+delete process.env.PRIME_API_KEY;
 after(() => rmSync(DATA, { recursive: true }));
-const sets = await import('../server/datasets.ts'), { connect, connectors, listConnectors } = await import('../server/connectors.ts'), { SYSTEMS } = await import('../server/nango.ts');
+const sets = await import('../server/datasets.ts'), { connectors } = await import('../server/mcp.ts');
 const training = await import('../server/training.ts');
 const { setup } = await import('../server/tools.ts'), { roles } = await import('../server/team.ts');
 
-void test('every connector reads a system and has a logo', () => {
-  assert.deepEqual(connectors.map((c) => c.id).toSorted(), Object.keys(SYSTEMS).toSorted());
-  for (const { id } of connectors) {
+void test('every connector has a logo, and an address or a question for it', () => {
+  for (const { id, url, asks, nango } of connectors) {
+    assert.equal(url === undefined && !nango, asks.includes('address'), id);
+    // What changes something over there may never get on the list.
+    for (const name of nango?.tools ?? []) { assert.match(name, /^(get|list|search|query|describe|retrieve-query-more|parameterized-search|execute-wql-query)/, `${id}: ${name}`); }
     assert.match(readFileSync(join(import.meta.dirname, '../connectors/logos', `${id}.svg`), 'utf8'), /<svg/);
   }
 });
 void test('every agent names tools that exist', () => { for (const role of roles) { assert.equal(setup(role).tools.length, role.tools.length); } });
 
-void test('without a key for Nango nothing is connected, and kept records can still be named', async () => {
-  assert.ok((await listConnectors()).every((c) => !c.added)); await assert.rejects(connect('slack'), /NANGO_API_KEY/);
-  mkdirSync(join(DATA, 'records'), { recursive: true }); writeFileSync(join(DATA, 'records/gmail.jsonl'), '{"id":"m-0001","type":"thread"}\n');
+const records = new Map([['gmail:m-0001', { id: 'm-0001', type: 'thread' }]]);
+void test('only records that are here can be named', async () => {
   sets.createDataset('cases', 'table', 'Cases');
-  await assert.rejects(sets.addRows('cases', [{ data: { a: 1 }, sources: ['gmail:none'] }]), /has not added gmail/);
-  assert.equal((await sets.addRows('cases', [{ data: { a: 1 }, sources: ['gmail:m-0001'] }])).length, 1);
+  await assert.rejects(sets.addRows('cases', [{ data: { a: 1 }, sources: ['gmail:none'] }]), /not here: gmail:none/);
+  assert.equal((await sets.addRows('cases', [{ data: { a: 1 }, sources: ['gmail:m-0001'] }], records)).length, 1);
+  assert.equal((await sets.addRows('cases', [{ data: { a: 2 }, sources: ['gmail:m-0001'] }])).length, 1, 'the dataset has the record now');
 });
 void test('the split keeps groups together and is the same each time', async () => {
   sets.createDataset('groups', 'table', 'Groups');
@@ -50,7 +52,7 @@ void test('files of a task stay in its folder', async () => {
   const write = (path: string) => () => sets.writeTask('tasks', 'one', [{ path, content: 'x' }], []);
   await assert.rejects(write('../../../out'), /outside/); await assert.rejects(write('/etc/x'), /outside/); await assert.rejects(write('environment/docker-compose.yaml'), /Compose/);
   assert.throws(() => sets.getDataset('../x'), /not a valid name/);
-  await sets.writeTask('tasks', 'one', [{ path: 'README.md', content: '# A title\n\nText' }], ['gmail:m-0001']);
+  await sets.writeTask('tasks', 'one', [{ path: 'README.md', content: '# A title\n\nText' }], ['gmail:m-0001'], records);
   assert.equal(sets.listTasks('tasks')[0].title, 'A title');
   assert.match(sets.readTaskFile('tasks', 'one', 'README.md'), /A title/); assert.throws(() => sets.readTaskFile('tasks', 'one', '../../dataset.json'), /outside/);
   assert.ok(sets.missingFiles('tasks', 'one').includes('instruction.md'));

@@ -13,7 +13,8 @@ import { chatShape, json, numberIn, open as more, read } from './shapes.ts';
 import type { Block, Chat, ChatInfo, Choice, Item, Live, Update } from './shapes.ts';
 import { happened } from './calls.ts';
 import { LEAD, roleOr } from './team.ts';
-import { Approval, Tools, callsOf, ownTools, setup } from './tools.ts';
+import { forgetRecords } from './records.ts';
+import { Approval, Codemode, ProjectDoc, Tools, callsOf, ownTools, setup } from './tools.ts';
 import { mine } from './who.ts';
 
 interface Open { harness: Harness; root: Conversation; registry: ReturnType<typeof createRegistry> }
@@ -44,12 +45,13 @@ export function openChat(id: string): Promise<Open> {
   const opening = (async () => {
     // Tools differ from person to person, so each chat has a registry of its own.
     const registry = createRegistry();
-    registry.install(Tools); registry.install(own()); registry.install(callsOf(id, () => roleOr(chat.agent).id, chat.trigger === undefined));
+    registry.install(Tools); registry.install(Codemode); registry.install(own()); registry.install(callsOf(id, () => roleOr(chat.agent).id, chat.trigger === undefined));
     const harness = await Harness.open(await openNodeSqliteStorage(join(home, 'session.sqlite')), {
       models, registry, identity: { attribution: null, client: 'groundwork' }, onReport: (report) => console.error(`[${id.slice(0, 8)}]`, report.kind, report.error),
     }, context);
     const root = await harness.root(context, { agent: agentOf(chat) });
     await root.configure(agentOf(chat), context);
+    await root.commit(async (tx) => { (await tx.doc(ProjectDoc, root.id)).chat = id; }, context);
     harness.resume();
     return { harness, root, registry };
   })();
@@ -90,6 +92,7 @@ export async function approve(id: string, task: number, yes: boolean): Promise<s
 export async function removeChat(id: string): Promise<void> {
   const chat = await openChat(id);
   await chat.root.abort(context, { background: true });
+  await forgetRecords(id);
   await chat.harness.close(context);
   open.delete(id);
   rmSync(join(HOME(), safeName(id)), { recursive: true });

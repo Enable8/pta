@@ -2,12 +2,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'smol-toml';
-import { checkSources, full, search } from './connectors.ts';
-import type { Query } from './connectors.ts';
 import { load, loaded, pointTo } from './hubs.ts';
 import { folders, inside, readJson, readJsonl, safeName, toJsonl, write, writeJson } from './files.ts';
-import { aboutTaskShape, anObject, checksShape, datasetShape, rowShape, stringLists } from './shapes.ts';
-import type { Changes, Check, Dataset, Hub, JsonObject, Kind, Row, Spread, Task, TaskPage, Version } from './shapes.ts';
+import { aboutTaskShape, anObject, checksShape, datasetShape, fieldAt, keptRecordShape, rowShape, stringLists } from './shapes.ts';
+import type { Changes, Check, Dataset, Hub, JsonObject, Kind, RecordRow, Row, Spread, Task, TaskPage, Version } from './shapes.ts';
 import { changesIn, keep, versionsOf } from './versions.ts';
 import { everyone, mine } from './who.ts';
 
@@ -34,6 +32,7 @@ export function createDataset(name: string, kind: Kind, description: string): Da
   keep(home(name), 'Created');
   return dataset;
 }
+export function deleteDataset(name: string): void { getDataset(name); rmSync(home(name), { recursive: true }); }
 /** A public dataset stays where it is. Here is only a pointer to one version of it. */
 export async function importDataset(hub: Hub, id: string, part?: string): Promise<Dataset> {
   const dataset = { ...await pointTo(hub, id, part), created: new Date().toISOString() }, folder = home(dataset.name);
@@ -90,10 +89,21 @@ export function answerColumns(rows: ReadonlyArray<Row>): Array<string> {
   return spreadOf(rows).flatMap(({ column, values }) => (column !== 'split' && values.every(([value]) => value.length <= 60) ? [column] : []));
 }
 export interface NewRow { data: JsonObject; sources: Array<string> }
-export async function addRows(name: string, added: ReadonlyArray<NewRow>): Promise<Array<Row>> {
+/** By their source, such as `linear:ENG-1`. */
+export type Records = ReadonlyMap<string, RecordRow>;
+export async function addRows(name: string, added: ReadonlyArray<NewRow>, records: Records = new Map()): Promise<Array<Row>> {
   own(name);
-  await checkSources(added.flatMap((row) => row.sources));
+  saveRecords(name, added.flatMap((row) => row.sources), records);
   return append(name, added);
+}
+/** The records behind rows and tasks lie beside them, so they can still be read when the project that kept them is gone. */
+const recordsFile = (name: string) => join(home(name), 'records.jsonl');
+export const recordsIn = (name: string): Map<string, RecordRow> => new Map(readJsonl(recordsFile(name), keptRecordShape).map(({ source, record }) => [source, record]));
+function saveRecords(name: string, sources: ReadonlyArray<string>, records: Records): void {
+  const known = recordsIn(name), without = sources.filter((source) => !records.has(source) && !known.has(source));
+  if (without.length) { throw new Error(`These records are not here: ${without.slice(0, 5).join(', ')}.`); }
+  const fresh = [...new Set(sources)].flatMap((source) => { const record = records.get(source); return record && !known.has(source) ? [{ source, record }] : []; });
+  if (fresh.length) { write(recordsFile(name), toJsonl([...[...known].map(([source, record]) => ({ source, record })), ...fresh])); }
 }
 function append(name: string, added: ReadonlyArray<NewRow>): Array<Row> {
   // Read only now: a teammate may have added rows in the meantime.
@@ -111,52 +121,48 @@ function append(name: string, added: ReadonlyArray<NewRow>): Array<Row> {
 /** `{field}` in a template stands for a field. Nothing comes back when one of them is empty. */
 function fill(record: JsonObject | undefined, columns: Record<string, string>): Record<string, string> | null {
   let empty = record === undefined;
-  const data = Object.fromEntries(Object.entries(columns).map(([column, template]) => [column, template.replaceAll(/\{(\w+)\}/g, (_, field: string) => {
-    const value = record?.[field];
+  const data = Object.fromEntries(Object.entries(columns).map(([column, template]) => [column, template.replaceAll(/\{([\w.]+)\}/g, (_, field: string) => {
+    const value = fieldAt(record, field);
     if (value === undefined || value === null || value === '') { empty = true; return ''; }
     return typeof value === 'string' ? value : JSON.stringify(value);
   })]));
   return empty ? null : data;
 }
-/** Fills columns straight from records, so nothing is retyped or made up by a model. */
-export async function importRecords(name: string, system: string, query: Query & { ids?: Array<string> | undefined }, columns: Record<string, string>, limit: number): Promise<{ added: Array<Row>; skipped: number; more: boolean }> {
-  const { ids } = query, usedNow = () => new Set(readRows(name).flatMap((row) => row.sources)), used = usedNow();
-  // Ids alone need no search, which in a real system reaches only the newest records.
-  const { rows: found, more } = ids && !query.text && !query.where ? { rows: ids.map((id) => ({ id })), more: false } : await search(system, query);
-  const matching = found.map((r) => r.id).filter((id) => !ids || ids.includes(id)), fresh = matching.filter((id) => !used.has(`${system}:${id}`));
-  let skipped = matching.length - fresh.length;
-  const added: Array<NewRow & { sources: [string] }> = [];
-  // A few at a time: a real system is asked for each record in full.
-  for (let at = 0; at < fresh.length && added.length < limit; at += 50) {
-    const some = fresh.slice(at, at + 50), whole = await full(system, some);
-    for (const id of some) {
-      if (added.length >= limit) { break; }
-      const data = fill(whole.get(id), columns);
-      if (data) { added.push({ data, sources: [`${system}:${id}`] }); } else { skipped++; }
-    }
-  }
-  // A teammate may have taken some of them in the meantime.
-  const taken = usedNow(), left = added.filter((row) => !taken.has(row.sources[0]));
-  return { added: await addRows(name, left), skipped: skipped + added.length - left.length, more };
-}
-/** The same from a file with one JSON object per line. The source of a row is a public link, and each link gives one row. */
-export function importLines(name: string, text: string, columns: Record<string, string>, source: string, limit: number): { added: Array<Row>; skipped: number; more: boolean } {
+/** The records and links behind the rows or tasks of a dataset. */
+export const sourcesBehind = (name: string): Array<string> => (getDataset(name).kind === 'table' ? readRows(name).flatMap((row) => row.sources) : Object.values(sourcesOf(name)).flat());
+const usedIn = (name: string, besides?: string) => new Set([...sourcesBehind(name), ...(besides === undefined ? [] : sourcesBehind(besides))]);
+/** A file with one JSON object per line. Empty lines do not count. */
+const linesOf = (text: string): Array<[number: number, line: JsonObject]> => text.split('\n').flatMap((line, n) => {
+  if (!line.trim()) { return []; }
+  let it: unknown;
+  try { it = JSON.parse(line); } catch { /* Said below. */ }
+  if (!anObject.check(it)) { throw new Error(`Line ${n + 1} is not a JSON object. Nothing was added.`); }
+  return [[n + 1, it]];
+});
+export interface Imported { added: Array<Row>; skipped: number; more: boolean }
+/** Rows from a file of public data. The source of a row is a public link, and each link gives one row. */
+export function importLines(name: string, text: string, columns: Record<string, string>, source: string, limit: number, besides?: string): Imported {
   own(name);
-  const used = new Set(readRows(name).flatMap((row) => row.sources)), added: Array<NewRow> = [];
+  const used = usedIn(name, besides), added: Array<NewRow> = [];
   let skipped = 0, more = false;
-  for (const [n, line] of text.split('\n').entries()) {
-    if (!line.trim()) { continue; }
-    let record: unknown;
-    try { record = JSON.parse(line); } catch { /* Said below. */ }
-    if (!anObject.check(record)) { throw new Error(`Line ${n + 1} is not a JSON object. Nothing was added.`); }
-    const data = fill(record, columns), link = fill(record, { source })?.['source'];
+  for (const [n, line] of linesOf(text)) {
+    const data = fill(line, columns), link = fill(line, { source })?.['source'];
     if (!data || link === undefined || used.has(link)) { skipped++; continue; }
-    if (!URL.canParse(link) || new URL(link).protocol !== 'https:') { throw new Error(`Line ${n + 1} has no https link as its source: "${link.slice(0, 100)}". Nothing was added.`); }
+    if (!URL.canParse(link) || new URL(link).protocol !== 'https:') { throw new Error(`Line ${n} has no https link as its source: "${link.slice(0, 100)}". Nothing was added.`); }
     if (added.length >= limit) { more = true; break; }
     used.add(link);
     added.push({ data, sources: [link] });
   }
   return { added: added.length ? append(name, added) : [], skipped, more };
+}
+/** Rows from records. The file only says which ones: the columns are filled from the records themselves, as the system gave them. */
+export async function importRecords(name: string, text: string, columns: Record<string, string>, source: string, limit: number, besides: string | undefined, load: (sources: Array<string>) => Promise<Records>): Promise<Imported> {
+  own(name);
+  const lines = linesOf(text).map(([, line]) => fill(line, { source })?.['source']), before = usedIn(name, besides);
+  const fresh = [...new Set(lines)].filter((it) => it !== undefined).filter((it) => !before.has(it)), chosen = fresh.slice(0, limit), records = await load(chosen);
+  // A teammate may have taken some of them in the meantime.
+  const used = usedIn(name, besides), added = chosen.flatMap((it): Array<NewRow> => { const data = used.has(it) ? null : fill(records.get(it), columns); return data ? [{ data, sources: [it] }] : []; });
+  return { added: added.length ? await addRows(name, added, records) : [], skipped: lines.length - fresh.length + chosen.length - added.length, more: fresh.length > limit };
 }
 export function updateRows(name: string, changes: ReadonlyArray<{ id: string; data: JsonObject }>): number {
   own(name);
@@ -273,14 +279,14 @@ export function readTaskFile(name: string, task: string, file: string): string {
   const bytes = readFileSync(inside(taskHome(name, task), file));
   return bytes.subarray(0, 8000).includes(0) ? `Not a text file. ${bytes.length.toLocaleString('en-US')} bytes.` : bytes.toString('utf8');
 }
-export async function writeTask(name: string, task: string, files: ReadonlyArray<{ path: string; content: string }>, sources: ReadonlyArray<string>): Promise<void> {
+export async function writeTask(name: string, task: string, files: ReadonlyArray<{ path: string; content: string }>, sources: ReadonlyArray<string>, records: Records = new Map()): Promise<void> {
   getDataset(name, 'harbor');
   own(name);
-  await checkSources(sources);
   const folder = taskHome(name, task);
   // A compose file could mount folders of this computer into the container.
   if (files.some((file) => /compose[^/]*\.ya?ml$/i.test(file.path))) { throw new Error('Compose files are not allowed. Use environment/Dockerfile.'); }
   const targets = files.map((file) => ({ to: inside(folder, file.path), content: file.content }));
+  saveRecords(name, sources, records);
   for (const { to, content } of targets) { write(to, content); }
   const known = sourcesOf(name);
   writeJson(sourcesFile(name), { ...known, [task]: [...new Set([...(known[task] ?? []), ...sources])] });
@@ -292,6 +298,8 @@ export async function writeTask(name: string, task: string, files: ReadonlyArray
 /** Written by others, so our own rules on form do not apply. */
 export const isImported = (name: string, task: string): boolean => (sourcesOf(name)[task] ?? []).some((s) => s.startsWith('harbor:'));
 export function saveCheck(name: string, task: string, check: Check): void {
+  // It may have been deleted while the check ran.
+  getDataset(name);
   writeJson(checksFile(name), { ...checksOf(name), [task]: check });
 }
 export function removeTask(name: string, task: string): void {

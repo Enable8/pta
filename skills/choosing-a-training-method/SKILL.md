@@ -1,10 +1,26 @@
 ---
 name: Choosing a training method
-description: When to train at all, and when to choose examples (SFT) or practice tasks (RL)
+description: Whether a goal needs a decision model or an LLM, when to train at all, and when to choose examples (SFT) or practice tasks (RL)
 ---
+## Decision model or LLM
+
+Ask what comes out. If you can write down all possible answers before you see a case, it is a decision. If the answer has to be written, or takes several steps with tools, it is an LLM.
+
+| | Decision model | LLM |
+| --- | --- | --- |
+| Gives | one answer of a fixed list | text, or work done with tools |
+| Typical | sort, route, approve, flag, yes or no | reply, draft, research, plan |
+| Benchmark | table with a short list of answers, at most 20 | Harbor tasks that code can check |
+| Training data | tagged rows (table) | Harbor tasks, or a table of good answers |
+| Existing models to measure | decision models and LLMs | LLMs |
+
+- A goal with both parts is two models. Start with the decision, which is easier to measure and cheaper.
+- Pulling a value out of a text, such as an amount or a name, has no fixed list. Take an LLM.
+- What is trained from here for a decision is a small LLM that learned to say only the answers of the list. It gives no probability, as the ready decision models do. Say so when the person needs one.
+
 ## Whether to train at all
 
-- Try a good prompt on a ready-made model first, and compare only with the best prompt. In one of our own trials the same untrained model got between 23 and 91 of 155 cases right, depending only on the prompt.
+- The benchmark answers this. Measure ready-made models with a good prompt, and compare only with the best prompt. In one of our own trials the same untrained model got between 23 and 91 of 155 cases right, depending only on the prompt.
 - Do not train below 50 examples, when the task changes every week, or when nobody can say what the right answer is.
 - Good reasons to train: many requests, cost per request, speed, or data that may not leave the company.
 
@@ -17,6 +33,8 @@ description: When to train at all, and when to choose examples (SFT) or practice
 | Typical | sorting, extracting, answering in the house style | agents that use tools over several steps |
 | Needs | 100 rows or more, better 500 to 2,000 | tasks that a base model solves sometimes, not never and not always |
 | Cost | lower | higher, and harder to get right |
+
+No training that starts from here takes Harbor tasks yet. They work as a benchmark. Tell the person before you build them for training.
 
 When both would work, choose examples. When there are few examples and a good check, choose practice. The two combine well: examples first, then practice.
 

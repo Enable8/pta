@@ -1,12 +1,13 @@
+import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Validator } from '@earendil-works/pi-schema';
-import { arr, compile, nullable, num, obj, opt, str } from '@earendil-works/pi-schema';
+import type { Static, Validator } from '@earendil-works/pi-schema';
+import { arr, compile, map, nullable, num, obj, opt, str } from '@earendil-works/pi-schema';
 import { asyncBufferFromUrl, parquetMetadataAsync, parquetReadObjects } from 'hyparquet';
 import type { AsyncBuffer, FileMetaData } from 'hyparquet';
 import { compressors } from 'hyparquet-compressors';
-import { folders } from './files.ts';
+import { DATA, folders, readJson, writeJson } from './files.ts';
 import { run } from './run.ts';
 import { anObject, fieldIn, json, messageOf, open, read, stringIn } from './shapes.ts';
 import type { Dataset, From, Hub, HubDataset, JsonObject, JsonValue, Part, Row } from './shapes.ts';
@@ -24,9 +25,13 @@ function named(hub: Hub, text: string): { hub: Hub; id: string } {
   const face = /huggingface\.co\/datasets\/([\w.-]+(?:\/[\w.-]+)?)/.exec(text), harbor = /hub\.harborframework\.com\/(?:orgs\/([\w.-]+)\/datasets|datasets\/([\w.-]+))\/([\w.-]+)/.exec(text);
   return face ? { hub: 'huggingface', id: face[1] } : harbor ? { hub: 'harbor', id: `${harbor[1] ?? harbor[2]}/${harbor[3]}` } : { hub, id: text.trim() };
 }
+/** Whether this is the link or the full name of one dataset, and not a search. */
+export const isNamed = (text: string): boolean => /^(https?:\/\/\S+|[\w.-]+\/[\w.-]+)$/.test(text);
 export async function findDatasets(hub: Hub, text: string): Promise<Array<HubDataset>> {
   const wanted = named(hub, text);
-  return wanted.hub === 'huggingface' ? findTables(wanted.id) : findTasks(wanted.id);
+  // The import page opens on Hugging Face, so the slow list of Harbor Hub is on its way before anyone asks for it.
+  void tasksListed().catch(() => null);
+  return wanted.hub === 'huggingface' ? (await findTables(wanted.id)).map(({ it }) => it) : findTasks(wanted.id);
 }
 export type Pointer = Omit<Dataset, 'created' | 'from'> & { from: From };
 /** Fixes the newest version, and reads it once to see that it can be read. */
@@ -64,7 +69,7 @@ const spread = <T>(all: ReadonlyArray<T>, share: number): Array<T> => {
 // Hugging Face
 
 const ROWS = 'https://datasets-server.huggingface.co';
-const listShape = compile(arr(obj({ id: str(), description: opt(str()), tags: arr(str()) }, open)));
+const table = obj({ id: str(), description: opt(str()), tags: arr(str()) }, open), listShape = compile(arr(table));
 const sizeShape = compile(obj({ size: obj({ splits: arr(obj({ config: str(), split: str(), num_rows: num() }, open)) }, open) }, open));
 const refsShape = compile(obj({ converts: opt(arr(obj({ ref: str(), targetCommit: str() }, open))) }, open));
 const anyJson = compile(json);
@@ -80,16 +85,29 @@ async function ask(url: string): Promise<Response> {
   }
 }
 const get = async <T>(url: string, shape: Validator<T>): Promise<T> => read(shape, await (await ask(url)).json(), 'The answer of Hugging Face');
-async function findTables(text: string): Promise<Array<HubDataset>> {
+/** A dataset, and the words beyond its description that it is found by: the tags of a table, the README of tasks. */
+export interface Entry { it: HubDataset; more: string }
+function tableOf({ id, description = '', tags }: Static<typeof table>): Entry {
+  const tag = (name: string) => tags.find((t) => t.startsWith(`${name}:`))?.slice(name.length + 1), size = tag('size_categories')?.replace('<n<', ' to ').replace('n<', 'under ').replace('n>', 'over ');
+  // The card repeats its headings and ends with a link to itself.
+  const about = description.replace(/…? See the full description on the dataset page:.*$/s, '').replaceAll(/Dataset (Card for|Summary|Description)/g, ' ').replaceAll(/\s+/g, ' ').trim(), title = id.slice(id.indexOf('/') + 1).toLowerCase();
+  return { it: { hub: 'huggingface', id, description: about.toLowerCase().startsWith(title) ? about.slice(title.length).trim() : about, facts: [...(size ? [`${size} rows`] : []), tag('license') ? `License ${tag('license')}` : 'No license named'] }, more: tags.flatMap((t) => (!t.includes(':') || t.startsWith('task_') ? [t.slice(t.indexOf(':') + 1)] : [])).join(' ') };
+}
+/** Hugging Face finds a table by the words in its name. */
+export async function findTables(text: string): Promise<Array<Entry>> {
   const query = new URLSearchParams({ limit: String(FOUND), sort: text ? 'downloads' : 'trendingScore', ...(text ? { search: text } : null) });
   for (const field of ['description', 'tags']) { query.append('expand[]', field); }
   const found = await get(`https://huggingface.co/api/datasets?${query}`, listShape);
-  return found.map(({ id, description = '', tags }) => {
-    const tag = (name: string) => tags.find((t) => t.startsWith(`${name}:`))?.slice(name.length + 1), size = tag('size_categories')?.replace('<n<', ' to ').replace('n<', 'under ').replace('n>', 'over ');
-    // The card repeats its headings and ends with a link to itself.
-    const about = description.replace(/…? See the full description on the dataset page:.*$/s, '').replaceAll(/Dataset (Card for|Summary|Description)/g, ' ').replaceAll(/\s+/g, ' ').trim(), title = id.slice(id.indexOf('/') + 1).toLowerCase();
-    return { hub: 'huggingface', id, description: about.toLowerCase().startsWith(title) ? about.slice(title.length).trim() : about, facts: [...(size ? [`${size} rows`] : []), tag('license') ? `License ${tag('license')}` : 'No license named'] };
-  });
+  return found.map(tableOf);
+}
+/** The tables that are downloaded most, a thousand at a time. */
+export async function* topTables(most: number): AsyncGenerator<Array<Entry>> {
+  let next: string | undefined = 'https://huggingface.co/api/datasets?sort=downloads&limit=1000&expand[]=description&expand[]=tags';
+  for (let got = 0; next !== undefined && got < most;) {
+    const response = await ask(next), found = read(listShape, await response.json(), 'The answer of Hugging Face');
+    got += found.length; next = /<([^>]+)>;\s*rel="next"/.exec(response.headers.get('link') ?? '')?.[1];
+    yield found.map(tableOf);
+  }
 }
 /** The subsets of a dataset, each with columns of its own. Most have one. */
 export async function partsOf(text: string): Promise<Array<Part & { splits: Array<{ split: string; rows: number }> }>> {
@@ -176,25 +194,63 @@ function topColumns({ schema }: FileMetaData): Array<string> {
 
 // Harbor Hub, through the program harbor
 
-const catalogShape = compile(arr(obj({ name: str(), description: str(), task_count: num() }, open)));
-interface Listed { id: string; description: string; counts: Set<number> }
+const catalogShape = compile(arr(obj({ name: str(), version: str(), description: str(), task_count: num() }, open)));
+/** `versions` changes with each new version. */
+interface Listed { id: string; description: string; counts: Array<number>; versions?: string }
+const LISTED = join(DATA, 'harbor-hub.json'), listedShape = compile(arr(obj({ id: str(), description: str(), counts: arr(num()), versions: opt(str()) }, open)));
 let catalog: { at: number; list: Promise<Array<Listed>> } | null = null;
 async function readCatalog(): Promise<Array<Listed>> {
   const { code, out } = await run('harbor', ['dataset', 'list', '--json'], { env: { HARBOR_TELEMETRY: '0' }, minutes: 1 });
   if (code !== 0) { throw new Error(`Harbor Hub cannot be read: ${out.slice(-500)}`); }
   // Every version is listed, and which one is the newest is not said.
   const versions = read(catalogShape, JSON.parse(out.slice(out.indexOf('['), out.lastIndexOf(']') + 1)), 'The answer of Harbor Hub');
-  return [...Map.groupBy(versions, (v) => v.name)].flatMap(([id, all]) => { const counts = new Set(all.map((v) => v.task_count)); return Math.max(...counts) > 0 ? [{ id, description: all[0].description.replaceAll(/\s+/g, ' '), counts }] : []; });
+  return [...Map.groupBy(versions, (v) => v.name)].flatMap(([id, all]) => { const counts = [...new Set(all.map((v) => v.task_count))]; return Math.max(...counts) > 0 ? [{ id, description: all[0].description.replaceAll(/\s+/g, ' '), counts, versions: createHash('sha256').update(all.map((v) => v.version).sort().join()).digest('hex').slice(0, 16) }] : []; });
 }
-async function tasksListed(): Promise<Array<Listed>> {
-  if (!catalog || Date.now() - catalog.at > 600_000) { catalog = { at: Date.now(), list: readCatalog() }; }
-  try { return await catalog.list; } catch (error) { catalog = null; throw error; }
+/** Reading the list takes seconds, so the last one is kept on disk, and used while a new one is read. */
+function tasksListed(): Promise<Array<Listed>> {
+  if (catalog && Date.now() - catalog.at <= 600_000) { return catalog.list; }
+  const kept = catalog ? null : readJson(LISTED, listedShape), old = catalog?.list ?? (kept && Promise.resolve(kept));
+  const list = readCatalog(), next = { at: Date.now(), list: old ?? list };
+  catalog = next;
+  list.then((all) => { next.list = list; changes++; writeJson(LISTED, all); void readReadmes(all).catch((error: unknown) => console.error('[harbor]', messageOf(error))); }).catch(() => { if (!old) { catalog = null; } });
+  return next.list;
+}
+
+/** Many descriptions say little, so the README of each dataset is kept too. Each takes seconds to read, so that is done beside the search, and again only for a new version. */
+const READMES = join(DATA, 'harbor-readmes.json'), readmesShape = compile(map(obj({ versions: str(), text: str() }))), MOST_README = 6000;
+const readmeShape = compile(obj({ readme: opt(nullable(str())) }, open));
+let readmes: Record<string, { versions: string; text: string }> | null = null, reading = false;
+const readmesKept = () => (readmes ??= readJson(READMES, readmesShape) ?? {});
+async function readReadmes(all: ReadonlyArray<Listed>): Promise<void> {
+  if (reading) { return; }
+  reading = true;
+  try {
+    const kept = readmesKept(), queue = all.filter((d) => kept[d.id]?.versions !== d.versions);
+    let fresh = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let d = queue.shift(); d; d = queue.shift()) {
+        const { code, out } = await run('harbor', ['version', 'show', d.id, '--json'], { env: { HARBOR_TELEMETRY: '0' }, minutes: 1 });
+        // One that cannot be read now is tried again with the next list.
+        if (code !== 0) { continue; }
+        try { kept[d.id] = { versions: d.versions ?? '', text: (read(readmeShape, JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)), 'The answer of Harbor Hub').readme ?? '').replaceAll(/https?:\/\/\S+|[#*|`>]/g, ' ').replaceAll(/\s+/g, ' ').trim().slice(0, MOST_README) }; } catch { continue; }
+        if (++fresh % 50 === 0) { writeJson(READMES, kept); changes++; }
+      }
+    }));
+    if (fresh) { writeJson(READMES, kept); changes++; }
+  } finally { reading = false; }
+}
+const shown = ({ id, description, counts }: Listed): HubDataset => ({ hub: 'harbor', id, description: description || (readmesKept()[id]?.text.slice(0, 200) ?? ''), facts: [counts.length === 1 ? `${amount(counts[0])} ${counts[0] === 1 ? 'task' : 'tasks'}` : 'Tasks differ by version'] });
+let changes = 0;
+/** All of Harbor Hub, with the READMEs that are read so far. `changes` counts up when either is new. */
+export async function harborSets(): Promise<{ changes: number; sets: Array<Entry> }> {
+  const all = await tasksListed();
+  return { changes, sets: all.map((d) => ({ it: shown(d), more: readmesKept()[d.id]?.text ?? '' })) };
 }
 async function findTasks(text: string): Promise<Array<HubDataset>> {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean), found = (await tasksListed()).filter((d) => words.every((w) => `${d.id} ${d.description}`.toLowerCase().includes(w)));
   // A name that fits says more than a description that does.
   const inName = (d: Listed) => Number(words.every((w) => d.id.toLowerCase().includes(w)));
-  return found.sort((a, b) => inName(b) - inName(a)).slice(0, FOUND).map(({ id, description, counts }) => ({ hub: 'harbor', id, description, facts: [counts.size === 1 ? `${amount([...counts][0])} ${counts.has(1) ? 'task' : 'tasks'}` : 'Tasks differ by version'] }));
+  return found.sort((a, b) => inName(b) - inName(a)).slice(0, FOUND).map(shown);
 }
 
 const COMPOSE = /(^|\/)(environment|tests)\/docker-compose\.ya?ml$/i;

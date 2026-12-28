@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { fieldIn, isObject, numberIn, stringIn } from '../../server/shapes.ts';
+import { numberIn, stringIn } from '../../server/shapes.ts';
 import type { Agent, Block, Item, Live } from '../../server/shapes.ts';
 import { useConversation } from './api.ts';
 import { Back, Fold, Text, count } from './bits.tsx';
@@ -10,8 +10,8 @@ type Result = Extract<Item, { type: 'result' }>;
 export interface Job { call: string; agent: string; title: string; task: string; conversation: number | null; state: 'working' | 'done' | 'failed' }
 
 const WORDS: Record<string, [doing: string, done: string]> = {
-  shell: ['Running', 'Ran'], web_search: ['Searching the web', 'Searched the web'], finish_step: ['Finishing the step', 'Finished the step'], delegate: ['Handing over work', 'Handed over work'], read_skill: ['Reading the skill', 'Read the skill'], list_systems: ['Looking at the systems', 'Looked at the systems'], search_records: ['Searching', 'Searched'], count_values: ['Counting', 'Counted'], read_records: ['Reading', 'Read'],
-  list_datasets: ['Looking at the datasets', 'Looked at the datasets'], create_dataset: ['Creating', 'Created'], read_rows: ['Reading rows of', 'Read rows of'], import_records: ['Copying records into', 'Copied records into'], import_file: ['Copying a file into', 'Copied a file into'], add_rows: ['Adding rows to', 'Added rows to'],
+  shell: ['Running', 'Ran'], web_search: ['Searching the web', 'Searched the web'], finish_step: ['Finishing the step', 'Finished the step'], delegate: ['Handing over work', 'Handed over work'], read_skill: ['Reading the skill', 'Read the skill'], list_systems: ['Looking at the systems', 'Looked at the systems'], codemode: ['Running a script', 'Ran a script'],
+  list_local_datasets: ['Looking at the datasets', 'Looked at the datasets'], create_dataset: ['Creating', 'Created'], read_rows: ['Reading rows of', 'Read rows of'], import_file: ['Copying into', 'Copied into'], add_rows: ['Adding rows to', 'Added rows to'],
   update_rows: ['Changing rows of', 'Changed rows of'], remove_rows: ['Removing rows from', 'Removed rows from'], split_rows: ['Splitting', 'Split'], profile_dataset: ['Counting what is in', 'Counted what is in'], list_tasks: ['Looking at the tasks of', 'Looked at the tasks of'],
   read_task: ['Reading the task', 'Read the task'], write_task: ['Writing the task', 'Wrote the task'], check_task: ['Testing the task', 'Tested the task'], remove_task: ['Removing the task', 'Removed the task'], prepare_training: ['Preparing the training', 'Prepared the training'], list_models: ['Looking at the models', 'Looked at the models'], score_models: ['Scoring models on', 'Scored models on'], start_training: ['Asking you about the training', 'Asked you about the training'],
 };
@@ -19,12 +19,8 @@ const SYSTEMS: Record<string, string> = { gmail: 'Gmail', outlook: 'Outlook', sl
 export function phrase({ name, args }: Call, done: boolean): string {
   // A tool of an MCP server (`toolNames` in server/mcp.ts).
   const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
-  if (tool !== undefined) { return `${done ? 'Used' : 'Using'} ${tool} at ${server}`; }
-  const word = WORDS[name]?.[done ? 1 : 0] ?? name, system = SYSTEMS[String(args['system'])] ?? '';
-  const filter = [args['text'] && `“${String(args['text'])}”`, ...Object.values(isObject(args['where']) ? args['where'] : {})].filter(Boolean).join(', ');
-  if (name === 'search_records') { return `${word} ${system}${filter ? ` for ${filter}` : ''}`; }
-  if (name === 'count_values') { return `${word} each ${String(args['field'] ?? 'value')} in ${system}`; }
-  if (name === 'read_records') { const sources = fieldIn(args, 'sources'), n = Array.isArray(sources) ? sources.length : 0; return `${word} ${count(n, 'record')} in full`; }
+  if (tool !== undefined) { return `${done ? 'Used' : 'Using'} ${tool} at ${SYSTEMS[server] ?? server}`; }
+  const word = WORDS[name]?.[done ? 1 : 0] ?? name;
   if (name === 'shell') { const command = String(args['command'] ?? '').split('\n')[0]; return `${word} ${command.length > 80 ? `${command.slice(0, 80)}…` : command}`; }
   const about = args['step'] ?? args['task'] ?? args['dataset'] ?? args['name'] ?? args['skill'] ?? args['training'];
   return `${word}${typeof about === 'string' && name !== 'delegate' ? ` ${about}` : ''}`;
@@ -78,7 +74,7 @@ function partsOf(items: Array<Item>, live: Live): Array<Part> {
 }
 /** What the steps were about, each thing named once. */
 const sumUp = (blocks: Array<Block>): string => {
-  const calls = blocks.filter((b) => b.type === 'call'), kinds = [...new Set(calls.map((c) => (c.name === 'search_records' || c.name === 'count_values' ? `${c.name === 'search_records' ? 'Searched' : 'Counted in'} ${SYSTEMS[String(c.args['system'])] ?? ''}` : phrase(c, true))))];
+  const calls = blocks.filter((b) => b.type === 'call'), kinds = [...new Set(calls.map((c) => phrase(c, true)))];
   const [first = 'Thought about it', ...rest] = kinds;
   return [first, ...rest.map((k) => k[0].toLowerCase() + k.slice(1))].slice(0, 3).join(', ') + (kinds.length > 3 ? ` and ${count(kinds.length - 3, 'more thing')}` : '');
 };

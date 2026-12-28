@@ -16,7 +16,8 @@ import type { CustomTool, JsonObject, TriggerEdit, Update } from '../server/shap
 const said: Array<JsonObject> = [], keys = new Set<string | null>(), asked: Array<string> = [];
 const handler = createMcpHandler(() => {
   const it = new McpServer({ name: 'kitchen', version: '1.0.0' });
-  it.registerTool('add.note', { description: 'Adds a note', inputSchema: fromJsonSchema<JsonObject>({ type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }) }, (args) => { said.push(args); return { content: [{ type: 'text', text: `Noted: ${stringIn(args, 'text')}` }] }; });
+  it.registerTool('drop.notes', { description: 'Deletes all notes', inputSchema: fromJsonSchema<JsonObject>({ type: 'object' }) }, () => ({ content: [{ type: 'text', text: 'Gone' }] }));
+  it.registerTool('find.note', { description: 'Finds a note', annotations: { readOnlyHint: true }, inputSchema: fromJsonSchema<JsonObject>({ type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }) }, (args) => { said.push(args); return { content: [{ type: 'text', text: `Found: ${stringIn(args, 'text')}` }] }; });
   return it;
 });
 const mcpAt = await new Promise<{ port: number; close: () => void }>((ready) => {
@@ -36,6 +37,7 @@ models.setProvider(faux.provider);
 team.LEAD.model = 'faux/faux-1';
 after(async () => { await chats.closeAll(); await mcp.closeMcp(); await handler.close(); mcpAt.close(); page.close(); rmSync(DATA, { recursive: true }); });
 
+const BACK = 'http://127.0.0.1:4320/signed-in/mcp';
 async function until<T>(look: () => T | undefined | false): Promise<T> {
   for (let i = 0; i < 200; i++) { const found = look(); if (found) { return found; } await new Promise((r) => { setTimeout(r, 25); }); }
   throw new Error('It never happened.');
@@ -88,6 +90,20 @@ void test('a new agent joins the team and works, a new skill can be read, and a 
   team.resetRole(cook.id);
   assert.throws(() => team.roleOf(cook.id), /no agent/);
 });
+void test('any skill can be deleted, also one that came, and no agent is told of it again', () => {
+  const id = 'table-datasets', has = () => team.library().some((s) => s.id === id), told = () => team.instructions(team.roleOf('builder')).includes(`- ${id}:`);
+  assert.ok(has() && told());
+  team.editSkill(id, { body: 'Mine.' }); team.resetSkill(id);
+  assert.ok(has());
+  team.editSkill(id, { body: 'Mine.' }); team.deleteSkill(id);
+  assert.ok(!has() && !told());
+  assert.throws(() => team.deleteSkill(id), /no skill/);
+  assert.throws(() => team.editSkill(id, { body: 'Back' }), /no skill/);
+  const own = team.addSkill({ name: 'Table datasets', description: 'Ours' });
+  assert.deepEqual([own.id, own.origin], [`${id}-2`, 'own']);
+  team.deleteSkill(own.id);
+  assert.ok(!team.library().some((s) => s.id === own.id));
+});
 void test('only addresses that are safe to ask are taken', async () => {
   for (const [url, why] of [['nothing', /not a web address/], ['http://example.com', /https/], ['file:///etc/passwd', /https/], ['https://a:b@example.com', /own field/]] as const) { await assert.rejects(checkAddress(url), why); }
   await checkAddress('http://localhost:1/mcp');
@@ -119,24 +135,29 @@ void test('what a command is given stays one word', async () => {
   assert.match(it.question, /Open a sandbox at Daytona.*printf %s 'hello'$/);
   await it.answer(false);
 });
-void test('the tools of an MCP server are for nobody until an agent gets them, and nothing is sent before a yes', async () => {
+void test('the tools of an MCP server reach the agents that read every system until they are turned off, and nothing is sent before a yes', async () => {
   const url = `http://127.0.0.1:${mcpAt.port}/mcp`;
-  await assert.rejects(mcp.addMcp({ url }), /needs a key/);
-  await assert.rejects(mcp.addMcp({ url, key: 'wrong' }), /does not accept the key/);
+  await assert.rejects(mcp.addMcp({ url }, BACK), /needs a key/);
+  await assert.rejects(mcp.addMcp({ url, key: 'wrong' }, BACK), /does not accept the key/);
   assert.deepEqual(mcp.listMcp(), []);
-  const it = await mcp.addMcp({ url, name: 'My Kitchen', key: 'mcp-secret' }), name = 'mcp__my-kitchen__add_note';
-  assert.deepEqual([it.id, it.ask, it.keyed, it.tools], ['my-kitchen', true, true, [{ name: 'add.note', description: 'Adds a note' }]]);
+  const { server: it } = await mcp.addMcp({ url, name: 'My Kitchen', key: 'mcp-secret' }, BACK), name = 'mcp__my-kitchen__find_note';
+  assert.ok(it);
+  assert.deepEqual([it.id, it.ask, it.keyed, it.tools], ['my-kitchen', true, true, [{ name: 'drop.notes', description: 'Deletes all notes', schema: { type: 'object' }, reads: false }, { name: 'find.note', description: 'Finds a note', schema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }, reads: true }]]);
   const has = () => tools.setup(team.roleOf('lead')).tools.some((t) => t.name === name);
+  assert.equal(has(), true);
+  team.editRole('lead', { mcp: [] });
   assert.equal(has(), false);
+  assert.equal(tools.setup(team.roleOf('reviewer')).tools.some((t) => t.name === name), false);
   team.editRole('lead', { mcp: [it.id] });
   assert.equal(has(), true);
+  assert.equal(tools.setup(team.roleOf('lead')).tools.some((t) => t.name.includes('drop_notes')), false, 'what is not marked as reading is for no agent');
   await chats.refresh();
   const no = await asks(name, { text: 'salt' });
-  assert.match(no.question, /Use add\.note at My Kitchen\? It sends \{"text":"salt"\}/);
+  assert.match(no.question, /Use find\.note at My Kitchen\? It sends \{"text":"salt"\}/);
   await no.answer(false);
   assert.deepEqual(said, []);
   const yes = await asks(name, { text: 'salt' });
-  assert.match(await yes.answer(true), /Noted: salt/);
+  assert.match(await yes.answer(true), /Found: salt/);
   assert.deepEqual(said, [{ text: 'salt' }]);
   await assert.rejects(mcp.editMcp(it.id, { url: 'https://other.example.com' }), /Give its key too/);
   assert.equal((await mcp.refreshMcp(it.id)).error, null);

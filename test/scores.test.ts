@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import type { ClassifierApi, ClassifierContext, ClassifierModel } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai/providers/faux';
 
 const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
@@ -64,4 +65,28 @@ void test('a model that breaks leaves no score', async () => {
   const [result] = await scores.score(plan);
   assert.ok('failed' in result);
   assert.equal(scores.scoreboard('asked').versions.length, 1);
+});
+void test('a decision model picks one of the answers, and is told what they mean', async () => {
+  const usage = { input: 10, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0.001, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.001 } }, asked: Array<ClassifierContext> = [];
+  const picker: ClassifierModel<ClassifierApi> = { type: 'classifier', id: 'picker', name: 'Picker', api: 'pi-decision', provider: 'faux', baseUrl: '', input: ['text'], cost: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 1000 };
+  models.setProvider({ ...faux.provider, getAllModels: () => [...faux.provider.getModels(), picker], classify: async (_, context) => { asked.push(context); return { api: 'pi-decision', provider: 'faux', model: 'picker', answers: { answer: { type: 'choice', choice: 'Yes', probabilities: { Yes: 0.9, No: 0.1 }, confidence: 0.9 } }, usage, stopReason: 'stop', timestamp: 0 }; } });
+  assert.equal(scores.candidates().find((c) => c.id === 'faux/picker')?.type, 'decision');
+  const [result] = await scores.score(scores.prepareScores({ dataset: 'asked', models: ['faux/picker'], instructions: 'Is it odd?', prompt_column: 'q', answer_column: 'a' }));
+  assert.ok('success' in result, JSON.stringify(result));
+  assert.deepEqual([result.name, result.success, result.cost], ['Picker', 0.5, 0.001]);
+  assert.deepEqual(asked[0].questions, { answer: { type: 'choice', instructions: 'Is it odd?', criteria: { No: 'No', Yes: 'Yes' } } });
+  sets.createDataset('work', 'harbor', 'Work');
+  assert.throws(() => scores.prepareScores({ dataset: 'work', models: ['faux/picker'] }), /cannot work on Harbor tasks/);
+  models.setProvider(faux.provider);
+});
+void test('a deleted dataset is gone, and a score that comes later does not bring it back', async () => {
+  const plan = scores.prepareScores({ dataset: 'asked', models: ['faux/faux-1'], prompt_column: 'q', answer_column: 'a' });
+  faux.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage([fauxText('Yes')])));
+  sets.deleteDataset('asked');
+  const [result] = await scores.score(plan);
+  assert.ok('failed' in result);
+  assert.match(result.failed, /no dataset "asked"/);
+  assert.ok(!existsSync(join(DATA, 'datasets/asked')));
+  assert.throws(() => sets.deleteDataset('asked'), /no dataset/); assert.throws(() => sets.deleteDataset('../x'), /not a valid name/);
+  sets.createDataset('asked', 'table', 'Again');
 });

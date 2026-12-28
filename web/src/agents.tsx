@@ -3,13 +3,14 @@ import { agentShape, choicesShape, mcpShape, skillsShape, toolsShape } from '../
 import type { Agent, AgentEdit } from '../../server/shapes.ts';
 import { api, send, useApi } from './api.ts';
 import { Failed, count } from './bits.tsx';
-import { Badge, Card, Choose, Field, NewForm, Page, SaveBar, Sheet, Sure, SwitchRow, Tabs, Title, Versions, useAct, useAgents } from './edit.tsx';
+import { ChooseModel } from './choose-model.tsx';
+import { Badge, Card, Field, NewForm, Page, SaveBar, Sheet, Sure, SwitchRow, Tabs, Title, Versions, useAct, useAgents } from './edit.tsx';
 import { Icon } from './icons.tsx';
 import { Link, go } from './main.tsx';
 import { Triggers } from './triggers.tsx';
 
 type Team = ReturnType<typeof useAgents>;
-const TABS = [['prompt', 'Prompt'], ['tools', 'Tools'], ['skills', 'Skills'], ['mcp', 'MCP'], ['triggers', 'Triggers'], ['history', 'History']] as const;
+const TABS = [['prompt', 'Prompt'], ['tools', 'Tools'], ['skills', 'Skills'], ['mcp', 'Connectors'], ['triggers', 'Triggers'], ['history', 'History']] as const;
 
 const ORIGINS = { 'built-in': 'Built-in', changed: 'Changed', own: 'Custom' } as const;
 export function Agents({ id, tab }: { id: string | undefined; tab: string | undefined }) {
@@ -42,12 +43,12 @@ function Texts({ agent, draft, set, team }: { agent: Agent; draft: AgentEdit; se
   const { data: models } = useApi('/models-for-agents', choicesShape), [busy, wait] = useState(false);
   const now = { ...agent, ...draft }, type = (edit: AgentEdit) => set({ ...draft, ...edit });
   const changed = now.name !== agent.name || now.description !== agent.description || now.model !== agent.model || now.prompt !== agent.prompt || now.turns !== agent.turns;
-  const known = (models ?? []).map((m) => [m.id, m.name] as const), choices = known.some(([id]) => id === now.model) ? known : [[now.model, now.model.split('/').at(-1) ?? now.model] as const, ...known];
+  const known = models ?? [], choices = known.some((m) => m.id === now.model) ? known : [{ id: now.model, name: now.model.split('/').at(-1) ?? now.model }, ...known];
   const save = async () => { wait(true); if (await team.change(agent.id, () => draft)) { set({}); } wait(false); };
   return (
     <form className="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <Field name="Prompt" area code value={now.prompt} onChange={(prompt) => type({ prompt })} />
-      <div className="pair-of"><Field name="Name" value={now.name} onChange={(name) => type({ name })} /><Choose name="Model" value={now.model} all={choices} onChange={(model) => type({ model })} /></div>
+      <div className="pair-of"><Field name="Name" value={now.name} onChange={(name) => type({ name })} /><div className="field"><label htmlFor="agent-model">Model</label><ChooseModel id="agent-model" all={choices} value={now.model} onChange={(model) => type({ model })} /></div></div>
       <Field name="What it is for" hint="The lead reads this to decide whom to ask." value={now.description} onChange={(description) => type({ description })} />
       <Field name="Most rounds of tools in one run" type="number" min={1} max={500} value={now.turns ? String(now.turns) : ''} onChange={(text) => type({ turns: Math.trunc(Number(text)) })} />
       {(changed || busy) && <SaveBar busy={busy} disabled={!now.name.trim() || !now.description.trim() || !now.prompt.trim() || now.turns < 1} onUndo={() => set({})} />}
@@ -66,5 +67,5 @@ function SkillSwitches({ agent, team }: { agent: Agent; team: Team }) {
 }
 function ServerSwitches({ agent, team }: { agent: Agent; team: Team }) {
   const { data, error } = useApi('/mcp', mcpShape);
-  return <><Failed error={error} />{data?.length === 0 && <p className="soft">No servers yet. <Link className="link" to="/mcp">Add one under MCP</Link></p>}<div className="rows">{data?.map((s) => <SwitchRow key={s.id} name={s.name} text={`${count(s.tools.length, 'tool')}${s.ask ? ', asks you before each call' : ''}`} on={agent.mcp.includes(s.id)} onTurn={() => team.turn(agent.id, 'mcp', s.id)} />)}</div></>;
+  return <><Failed error={error} />{data?.length === 0 && <p className="soft">No connectors yet. <Link className="link" to="/connectors">Add one under Connectors</Link></p>}<div className="rows">{data?.map((s) => <SwitchRow key={s.id} name={s.name} text={`${count(s.tools.length, 'tool')}${s.ask ? ', asks you before each call' : ''}`} on={agent.mcp.includes(s.id)} onTurn={() => team.turn(agent.id, 'mcp', s.id)} />)}</div></>;
 }

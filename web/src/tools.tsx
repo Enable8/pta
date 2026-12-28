@@ -6,6 +6,7 @@ import { Failed, count } from './bits.tsx';
 import { Badge, Card, Choose, Field, Page, SaveBar, Sheet, Sure, Switch, Tabs, Title, UsedBy, useAct, useAgents, usedText, usersOf } from './edit.tsx';
 import { Icon } from './icons.tsx';
 import { go } from './main.tsx';
+import { Params } from './params.tsx';
 
 const KINDS = [['command', 'Shell command'], ['script', 'Python script'], ['http', 'HTTP request']] as const;
 const METHODS = (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const).map((m) => [m, m] as const);
@@ -33,7 +34,7 @@ function One({ tool, team, reload }: { tool: ToolRow; team: ReturnType<typeof us
   return (
     <>
       <Title name={tool.name} text={usedText(tool.calls, tool.last)}>{tool.custom && <Sure name="Delete" question="Delete this tool?" busy={busy} onYes={() => void act(async () => { await send(`/tools/${tool.name}`, undefined, 'DELETE'); go('/tools'); reload(); })} />}</Title><Failed error={error} />
-      {tool.custom ? <ToolForm key={JSON.stringify([tool.custom, tool.keyed])} first={tool.custom} keyed={tool.keyed} onSaved={reload} /> : <p>{tool.description}</p>}
+      {tool.custom ? <ToolForm key={JSON.stringify([tool.custom, tool.keyed])} first={tool.custom} keyed={tool.keyed} onSaved={reload} /> : <><p>{tool.description}</p><section className="part"><h2>Parameters</h2><Params schema={tool.schema} /></section></>}
       <UsedBy kind="tools" name={tool.name} team={team} />
     </>
   );

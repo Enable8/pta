@@ -22,6 +22,9 @@ const PATHS = {
   agent: <><circle cx="8" cy="5.2" r="2.6" /><path d="M3 13.4c.4-2.7 2.4-4.2 5-4.2s4.6 1.5 5 4.2" /></>,
   tool: <path d="M13.2 5.2a3.4 3.4 0 0 1-4.6 3.7l-4 4a1.2 1.2 0 0 1-1.7-1.7l4-4a3.4 3.4 0 0 1 4.3-4.4L9.3 4.7l.3 1.7 1.7.3z" />,
   server: <><rect x="2.6" y="2.8" width="10.8" height="4.4" rx="1.4" /><rect x="2.6" y="8.8" width="10.8" height="4.4" rx="1.4" /><path d="M5.2 5h.01M5.2 11h.01" strokeWidth="2" /></>,
+  copy: <><rect x="5.6" y="2.6" width="7.8" height="7.8" rx="1.6" /><path d="M10.4 10.4v1.4a1.6 1.6 0 0 1-1.6 1.6H4.2a1.6 1.6 0 0 1-1.6-1.6V7.2a1.6 1.6 0 0 1 1.6-1.6h1.4" /></>,
+  code: <path d="M4.8 4.6 1.6 8l3.2 3.4M11.2 4.6 14.4 8l-3.2 3.4M9.2 3.4 6.8 12.6" />,
+  pen: <path d="M2.8 13.2l.7-3L10.7 3a1.6 1.6 0 0 1 2.3 2.3l-7.2 7.2zM9.4 4.3l2.3 2.3" />,
   side: <><rect x="2.4" y="3" width="11.2" height="10" rx="2" /><path d="M6.2 3v10" /></>,
 } satisfies Record<string, ReactNode>;
 export type IconName = keyof typeof PATHS;

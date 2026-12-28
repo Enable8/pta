@@ -3,6 +3,8 @@ import { datasetPageShape, datasetsShape, taskFileShape, taskPageShape } from '.
 import type { From } from '../../server/shapes.ts';
 import { useApi } from './api.ts';
 import { Back, Failed, Fold, Text, cell, count, day } from './bits.tsx';
+import { Deletable } from './deletable.tsx';
+import { Badge, Tabs } from './edit.tsx';
 import { Icon } from './icons.tsx';
 import { History } from './history.tsx';
 import { Link } from './main.tsx';
@@ -12,19 +14,23 @@ const Checked = ({ check }: { check: { passed: boolean } | null }) => (check ? <
 
 const pageOf = ({ hub, id, version }: From) => (hub === 'harbor' ? `https://hub.harborframework.com/datasets/${id}` : `https://huggingface.co/datasets/${id}/tree/${version}`);
 
+const TYPES = [['all', 'All'], ['table', 'Tables'], ['harbor', 'Tasks']] as const;
 export function Datasets() {
-  const { data, error } = useApi('/datasets', datasetsShape, 4000);
+  const { data, error, reload } = useApi('/datasets', datasetsShape, 4000), [type, turn] = useState<typeof TYPES[number][0]>('all');
+  const of = (id: typeof type) => data?.filter((d) => id === 'all' || d.kind === id) ?? [], shown = of(type);
   return (
     <div className="plain"><div className="plain-in"><header className="title"><div className="title-line"><h1>Datasets</h1><Link className="btn" to="/import">Import</Link></div></header><Failed error={error} />
       {data?.length === 0 && <p className="soft">No datasets yet. Ask for one in a chat, or import one.</p>}
-      <div className="rows">{data?.map((d) => <Link key={d.name} className="row" to={`/datasets/${d.name}`}><span className="tile"><Icon name={d.kind === 'table' ? 'data' : 'model'} /></span><span className="row-main"><b>{d.name}</b><span className="soft">{d.description}</span></span><span className="row-end">{count(d.size, d.kind === 'table' ? 'row' : 'task')}<small>{day(d.created)}</small></span><Icon name="right" /></Link>)}</div>
+      {data && data.length > 0 && <Tabs all={TYPES.map(([id, label]) => [id, `${label} ${of(id).length}`] as const)} now={type} onOpen={turn} />}
+      {data && data.length > 0 && !shown.length && <p className="soft">None yet.</p>}
+      <div className="rows">{shown.map((d) => <Deletable key={d.name} name={d.name} path={`/datasets/${d.name}`} question="Delete this dataset, with its history and scores? Models trained on it stay." onDeleted={reload}><Link className="row" to={`/datasets/${d.name}`}><span className="tile"><Icon name={d.kind === 'table' ? 'data' : 'model'} /></span><span className="row-main"><span className="badges"><b>{d.name}</b><Badge>{d.kind === 'table' ? 'Table' : 'Tasks'}</Badge></span><span className="soft">{d.description}</span></span><span className="row-end">{count(d.size, d.kind === 'table' ? 'row' : 'task')}<small>{day(d.created)}</small></span><Icon name="right" /></Link></Deletable>)}</div>
     </div></div>
   );
 }
 
 /** A dataset as it lies beside a conversation, and on a page of its own. */
-export function DatasetBody({ name, task, onTask, onBack }: { name: string; task: string | undefined; onTask: (task: string | undefined) => void; onBack?: () => void }) {
-  const [offset, move] = useState(0), [open, show] = useState<string | null>(null), [view, look] = useState<'history' | 'scores' | null>(null);
+export function DatasetBody({ name, task, scores = false, onTask, onBack }: { name: string; /** Opens on the scoreboard. */ scores?: boolean; task: string | undefined; onTask: (task: string | undefined) => void; onBack?: () => void }) {
+  const [offset, move] = useState(0), [open, show] = useState<string | null>(null), [view, look] = useState<'history' | 'scores' | null>(scores ? 'scores' : null);
   const { data, error } = useApi(`/datasets/${name}?offset=${offset}`, datasetPageShape, 4000);
   if (task) { return <TaskView key={task} dataset={name} task={task} onBack={() => onTask(undefined)} />; }
   if (view === 'history') { return <History dataset={name} onBack={() => look(null)} />; }

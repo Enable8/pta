@@ -21,6 +21,8 @@ export function read<T>(shape: Validator<T>, value: unknown, what: string): T {
 export const isObject = (value: JsonValue | undefined): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value);
 /** One field of JSON whose form is not known. */
 export const fieldIn = (value: JsonValue | undefined, name: string): JsonValue | undefined => (isObject(value) ? value[name] : undefined);
+/** The same through several levels: `state.name`. */
+export const fieldAt = (value: JsonValue | undefined, path: string): JsonValue | undefined => fieldIn(value, path) ?? path.split('.').reduce(fieldIn, value);
 export const stringIn = (value: JsonValue | undefined, name: string): string | undefined => { const it = fieldIn(value, name); return typeof it === 'string' ? it : undefined; };
 export const numberIn = (value: JsonValue | undefined, name: string): number | undefined => { const it = fieldIn(value, name); return typeof it === 'number' ? it : undefined; };
 export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -29,23 +31,19 @@ export const anObject = compile(map(json)), strings = compile(arr(str())), texts
 
 // Connectors, the team and its skills
 
-const connector = { id: str(), name: str(), description: str() };
-export type Connector = Static<typeof connectorSchema>;
-const connectorSchema = obj(connector, open);
-/** Something a person types before a system can be added. `login`: a part of the login, not of the address. */
-const ask = obj({ id: str(), name: str(), example: opt(str()), secret: opt(bool()), login: opt(bool()) }, open);
-export type Ask = Static<typeof ask>;
-export const connectorsShape = compile(arr(connectorSchema)), connectorPages = compile(arr(obj({ ...connector, added: bool(), asks: arr(ask) }, open)));
-export type ConnectorPage = Connector & { added: boolean; asks: Array<Ask> };
-/** What the browser needs to connect a system by itself. */
-const connect = obj({ token: str(), integration: str(), host: str() }, open);
-export type Connect = Static<typeof connect>;
-export const connectShape = compile(connect);
+/** A system that Nango signs in to. `managed`: with an app of Nango's. `client`: with one that the person registered. */
+const through = obj({ integration: str(), managed: opt(bool()), client: opt(bool()), scopes: opt(str()), tools: arr(str()) });
+export type Through = Static<typeof through>;
+/** `asks`: what the person types first. Without anything, the login of the system is enough. */
+const connector = obj({ id: str(), name: str(), description: str(), url: opt(str()), asks: arr(oneOf(['address', 'client'])), example: opt(str()), scopes: opt(str()), nango: opt(through) });
+export type Connector = Static<typeof connector>;
+export const connectorsShape = compile(arr(connector));
 const account = obj({ logins: arr(oneOf(['google', 'github'])), name: nullable(str()) }, open);
 export const accountShape = compile(account), signInShape = compile(obj({ url: str() }, open));
 
 export type RecordRow = { id: string; type: string } & JsonObject;
-export const recordShape = compile(unsafe<RecordRow>(obj({ id: str(), type: str() }, open)));
+const record = unsafe<RecordRow>(obj({ id: str(), type: str() }, open));
+export const recordShape = compile(record), keptRecordShape = compile(obj({ source: str(), record }));
 
 const called = { calls: num(), last: nullable(str()) };
 /** Whose file it is: ours, ours with the changes of the person, or one the person made. */
@@ -74,16 +72,22 @@ export const customTool = obj({
 });
 export type CustomTool = Static<typeof customTool>;
 export const customToolShape = compile(customTool);
-const toolRow = obj({ name: str(), description: str(), custom: nullable(customTool), keyed: bool(), ...called }, open);
+/** `schema`: what a built-in tool takes, as JSON Schema. The parameters of a custom one stand in `custom`. */
+const toolRow = obj({ name: str(), description: str(), schema: json, custom: nullable(customTool), keyed: bool(), ...called }, open);
 export type ToolRow = Static<typeof toolRow>;
 export const toolsShape = compile(arr(toolRow));
 
 /** A server of tools at a web address. `ask`: the person says yes to each call. The key itself never goes to the page. */
-const mcpServer = { id: str(), name: str(), url: str(), header: str(), ask: bool(), tools: arr(obj({ name: str(), description: str() }, open)), checked: nullable(str()), error: nullable(str()) };
-const mcpPage = obj({ ...mcpServer, keyed: bool() }, open);
+const mcpServer = { id: str(), name: str(), url: str(), header: str(), ask: bool(), tools: arr(obj({ name: str(), description: str(), schema: json, reads: bool() }, open)), checked: nullable(str()), error: nullable(str()) };
+const mcpPage = obj({ ...mcpServer, keyed: bool(), signed: bool(), nango: bool() }, open);
+/** Where the person signs in, and how that went. */
+const mcpLogin = obj({ url: str(), state: str() }, open), mcpLoginState = obj({ done: bool(), error: nullable(str()) }, open);
+export type McpLogin = Static<typeof mcpLogin>;
+export type McpLoginState = Static<typeof mcpLoginState>;
+export const mcpAddedShape = compile(obj({ login: opt(mcpLogin) }, open)), mcpLoginShape = compile(mcpLoginState);
 export type McpServer = Static<typeof mcpPage>;
 export const mcpShape = compile(arr(mcpPage));
-export const mcpEditShape = compile(obj({ name: opt(str()), url: opt(str()), header: opt(str()), key: opt(str()), ask: opt(bool()) }));
+export const mcpEditShape = compile(obj({ connector: opt(str()), client_id: opt(str()), client_secret: opt(str()), name: opt(str()), url: opt(str()), header: opt(str()), key: opt(str()), ask: opt(bool()) }));
 
 /** Starts an agent without a message from the person. `one`: always in the same project, one run after the other. `new`: a project each time. */
 const triggerEdit = { on: oneOf(['schedule', 'project', 'dataset', 'training', 'call']), minutes: num(), tools: arr(str()), message: str(), where: oneOf(['one', 'new']), enabled: bool() };
@@ -136,10 +140,12 @@ export const taskPageShape = compile(taskPage), taskFileShape = compile(obj({ te
 
 /** A public dataset that can be imported. A part is a subset with columns of its own. */
 const hubDataset = obj({ hub, id: str(), description: str(), facts: arr(str()) }, open), part = obj({ name: str(), rows: num() }, open);
+const hubSearch = obj({ searched: arr(str()), found: arr(hubDataset) }, open);
 export type Hub = Static<typeof hub>;
+export type HubSearch = Static<typeof hubSearch>;
 export type HubDataset = Static<typeof hubDataset>;
 export type Part = Static<typeof part>;
-export const hubShape = compile(hub), hubDatasetsShape = compile(arr(hubDataset)), partsShape = compile(arr(part)), madeShape = compile(datasetSchema);
+export const hubShape = compile(hub), hubSearchShape = compile(hubSearch), partsShape = compile(arr(part)), madeShape = compile(datasetSchema);
 
 /** One change to a dataset. The id is that of the commit, the number counts from the first. */
 const version = obj({ id: str(), number: num(), at: str(), what: str() }, open), someRows = obj({ total: num(), first: arr(row) }, open);

@@ -69,6 +69,24 @@ void test('a chat keeps the model chosen for it, and only listed models can be c
   assert.equal(`${model?.provider}/${model?.modelId}`, id);
   assert.throws(() => chats.createChat('Hello', 'azure/none'), /no such model/);
 });
+async function finish(args: JsonObject) {
+  faux.setResponses([fauxAssistantMessage([fauxToolCall('finish_step', { result: 'Done', ...args }, { id: 'call-1' })], { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('Done.')])]);
+  const chat = chats.createChat('Finish it'), seen: Array<Update> = [];
+  const stop = await chats.follow(chat.id, null, async (u) => { seen.push(u); });
+  await chats.send(chat.id, 'Finish it');
+  const result = await until(() => seen.flatMap((u) => u.items).find((i) => i.type === 'result'));
+  await until(() => seen.at(-1)?.live.busy === false);
+  await stop();
+  return result.text;
+}
+void test('a goal names its kind of model, and a benchmark is finished only when a model was measured on it', async () => {
+  sets.createDataset('bench', 'table', 'Bench');
+  await sets.addRows('bench', [{ data: { q: 'one', a: '1' }, sources: [] }]);
+  assert.match(await finish({ step: 'goal' }), /which kind of model/);
+  assert.match(await finish({ step: 'goal', model: 'decision' }), /Recorded/);
+  assert.match(await finish({ step: 'benchmark', name: 'bench' }), /No model was measured/);
+  sets.deleteDataset('bench');
+});
 void test('a no starts nothing', async () => {
   const { chat, call, seen, stop } = await ask('no');
   await chats.approve(chat.id, call.task!, false);
@@ -106,7 +124,7 @@ void test('a sandbox opens after one yes, runs the next command without asking, 
     if (url.includes('/processes')) { return Response.json({ state: 'terminal', exitCode: 0, logs: { frames: [{ data: 'hel' }, { data: 'lo' }] } }, { status: 201 }); }
     return init?.method === 'POST' ? Response.json({ id: 'box', toolbox_proxy_url: 'https://daytona.test/toolbox', status: 'pending' }, { status: 202 }) : Response.json({ status });
   });
-  const opened = () => sent.filter((s) => s.startsWith('POST https://api.daytona.com')).length, ran = () => sent.filter((s) => s.includes('/processes')).length;
+  const opened = () => sent.filter((s) => s.startsWith('POST https://api.daytona.com/sandboxes')).length, ran = () => sent.filter((s) => s.includes('/processes')).length;
   const chat = chats.createChat('Look'), seen: Array<Update> = [], asks = () => seen.at(-1)?.live.calls.find((c) => c.status === 'sleeping');
   turn('one');
   await chats.send(chat.id, 'Look');
@@ -115,7 +133,7 @@ void test('a sandbox opens after one yes, runs the next command without asking, 
   assert.equal(sent.length, 0);
   await chats.approve(chat.id, first.task!, true);
   await until(() => ran() === 1 && seen.at(-1)?.live.busy === false);
-  assert.match(sent[0], /"cores_max":1.*"memory_max_mib":2048.*"timeout_seconds":3600,"on_timeout":"delete"/);
+  assert.match(sent.find((s) => s.includes('/sandboxes')) ?? '', /"cores_max":1.*"memory_max_mib":2048.*"timeout_seconds":3600,"on_timeout":"delete"/);
   assert.match(JSON.stringify(seen), /Exit code 0\\nhello/);
   assert.ok(!sent.join('').includes('secret-key'));
   turn('two', 'too');

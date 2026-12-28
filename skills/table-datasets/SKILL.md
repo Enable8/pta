@@ -1,6 +1,6 @@
 ---
 name: Table datasets
-description: How to shape a fine-tuning dataset from company records: columns, answers, balance, size and split
+description: How to shape a table for a benchmark or for training: columns, answers, balance, size, and how to keep the two apart
 ---
 A table dataset teaches by example. One row is one case with its right answer.
 
@@ -30,6 +30,10 @@ The answer must not stand in the prompt. Look out for tags, status lines, subjec
 - Real records are uneven. Keep the common cases common, but look at every answer with fewer than 10 rows: drop it, merge it, or find more.
 - Keep cases where the right answer is "this cannot be told from here", and count them.
 
-## Split
+## Benchmark and training data
 
-Use split_rows once the rows are final. Keep 10 to 20 percent as a test. Group by customer or sender when a column has it, so that the same person is not on both sides. Never look at test rows to improve the training rows.
+- The benchmark is a dataset of its own and comes first: 100 to 200 rows. With 100, a lead of less than about 10 points can be luck.
+- Take its rows as the model will meet them, not evenly per answer, but have at least 5 of each answer. The newest records suit it best: the model then learns from the past and is tested on what came later.
+- Name it as not_in when you import training data. That leaves out the same records, not other records of the same customer or sender: leave those out yourself where a column shows them.
+- Never look at benchmark rows to improve the training rows.
+- split_rows is for a public dataset that serves as both, or when there is no benchmark. Keep 10 to 20 percent as a test, and group by customer or sender when a column has it.

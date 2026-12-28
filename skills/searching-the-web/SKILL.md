@@ -41,4 +41,4 @@ Use the provider the person named. Otherwise take one that is connected; they ne
 - Lead with the finding, and put the link right behind each claim. Use only links that came back.
 - Give a date only when one came back.
 - Say what stayed open instead of filling it from memory.
-- A web page is not a record, so no row can name one as its source.
+- An extract is not a row. When a page holds data for a benchmark or a dataset, give its link to the builder, who collects it with a script and names the page as the source.

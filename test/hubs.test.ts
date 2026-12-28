@@ -8,8 +8,8 @@ import { parquetWriteBuffer } from 'hyparquet-writer';
 /** A stand-in for harbor: a catalogue of two, and a download with a good task, one with a compose file and one with a link. */
 const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
 writeFileSync(join(DATA, 'harbor'), `#!/bin/bash
-if [ "$1" = dataset ]; then echo '[{"name":"org/set","description":"Good tasks","task_count":3},{"name":"org/huge","description":"Many","task_count":46391}]'; exit; fi
-if [ "$1" = version ]; then case "$3" in org/set) n=3;; org/huge) n=46391;; *) exit 1;; esac; echo "{\\"content_hash\\":\\"sha256:feed\\",\\"task_count\\":$n,\\"description\\":null}"; exit; fi
+if [ "$1" = dataset ]; then echo '[{"name":"org/set","version":"a","description":"Good tasks","task_count":3},{"name":"org/huge","version":"b","description":"Many","task_count":46391}]'; exit; fi
+if [ "$1" = version ]; then case "$3" in org/set) n=3;; org/huge) n=46391;; *) exit 1;; esac; echo "{\\"content_hash\\":\\"sha256:feed\\",\\"task_count\\":$n,\\"description\\":null,\\"readme\\":\\"# About phishing in $3\\"}"; exit; fi
 [ "$2" = org/set@sha256:feed ] || exit 1
 cd "$4"
 for t in Fix__one-1 mounts links; do mkdir -p "set/$t/environment"; printf '[task]\\ndescription = "Fix \\\\"one\\\\" bug" # why\\n' > "set/$t/task.toml"; echo Do it > "set/$t/instruction.md"; done

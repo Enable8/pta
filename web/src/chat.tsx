@@ -39,7 +39,7 @@ export function Composer({ onSend, onStop, busy = false, hint, big = false, text
   );
 }
 
-type Beside = { kind: 'team' } | { kind: 'job'; call: string } | { kind: 'step'; step: StepId } | { kind: 'dataset'; name: string; task?: string | undefined } | null;
+type Beside = { kind: 'team' } | { kind: 'job'; call: string } | { kind: 'step'; step: StepId } | { kind: 'dataset'; name: string; task?: string | undefined; scores?: boolean } | null;
 export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined }) {
   const all = useConversations(id), { items, live, ready } = mainOf(all), { data: agents } = useApi('/team', agentsShape);
   const [beside, show] = useState<Beside>({ kind: 'team' }), [error, fail] = useState<string | null>(null), [text, setText] = useState('');
@@ -47,9 +47,9 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
   const job = beside?.kind === 'job' ? jobs.find((j) => j.call === beside.call) : undefined, working = jobs.filter((j) => j.state === 'working');
   const act = (path: string, body: unknown = {}) => { fail(null); send(`/chats/${id}/${path}`, body).catch((error_: unknown) => fail(messageOf(error_))); };
   const dataset = (name: string) => show({ kind: 'dataset', name });
-  const told = useMemo(() => finishedOf(items), [items]), { data: run } = useApi(told.run ? `/runs/${told.run}` : null, runDetailsShape, 3000);
+  const told = useMemo(() => finishedOf(items), [items]), { data: run, error: gone } = useApi(told.run ? `/runs/${told.run}` : null, runDetailsShape, 3000);
   const done = run?.status === 'trained' ? { ...told, training: { result: '', name: run.id } } : told, current = currentOf(done);
-  const openStep = (step: StepId) => { const name = done[step]?.name; if (step === 'dataset' && name) { dataset(name); } else if (done[step] || step === 'try' || (step === 'training' && run)) { show({ kind: 'step', step }); } else { show({ kind: 'team' }); } };
+  const openStep = (step: StepId) => { const name = done[step]?.name; if (step === 'benchmark' && name) { show({ kind: 'dataset', name, scores: true }); } else if (step === 'dataset' && name) { dataset(name); } else if (done[step] || step === 'try' || (step === 'training' && run)) { show({ kind: 'step', step }); } else { show({ kind: 'team' }); } };
   const pane = useRef<HTMLDivElement>(null), where = JSON.stringify(beside);
   useEffect(() => { pane.current?.scrollTo(0, 0); }, [where]);
   const questions = [{ who: null, calls: live.calls }, ...working.flatMap((j) => (j.conversation === null ? [] : [{ who: agent(j.agent)?.name ?? j.agent, calls: all.get(j.conversation)?.live.calls ?? [] }]))]
@@ -87,8 +87,8 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
           </header>
           <div className="pane-scroll" ref={pane}>
             {beside.kind === 'step' ? <div className="pane-in"><header className="title"><h2>{STEPS.find(([s]) => s === beside.step)?.[1]}</h2></header>
-                {run && beside.step === 'training' ? <Training run={run} /> : run && beside.step === 'try' ? <TryIt key={run.id} run={run} /> : <p className="text">{done[beside.step]?.result}</p>}</div>
-              : beside.kind === 'dataset' ? <DatasetBody key={beside.name} name={beside.name} task={beside.task} onTask={(task) => show({ kind: 'dataset', name: beside.name, task })} />
+                {run && beside.step === 'training' ? <Training run={run} /> : run && beside.step === 'try' ? <TryIt key={run.id} run={run} /> : <p className="text">{done[beside.step]?.result || gone}</p>}</div>
+              : beside.kind === 'dataset' ? <DatasetBody key={`${beside.name} ${beside.scores ?? false}`} name={beside.name} scores={beside.scores ?? false} task={beside.task} onTask={(task) => show({ kind: 'dataset', name: beside.name, task })} />
               : job && job.conversation !== null ? <JobView key={job.call} job={job} agent={agent(job.agent)} onBack={() => show({ kind: 'team' })} onDataset={dataset} />
               : agents && <Board agents={agents} jobs={jobs} items={items} live={live} onOpen={(j) => show({ kind: 'job', call: j.call })} />}
           </div>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { hubDatasetsShape, madeShape, messageOf, partsShape } from '../../server/shapes.ts';
+import { hubSearchShape, madeShape, messageOf, partsShape } from '../../server/shapes.ts';
 import type { Hub, HubDataset, Part } from '../../server/shapes.ts';
 import { api, useApi } from './api.ts';
 import { Back, Failed, count } from './bits.tsx';
@@ -13,7 +13,7 @@ export function Import() {
   const [hub, choose] = useState<Hub>('huggingface'), [text, set] = useState(''), [query, ask] = useState('');
   const [busy, wait] = useState<string | null>(null), [parts, offer] = useState<{ id: string; all: Array<Part> } | null>(null), [failed, fail] = useState<string | null>(null);
   useEffect(() => { const timer = setTimeout(() => ask(text.trim()), 300); return () => clearTimeout(timer); }, [text]);
-  const { data, error } = useApi(`/hubs/${hub}?q=${encodeURIComponent(query)}`, hubDatasetsShape);
+  const { data, error } = useApi(`/hubs/${hub}?q=${encodeURIComponent(query)}`, hubSearchShape);
   const take = async (it: HubDataset, part?: string) => {
     wait(it.id); fail(null);
     try {
@@ -31,8 +31,9 @@ export function Import() {
       <div className="find"><div className="tabs">{HUBS.map(([id, name, logo]) => <button type="button" key={id} aria-pressed={hub === id} onClick={() => { choose(id); offer(null); fail(null); }}><img src={`/logos/${logo}`} alt="" />{name}</button>)}</div>
         <input type="search" autoFocus spellCheck={false} aria-label="Search datasets" placeholder="Search, or paste a link" value={text} onChange={(e) => set(e.target.value)} /></div>
       <Failed error={failed ?? error} />
-      {!data && !error && <p className="soft shimmer">Searching</p>}{data?.length === 0 && <p className="soft">Nothing found.</p>}
-      <ul className="connectors">{data?.map((it) => (
+      {!data && !error && <p className="soft shimmer">Searching</p>}{data?.found.length === 0 && <p className="soft">Nothing found.</p>}
+      {data && data.searched.length > 0 && <p className="soft">Searched for {data.searched.join(', ')}</p>}
+      <ul className="connectors">{data?.found.map((it) => (
         <li key={it.id}><img src={`/logos/${HUBS.find(([id]) => id === it.hub)?.[2]}`} alt="" />
           <div><b><a className="whole" href={`${PAGES[it.hub]}${it.id}`} target="_blank" rel="noreferrer">{it.id}</a></b><p>{it.description || 'No description'}</p><p>{it.facts.join(' · ')}</p>
             {parts?.id === it.id && <label className="choose"><select autoFocus aria-label={`Part of ${it.id}`} value="" disabled={busy !== null} onChange={(e) => void take(it, e.target.value)}><option value="" disabled>{busy === it.id ? 'Importing' : 'Choose a part'}</option>{parts.all.map((p) => <option key={p.name} value={p.name}>{p.name}, {count(p.rows, 'row')}</option>)}</select><Icon name="down" size={12} /></label>}</div>

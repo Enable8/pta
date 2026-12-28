@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import type { AssistantMessage, Context, Message } from '@earendil-works/pi-ai';
+import type { AssistantMessage, ClassifierApi, ClassifierModel, Context, Message } from '@earendil-works/pi-ai';
 import { arr, compile, obj, oneOf, str } from '@earendil-works/pi-schema';
 import { answerColumns, datasetVersions, getDataset, listTasks, readRows, scoresFile } from './datasets.ts';
 import { readJson, writeJson } from './files.ts';
@@ -9,7 +9,7 @@ import { solveTask } from './run.ts';
 import { messageOf, read, scoresShape } from './shapes.ts';
 import type { Place, Score, ScoreCase } from './shapes.ts';
 import { LEAD } from './team.ts';
-import { answersOf, trainedModels } from './training.ts';
+import { answersOf, testRows, trainedModels } from './training.ts';
 
 /** At most so many rows of a table, tokens in one answer, and dollars for one model on one task. */
 const MOST_ROWS = 200, MOST_TOKENS = 2000, MOST_DOLLARS = 2;
@@ -20,23 +20,29 @@ function known(id: string) {
   if (!found) { throw new Error(`There is no model "${id}".`); }
   return found;
 }
-export const candidates = (): Array<{ id: string; input: number; output: number }> => [
-  ...[...new Set([LEAD.model, ...LEAD.models])].map((id) => { const { cost } = known(id); return { id, input: cost.input, output: cost.output }; }),
-  ...trainedModels().flatMap((r) => (r.where === 'mac' ? [{ id: `mac/${r.id}`, input: 0, output: 0 }] : [])),
+/** A decision model picks one of the answers it is given, and writes no text. */
+function decider(id: string): ClassifierModel<ClassifierApi> | undefined { const { provider, modelId } = modelOf(id); return models.getModelOfType('classifier', provider, modelId); }
+const about = (id: string) => decider(id) ?? known(id);
+export const candidates = (): Array<{ id: string; type: 'llm' | 'decision' | 'trained here'; input: number; output: number }> => [
+  ...[...new Set([LEAD.model, ...LEAD.models])].map((id) => { const { cost } = known(id); return { id, type: 'llm' as const, input: cost.input, output: cost.output }; }),
+  // A name with "~" stands for another model each month, and what a free one costs is not what it will cost in use.
+  ...models.getModelsOfType('classifier').filter((m) => !m.id.startsWith('~') && m.cost.input > 0).map((m) => ({ id: `${m.provider}/${m.id}`, type: 'decision' as const, input: m.cost.input, output: m.cost.output })),
+  ...trainedModels().flatMap((r) => (r.where === 'mac' ? [{ id: `mac/${r.id}`, type: 'trained here' as const, input: 0, output: 0 }] : [])),
 ];
 
-export interface Order { dataset: string; models: ReadonlyArray<string>; prompt_column?: string | undefined; answer_column?: string | undefined }
+export interface Order { dataset: string; models: ReadonlyArray<string>; instructions?: string | undefined; prompt_column?: string | undefined; answer_column?: string | undefined }
 interface Case { id: string; prompt: string; right: string }
 const text = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value) ?? '');
-interface Plan { dataset: string; models: ReadonlyArray<string>; version: string; question: string; table: { cases: Array<Case>; allowed: string } | null }
+interface Plan { dataset: string; models: ReadonlyArray<string>; version: string; question: string; table: { cases: Array<Case>; allowed: Array<string>; instructions: string } | null }
 
 /** Works out what would be asked and what it costs at most. Nothing is sent. */
-export function prepareScores({ dataset, models: wanted, prompt_column, answer_column }: Order): Plan {
+export function prepareScores({ dataset, models: wanted, instructions = '', prompt_column, answer_column }: Order): Plan {
   const { kind } = getDataset(dataset), able = new Set(candidates().map((c) => c.id)), unknown = wanted.find((m) => !able.has(m));
   if (!wanted.length || unknown !== undefined) { throw new Error(unknown === undefined ? 'Name at least one model.' : `"${unknown}" cannot be measured. See list_models.`); }
   const plan = { dataset, models: wanted, version: datasetVersions(dataset)[0].id }, names = wanted.map(nameOf).join(', '), paid = wanted.filter((m) => local(m) === null);
   if (kind === 'harbor') {
     if (paid.length < wanted.length) { throw new Error('Models trained on this Mac cannot work on Harbor tasks yet.'); }
+    if (wanted.some((m) => local(m) === null && decider(m))) { throw new Error('Decision models only pick an answer, so they cannot work on Harbor tasks.'); }
     const tasks = listTasks(dataset), bad = tasks.filter((t) => !t.check?.passed);
     if (!tasks.length || bad.length) { throw new Error(tasks.length ? `These tasks have not passed their check: ${bad.map((t) => t.name).join(', ')}.` : 'There are no tasks yet.'); }
     return { ...plan, table: null, question: `Measure ${names} on ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} of ${dataset}? Each model stops when a task has cost $${MOST_DOLLARS}, so it costs at most about $${(tasks.length * paid.length * MOST_DOLLARS).toFixed(2)} at list prices. It can take up to an hour.` };
@@ -44,15 +50,15 @@ export function prepareScores({ dataset, models: wanted, prompt_column, answer_c
   const rows = readRows(dataset), fits = answerColumns(rows);
   if (answer_column === undefined || !fits.includes(answer_column)) { throw new Error(fits.length ? `answer_column has to be one of: ${fits.join(', ')}.` : 'No column of this dataset holds a short list of answers, so models cannot be scored on it.'); }
   if (prompt_column === undefined || prompt_column === answer_column) { throw new Error('Name the prompt_column.'); }
-  const held = rows.filter((r) => r['split'] === 'test');
-  const cases = (held.length ? held : rows).slice(0, MOST_ROWS).map((r) => ({ id: r.id, prompt: text(r[prompt_column]), right: text(r[answer_column]) }));
+  const tests = testRows(dataset);
+  const cases = tests.slice(0, MOST_ROWS).map((r) => ({ id: r.id, prompt: text(r[prompt_column]), right: text(r[answer_column]) }));
   if (cases.some((c) => !c.prompt || !c.right)) { throw new Error('Some of the rows have an empty prompt or answer.'); }
-  const allowed = [...new Set(rows.map((r) => text(r[answer_column])))].filter(Boolean).sort().join('\n');
-  const most = paid.map(known).reduce((sum, { cost }) => sum + cases.reduce((all, c) => all + ((c.prompt.length + allowed.length + 200) / 3) * cost.input + MOST_TOKENS * cost.output, 0) / 1e6, 0);
+  const allowed = [...new Set(rows.map((r) => text(r[answer_column])))].filter(Boolean).sort();
+  const most = paid.map(about).reduce((sum, { cost }) => sum + cases.reduce((all, c) => all + ((c.prompt.length + instructions.length + 2 * allowed.join('\n').length + 200) / 3) * cost.input + MOST_TOKENS * cost.output, 0) / 1e6, 0);
   const price = paid.length ? `It costs at most about $${Math.max(most, 0.01).toFixed(2)} at list prices, usually far less, and sends the rows to ${[...new Set(paid.map((m) => modelOf(m).provider))].join(' and ')}.` : 'It costs nothing and no record leaves this computer.';
-  return { ...plan, table: { cases, allowed }, question: `Measure ${names} on ${cases.length} ${held.length ? 'test rows' : 'rows'} of ${dataset}? ${price}` };
+  return { ...plan, table: { cases, allowed, instructions }, question: `Measure ${names} on ${cases.length} ${tests.length < rows.length ? 'test rows' : 'rows'} of ${dataset}? ${price}` };
 }
-function nameOf(model: string): string { return local(model) ?? known(model).name; }
+function nameOf(model: string): string { return local(model) ?? about(model).name; }
 
 const plain = (text: string) => text.trim().toLowerCase().replaceAll(/^["'`*\s]+|["'`*.\s]+$/g, '');
 const textOf = (message: AssistantMessage) => message.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('');
@@ -69,11 +75,21 @@ async function several<A, B>(items: ReadonlyArray<A>, most: number, work: (item:
 }
 
 const judged = ({ id, right }: Case, said: string, cost: number, seconds: number): ScoreCase => ({ id, score: plain(said) === plain(right) ? 1 : 0, said: said.slice(0, 500), cost, seconds });
-async function onTable(model: string, { cases, allowed }: NonNullable<Plan['table']>, signal?: AbortSignal): Promise<Array<ScoreCase>> {
+async function onTable(model: string, { cases, allowed, instructions }: NonNullable<Plan['table']>, signal?: AbortSignal): Promise<Array<ScoreCase>> {
   const run = local(model);
   if (run !== null) { const said = await answersOf(run, cases.map((c) => c.prompt)); return cases.map((c, n) => judged(c, said[n].said, 0, said[n].seconds)); }
   // A model that was not trained on the answers has to be told which there are.
-  const systemPrompt = `Answer with exactly one of these lines, copied as it is and with nothing else:\n\n${allowed}`;
+  const decides = decider(model);
+  if (decides) {
+    const answer = { type: 'choice' as const, instructions: instructions || 'Which of these answers fits the text?', criteria: Object.fromEntries(allowed.map((a) => [a, a])) };
+    return several(cases, 6, async (c) => {
+      const start = performance.now(), { stopReason, errorMessage, answers, usage } = await models.classify(decides, { state: { text: c.prompt }, questions: { answer } }, { maxRetries: 4, ...(signal ? { signal } : null) }), said = answers['answer'];
+      if (stopReason !== 'stop' || said?.type !== 'choice') { throw new Error(errorMessage ?? 'The model did not answer.'); }
+      if (!usage) { throw new Error('The model did not say how much it read, so its cost is not known.'); }
+      return judged(c, said.choice, usage.cost.total, (performance.now() - start) / 1000);
+    });
+  }
+  const systemPrompt = `${instructions ? `${instructions}\n\n` : ''}Answer with exactly one of these lines, copied as it is and with nothing else:\n\n${allowed.join('\n')}`;
   return several(cases, 6, async (c) => {
     const start = performance.now(), message = await complete(model, { systemPrompt, messages: [{ role: 'user', content: c.prompt, timestamp: Date.now() }] }, MOST_TOKENS, signal);
     return judged(c, textOf(message), message.usage.cost.total, (performance.now() - start) / 1000);
@@ -125,6 +141,8 @@ export async function score({ dataset, models: wanted, version, table }: Plan, s
     signal?.throwIfAborted();
     try {
       const cases = await (table ? onTable(model, table, signal) : onTasks(model, dataset, signal)), made = { model, name: nameOf(model), at: new Date().toISOString(), version, cases };
+      // It may have been deleted while the model answered.
+      getDataset(dataset);
       writeJson(scoresFile(dataset), [...scoresOf(dataset).filter((s) => s.model !== model || s.version !== version), made]);
       results.push(placeOf(made));
     } catch (error) { results.push({ model, failed: messageOf(error).slice(-1500) }); }
