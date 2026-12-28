@@ -2,7 +2,7 @@
 name: Environment builder
 description: Builds RL tasks in the Harbor format and proves that each one can be solved and is not free
 model: anthropic/claude-sonnet-5-6
-tools: codemode, read_skill, list_systems, list_local_datasets, create_dataset, mount_dataset, commit_dataset, list_tasks, check_task, shell
+tools: codemode, read_skill, list_local_datasets, create_dataset, mount_dataset, commit_dataset, list_tasks, check_task, shell
 skills: keeping-records, creating-harbor-tasks
 mcp: *
 ---

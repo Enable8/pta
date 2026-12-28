@@ -8,7 +8,7 @@ import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@ear
 const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
 Object.assign(process.env, { DATA_DIR: DATA, PRIME_API_KEY: 'of-the-owner', GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'secret', BETTER_AUTH_SECRET: 'x'.repeat(32) });
 
-const { as, mine } = await import('../server/who.ts'), { write, writeJson } = await import('../server/files.ts'), records = await import('../server/records.ts'), sets = await import('../server/datasets.ts');
+const { as, mine } = await import('../server/who.ts'), { write, writeJson } = await import('../server/files.ts'), records = await import('../server/records.ts'), { servers } = await import('../server/mcp.ts'), sets = await import('../server/datasets.ts');
 const chats = await import('../server/chats.ts'), training = await import('../server/training.ts'), { LEAD } = await import('../server/team.ts'), { models } = await import('../server/models.ts');
 const faux = fauxProvider();
 models.setProvider(faux.provider);
@@ -29,9 +29,10 @@ void test('systems and their records belong to one person', async () => {
   as('ann', () => {
     writeJson(mine('mcp.json'), [{ id: 'linear', name: 'Linear', url: 'https://mcp.example.com/', header: 'Authorization', ask: false, tools: [], checked: null, error: null }]);
     write(mine('chats', 'one', 'kept.jsonl'), '{"system":"linear","file":"linear/a.jsonl","ids":["ENG-1"]}\n');
-    assert.deepEqual(records.systemsNow('one').map((s) => s['records_kept']), [1]);
+    assert.deepEqual(servers().map((s) => s.id), ['linear']);
   });
-  await as('bob', async () => { assert.deepEqual(records.systemsNow('one'), []); await assert.rejects(records.recordsOf('one', null, ['linear:ENG-1']), /not kept/); });
+  await as('ann', async () => { await assert.rejects(records.recordsOf('one', null, ['linear:ENG-1']), /no open sandbox/); });
+  await as('bob', async () => { assert.deepEqual(servers(), []); await assert.rejects(records.recordsOf('one', null, ['linear:ENG-1']), /not kept/); });
 });
 void test('what an agent does lands with the person of its chat', async () => {
   faux.setResponses([fauxAssistantMessage([fauxToolCall('list_local_datasets', {}, { id: 'c1' })], { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('Done.')])]);

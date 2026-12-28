@@ -160,7 +160,6 @@ text(n + ' kept');`;
   assert.match(await said('codemode', { code: script }), /5 kept/);
   assert.match(await said('mcp__ours__page_issues', { keep: { list: 'issues', id: 'number' } }), /no "number". They have: key, title, state/);
   assert.match(await said('mcp__ours__list_issues', { keep: { id: 'key' } }), /text and not JSON/);
-  assert.match(await said('list_systems', {}), /"system": "ours"[\s\S]*"records_kept": 5/);
 
   // What the agent wrote into its file does not count: only which records it names.
   files.set('/tmp/chosen.jsonl', ['ENG-1', 'ENG-3', 'ENG-3'].map((id) => JSON.stringify({ id, title: 'made up' })).join('\n'));

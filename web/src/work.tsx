@@ -10,7 +10,7 @@ type Result = Extract<Item, { type: 'result' }>;
 export interface Job { call: string; agent: string; title: string; task: string; conversation: number | null; state: 'working' | 'done' | 'failed' }
 
 const WORDS: Record<string, [doing: string, done: string]> = {
-  shell: ['Running', 'Ran'], web_search: ['Searching the web', 'Searched the web'], finish_step: ['Finishing the step', 'Finished the step'], delegate: ['Handing over work', 'Handed over work'], read_skill: ['Reading the skill', 'Read the skill'], list_systems: ['Looking at the systems', 'Looked at the systems'], codemode: ['Running a script', 'Ran a script'],
+  shell: ['Running', 'Ran'], web_search: ['Searching the web', 'Searched the web'], finish_step: ['Finishing the step', 'Finished the step'], delegate: ['Handing over work', 'Handed over work'], read_skill: ['Reading the skill', 'Read the skill'], codemode: ['Running a script', 'Ran a script'],
   list_local_datasets: ['Looking at the datasets', 'Looked at the datasets'], create_dataset: ['Creating', 'Created'], mount_dataset: ['Opening', 'Opened'], commit_dataset: ['Saving changes to', 'Saved changes to'], import_file: ['Copying into', 'Copied into'],
   split_rows: ['Splitting', 'Split'], profile_dataset: ['Counting what is in', 'Counted what is in'], list_tasks: ['Looking at the tasks of', 'Looked at the tasks of'],
   check_task: ['Testing the task', 'Tested the task'], prepare_training: ['Preparing the training', 'Prepared the training'], list_models: ['Looking at the models', 'Looked at the models'], score_models: ['Scoring models on', 'Scored models on'], start_training: ['Asking you about the training', 'Asked you about the training'],

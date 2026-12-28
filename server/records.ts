@@ -3,7 +3,6 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { arr, compile, obj, opt, str } from '@earendil-works/pi-schema';
 import { readJson, readJsonl, safeName, toJsonl, writeJson } from './files.ts';
-import { servers, toolNames } from './mcp.ts';
 import { deleteSandbox, deleteVolume, fileIn, openSandbox, openVolume, putFile } from './sandbox.ts';
 import type { Sandbox } from './sandbox.ts';
 import { anObject, fieldAt, isObject, read, recordShape, stringIn } from './shapes.ts';
@@ -104,11 +103,6 @@ export async function recordsOf(chat: string, sandbox: Sandbox | null, sources: 
 }
 export const NOT_OPEN = 'You have no open sandbox. Open one with shell, then call this again.';
 
-/** The systems the person connected, and how many of their records this project has kept. */
-export function systemsNow(chat: string | null): Array<JsonObject> {
-  const all = servers(), names = toolNames(all), here = chat === null ? [] : kept(chat);
-  return all.map(({ id, name, error }) => ({ system: id, name, ...(error === null ? null : { problem: error }), records_kept: new Set(here.filter((k) => k.system === id).flatMap((k) => k.ids)).size, tools: names.filter((t) => t.server.id === id).map((t) => t.name) }));
-}
 /** The parameters of a tool of a system, with `keep` beside them. */
 export function withKeep(schema: JsonValue, what: string): JsonObject {
   const it = read(anObject, schema, what), properties = it['properties'];

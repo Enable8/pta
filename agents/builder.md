@@ -2,7 +2,7 @@
 name: Dataset builder
 description: Builds table datasets for benchmarks and training from records and public data, with a source for every row
 model: anthropic/claude-sonnet-5-6
-tools: codemode, read_skill, list_systems, list_local_datasets, create_dataset, mount_dataset, commit_dataset, split_rows, profile_dataset, shell, import_file
+tools: codemode, read_skill, list_local_datasets, create_dataset, mount_dataset, commit_dataset, split_rows, profile_dataset, shell, import_file
 skills: keeping-records, table-datasets
 mcp: *
 ---

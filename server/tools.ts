@@ -10,7 +10,7 @@ import { checkTask } from './run.ts';
 import { NEVER, happened, noteCall, tally } from './calls.ts';
 import { askThere, commandOf, customTools, requestOf } from './custom.ts';
 import { resultOf, servers, toolNames } from './mcp.ts';
-import { NOT_OPEN, keepRecords, keepShape, openWithRecords, recordsOf, systemsNow, withKeep } from './records.ts';
+import { NOT_OPEN, keepRecords, keepShape, openWithRecords, recordsOf, withKeep } from './records.ts';
 import { LEAD, instructions, library, originOfRole, roles, roster } from './team.ts';
 import type { Role } from './team.ts';
 import { missing } from './mac.ts';
@@ -99,10 +99,6 @@ const finishStep = defineTool({
 
 // Systems of record
 
-const listSystems = defineTool({
-  name: 'list_systems', description: 'The systems the person connected, the tools that read from each, and how many of its records this project has kept.', parameters: obj({}), replay: 'safe',
-  async execute(_args, api, context) { return show(systemsNow(await projectOf(api, context))); },
-});
 /** Records behind the sources that an agent names. Those a dataset has already need not be fetched again. */
 async function recordsFor(api: Api, context: Ctx, dataset: string, sources: ReadonlyArray<string>) {
   const known = recordsIn(dataset), missing = sources.filter((s) => !known.has(s));
@@ -310,7 +306,7 @@ const scripts = Codemode.tools ?? [];
 
 const all: ReadonlyArray<ToolRegistration> = [
   ...scripts,
-  delegate, readSkill, finishStep, listSystems, listDatasetsTool, createDatasetTool, mountTool, commitTool, splitRows, profileDataset, findDatasetsTool, importDatasetTool,
+  delegate, readSkill, finishStep, listDatasetsTool, createDatasetTool, mountTool, commitTool, splitRows, profileDataset, findDatasetsTool, importDatasetTool,
   readTasks, checkTasks, readProvider, prepareTraining, startTraining, webSearch, shell, importFileTool, listModels, scoreModels,
 ];
 export const Tools = defineExtension({ name: 'groundwork', tools: all.filter((t) => !scripts.includes(t)) });
