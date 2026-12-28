@@ -3,7 +3,8 @@ import type { ToolExecutionResult, ToolRegistration } from '@earendil-works/pi-d
 import { arr, bool, compile, int, map, num, obj, oneOf, opt, str, unknown, unsafe } from '@earendil-works/pi-schema';
 import { CodemodeSandbox } from '@earendil-works/pi-codemode';
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode';
-import { TASK_FILES, addRows, createDataset, importDataset, importLines, importRecords, listDatasets, listTasks, missingFiles, profile, readRows, readTask, readTaskFile, ready, recordsIn, removeRows, removeTask, split, updateRows, writeTask } from './datasets.ts';
+import { columnsOf, createDataset, draftOf, getDataset, importDataset, importLines, importRecords, listDatasets, listTasks, partsOf, profile, readRows, ready, recordsIn, split, toMount } from './datasets.ts';
+import { folderOf, putFolder, takeFolder } from './mount.ts';
 import { searchDatasets } from './find.ts';
 import { checkTask } from './run.ts';
 import { NEVER, happened, noteCall, tally } from './calls.ts';
@@ -17,10 +18,10 @@ import { modelOf } from './models.ts';
 import { isHost, modelsAt } from './hosted.ts';
 import { IDS, about } from './providers.ts';
 import { candidates, prepareScores, score, scoreboard } from './scores.ts';
-import { fileIn, isOpen, runIn, sandboxQuestion } from './sandbox.ts';
+import { fileIn, isOpen, putFile, runIn, sandboxQuestion } from './sandbox.ts';
 import type { Sandbox } from './sandbox.ts';
 import { ENGINE_IDS, chosen, searchWeb } from './search.ts';
-import { anObject, isObject, json, read, stringIn } from './shapes.ts';
+import { anObject, isObject, read, stringIn } from './shapes.ts';
 import type { Agent, CustomTool, JsonObject, JsonValue, ToolRow } from './shapes.ts';
 import { connected, getRun, nameOf, prepare, question, start } from './training.ts';
 
@@ -121,30 +122,6 @@ const createDatasetTool = defineTool({
   parameters: obj({ name: str({ description: 'Lowercase letters, digits and hyphens' }), kind: oneOf(['table', 'harbor']), description: str({ description: 'One plain sentence' }) }),
   async execute({ name, kind, description }) { createDataset(name, kind, description); return { ...say(`Created ${name}.`), details: { dataset: name } }; },
 });
-const readRowsTool = defineTool({
-  name: 'read_rows', description: 'Read rows of a table dataset. Long values are shortened unless you name rows by id. Then the records behind them come too.',
-  parameters: obj({ dataset, ids: opt(arr(str())), offset: opt(int()), limit: opt(int({ description: 'At most 50. Default 20' })) }), replay: 'safe',
-  async execute({ dataset, ids, offset = 0, limit = 20 }) {
-    await ready(dataset);
-    const rows = readRows(dataset);
-    if (ids) { const some = rows.filter((r) => ids.includes(r.id)).slice(0, 20), known = recordsIn(dataset); return show({ total: rows.length, rows: some, records: some.flatMap((r) => r.sources).flatMap((source) => { const record = known.get(source); return record ? [{ source, record }] : []; }) }); }
-    return show({ total: rows.length, rows: rows.slice(offset, offset + Math.min(limit, 50)).map((r) => short(r, 500)) });
-  },
-});
-const addRowsTool = defineTool({
-  name: 'add_rows', description: 'Add rows that you wrote yourself, based on records. Every row names the records it rests on, as system:id. Use an empty list only when no record stands behind a row, and say so in your report.',
-  parameters: obj({ dataset, rows: arr(obj({ data: map(json), sources: arr(str()) })) }),
-  async execute({ dataset, rows }, api, context) { const made = await addRows(dataset, rows, await recordsFor(api, context, dataset, rows.flatMap((r) => r.sources))); return { ...say(`Added ${made.length} rows: ${made[0]?.id} to ${made.at(-1)?.id}.`), details: { dataset } }; },
-});
-const updateRowsTool = defineTool({
-  name: 'update_rows', description: 'Change or add columns of existing rows. Columns you do not name stay.',
-  parameters: obj({ dataset, rows: arr(obj({ id: str(), data: map(json) })) }),
-  async execute({ dataset, rows }) { return { ...say(`Changed ${updateRows(dataset, rows)} rows.`), details: { dataset } }; },
-});
-const removeRowsTool = defineTool({
-  name: 'remove_rows', description: 'Remove rows by id.', parameters: obj({ dataset, ids: arr(str()) }),
-  async execute({ dataset, ids }) { return { ...say(`Removed ${removeRows(dataset, ids)} rows.`), details: { dataset } }; },
-});
 const splitRows = defineTool({
   name: 'split_rows', description: 'Mark rows as train or test in the column "split". Rows with the same value in `group_by`, or the same source, never land on both sides.',
   parameters: obj({ dataset, test_share: num({ description: 'Between 0.05 and 0.5' }), group_by: opt(str()) }),
@@ -175,28 +152,10 @@ const importDatasetTool = defineTool({
 
 const task = str({ description: 'Name of the task: lowercase letters, digits and hyphens' });
 const readTasks = defineTool({ name: 'list_tasks', description: 'The tasks of a Harbor dataset and whether each passed its check.', parameters: obj({ dataset }), replay: 'safe', async execute({ dataset }) { await ready(dataset); return show(listTasks(dataset)); } });
-const readTaskTool = defineTool({
-  name: 'read_task', description: 'All files of one task, and the records it rests on.', parameters: obj({ dataset, task }), replay: 'safe',
-  async execute({ dataset, task }) { await ready(dataset); const t = readTask(dataset, task), known = recordsIn(dataset); return show({ sources: t.sources, records: t.sources.flatMap((s) => { const record = known.get(s); return record ? [short(record, 2000)] : []; }), check: t.check, files: Object.fromEntries(t.files.map((f) => [f, cut(readTaskFile(dataset, task, f), 6000)])) }); },
-});
-const writeTaskTool = defineTool({
-  name: 'write_task', description: `Create a task or replace some of its files. A finished task has ${TASK_FILES.join(', ')}. README.md is for people, instruction.md is what the trained agent gets.`,
-  parameters: obj({ dataset, task, files: arr(obj({ path: str(), content: str() })), sources: arr(str(), { description: 'The records it rests on, as system:id' }) }),
-  async execute({ dataset, task, files, sources }, api, context) {
-    await writeTask(dataset, task, files, sources, await recordsFor(api, context, dataset, sources));
-    const left = missingFiles(dataset, task);
-    return { ...say(left.length ? `Saved. Still missing: ${left.join(', ')}` : 'Saved. All files are there. Check it with check_task.'), details: { dataset } };
-  },
-});
 const checkTasks = defineTool({
   name: 'check_task', callers, description: 'Run a task with Harbor in Docker. It passes when the reference solution earns reward 1 and doing nothing earns less. Takes a minute or more.', parameters: obj({ dataset, task }), replay: 'safe',
   async execute({ dataset, task }, _api, context) { await ready(dataset); const { passed, report } = await checkTask(dataset, task, context.abortSignal); return { ...say(`${passed ? 'Passed' : 'Failed'}.\n${report}`), details: { dataset } }; },
 });
-const removeTaskTool = defineTool({
-  name: 'remove_task', description: 'Remove one task.', parameters: obj({ dataset, task }),
-  async execute({ dataset, task }) { removeTask(dataset, task); return { ...say(`Removed ${task}.`), details: { dataset } }; },
-});
-
 // Training
 
 const readProvider = defineTool({
@@ -249,8 +208,8 @@ const webSearch = defineTool({
   },
 });
 
-/** The sandbox of one agent. It goes with the conversation the agent works in, and Daytona deletes the computer by itself. */
-const SandboxDoc = defineDoc<{ sandbox: Sandbox | null }>({ kind: 'groundwork.sandbox', version: 1, scope: 'conversation', history: 'latest', fork: 'initial', initial: () => ({ sandbox: null }), checkpointWhen: () => false });
+/** The sandbox of one agent, and which version of a dataset it mounted there. It goes with the conversation the agent works in, and Daytona deletes the computer by itself. */
+const SandboxDoc = defineDoc<{ sandbox: Sandbox | null; mounts?: Record<string, string> }>({ kind: 'groundwork.sandbox', version: 1, scope: 'conversation', history: 'latest', fork: 'initial', initial: () => ({ sandbox: null }), checkpointWhen: () => false });
 async function sandboxOf(api: Api, context: Ctx): Promise<Sandbox | null> {
   // A copy, because the document itself cannot be read after the commit.
   const kept = await api.commit(async (tx) => { const { sandbox } = await tx.doc(SandboxDoc, api.conversationId); return sandbox && { id: sandbox.id, url: sandbox.url }; }, context);
@@ -260,7 +219,7 @@ async function newSandbox(api: Api, context: Ctx): Promise<Sandbox> {
   const chat = await projectOf(api, context);
   if (chat === null) { throw new Error('This conversation belongs to no project.'); }
   const sandbox = await openWithRecords(chat);
-  await api.commit(async (tx) => { (await tx.doc(SandboxDoc, api.conversationId)).sandbox = sandbox; }, context);
+  await api.commit(async (tx) => { const it = await tx.doc(SandboxDoc, api.conversationId); it.sandbox = sandbox; it.mounts = {}; }, context);
   return sandbox;
 }
 const shell = defineTool({
@@ -276,6 +235,41 @@ const shell = defineTool({
     }
     if (answer.kind !== 'value' || !answer.value.yes) { return say('The person said no. No sandbox was opened and nothing ran.'); }
     return say(await runIn(await newSandbox(api, context), command, seconds));
+  },
+});
+
+const mountedAs = (api: Api, context: Ctx, dataset: string, version: string) => api.commit(async (tx) => { const it = await tx.doc(SandboxDoc, api.conversationId); it.mounts = { ...it.mounts, [dataset]: version }; }, context);
+const mountTool = defineTool({
+  name: 'mount_dataset', callers, description: 'Copy a dataset into a folder in your sandbox, where you read, count, compare and change it with shell. A table is rows.jsonl, one row per line with its `id` and `sources`. A Harbor dataset is tasks/<task>/ and sources.json, which lists the sources of each task. records.jsonl holds the records behind the sources as {"source", "record"}. Gives the path and a small sample. Count first and print only the few rows or fields you need. Changes count only after commit_dataset. Without an open sandbox the person is asked first.',
+  parameters: obj({ dataset }), executionMode: 'sequential',
+  async execute({ dataset }, api, context) {
+    await ready(dataset);
+    const { kind, from } = getDataset(dataset), kept = await sandboxOf(api, context);
+    if (!kept) {
+      const answer = await api.readSignal(Approval, 'answer', context);
+      if (!answer) { await api.details({ question: sandboxQuestion(`copy the dataset ${dataset} there`) }, context); return { kind: 'sleep' as const, signals: [Approval.key('answer')] }; }
+      if (answer.kind !== 'value' || !answer.value.yes) { return say('The person said no. No sandbox was opened and nothing was copied.'); }
+    }
+    const sandbox = kept ?? await newSandbox(api, context), { files, version, left } = toMount(dataset);
+    await putFolder(sandbox, dataset, files);
+    await mountedAs(api, context, dataset, version);
+    const rows = kind === 'table' ? readRows(dataset) : [], tasks = [...new Set([...files.keys()].flatMap((path) => (path.startsWith('tasks/') ? [path.split('/')[1]] : [])))];
+    return { ...show({ folder: folderOf(dataset), ...(kind === 'table' ? { rows: rows.length, columns: columnsOf(rows), first: rows.slice(0, 3).map((r) => short(r, 200)) } : { tasks: tasks.length, first: tasks.slice(0, 20), ...(left ? { left_out: `${left} tasks, because it is too large` } : null) }), ...(from ? { note: 'A public dataset. It can only be read.' } : null) }), details: { dataset } };
+  },
+});
+const commitTool = defineTool({
+  name: 'commit_dataset', callers, description: 'Save what you changed in the folder of a mounted dataset, as one version. In rows.jsonl, leave `id` out for a new row, never change it, and delete a line to remove a row. Every row or task names its sources: records that this project kept, as system:id, or https links. An empty list only when nothing stands behind it, and say so in your report. When something is wrong, nothing is saved. Commit often, because a sandbox that closes takes your changes with it.',
+  parameters: obj({ dataset, message: str({ description: 'What changed, in a few plain words. The person sees it under History' }) }), executionMode: 'sequential',
+  async execute({ dataset, message }, api, context) {
+    const sandbox = await sandboxOf(api, context), version = await api.commit(async (tx) => (await tx.doc(SandboxDoc, api.conversationId)).mounts?.[dataset], context), what = message.replaceAll(/\s+/g, ' ').trim().slice(0, 200);
+    if (!sandbox || version === undefined) { throw new Error(`"${dataset}" is not mounted in an open sandbox. Use mount_dataset first.`); }
+    if (!what) { throw new Error('Say in `message` what changed.'); }
+    const draft = draftOf(dataset, await takeFolder(sandbox, dataset, partsOf(dataset))), said = draft.save(await recordsFor(api, context, dataset, draft.sources), version, what);
+    // New rows got their ids. Until the folder has them, the next commit is refused.
+    const { files, version: now } = toMount(dataset), rows = files.get('rows.jsonl');
+    if (rows) { await putFile(sandbox, `${folderOf(dataset)}/rows.jsonl`, rows.toString('utf8')); }
+    await mountedAs(api, context, dataset, now);
+    return { ...say(said), details: { dataset } };
   },
 });
 
@@ -316,8 +310,8 @@ const scripts = Codemode.tools ?? [];
 
 const all: ReadonlyArray<ToolRegistration> = [
   ...scripts,
-  delegate, readSkill, finishStep, listSystems, listDatasetsTool, createDatasetTool, readRowsTool, addRowsTool, updateRowsTool, removeRowsTool, splitRows, profileDataset, findDatasetsTool, importDatasetTool,
-  readTasks, readTaskTool, writeTaskTool, checkTasks, removeTaskTool, readProvider, prepareTraining, startTraining, webSearch, shell, importFileTool, listModels, scoreModels,
+  delegate, readSkill, finishStep, listSystems, listDatasetsTool, createDatasetTool, mountTool, commitTool, splitRows, profileDataset, findDatasetsTool, importDatasetTool,
+  readTasks, checkTasks, readProvider, prepareTraining, startTraining, webSearch, shell, importFileTool, listModels, scoreModels,
 ];
 export const Tools = defineExtension({ name: 'groundwork', tools: all.filter((t) => !scripts.includes(t)) });
 

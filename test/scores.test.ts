@@ -15,12 +15,16 @@ const faux = fauxProvider();
 models.setProvider(faux.provider);
 LEAD.models = ['faux/faux-1'];
 
+/** Commits the rows or files as an agent does. */
+const commit = (name: string, files: Record<string, string>, what: string) => sets.draftOf(name, new Map(Object.entries(files).map(([path, text]) => [path, Buffer.from(text)]))).save(new Map(), sets.toMount(name).version, what);
+const without = (name: string, id: string) => ({ 'rows.jsonl': sets.readRows(name).filter((r) => r.id !== id).map((r) => JSON.stringify(r)).join('\n') });
 void test('every change to a table is a version that says what changed', async () => {
   sets.createDataset('kept', 'table', 'Kept');
   await sets.addRows('kept', [{ data: { q: 'one', a: 'x' }, sources: [] }, { data: { q: 'two', a: 'y' }, sources: [] }]);
-  sets.updateRows('kept', [{ id: 'r1', data: { a: 'z' } }]);
-  sets.updateRows('kept', [{ id: 'r1', data: { a: 'z' } }]);
-  sets.removeRows('kept', ['r2']);
+  const changed = { 'rows.jsonl': '{"id":"r1","q":"one","a":"z","sources":[]}\n{"id":"r2","q":"two","a":"y","sources":[]}' };
+  commit('kept', changed, 'Changed 1 row');
+  commit('kept', changed, 'Changed 1 row');
+  commit('kept', without('kept', 'r2'), 'Removed 1 row');
   const versions = sets.datasetVersions('kept'), changes = versions.map((v) => sets.datasetChanges('kept', v.id));
   assert.deepEqual(versions.map((v) => [v.number, v.what]), [[4, 'Removed 1 row'], [3, 'Changed 1 row'], [2, 'Added 2 rows'], [1, 'Created']]);
   assert.ok(changes[0].kind === 'table' && changes[1].kind === 'table' && changes[2].kind === 'table');
@@ -29,10 +33,9 @@ void test('every change to a table is a version that says what changed', async (
   assert.equal(changes[2].added.total, 2);
   assert.throws(() => sets.datasetChanges('kept', '--output=x'), /no such version/);
 });
-void test('a change to a task shows its files', async () => {
+void test('a change to a task shows its files', () => {
   sets.createDataset('jobs', 'harbor', 'Jobs');
-  await sets.writeTask('jobs', 'one', [{ path: 'README.md', content: 'old\n' }], []);
-  await sets.writeTask('jobs', 'one', [{ path: 'README.md', content: 'new\n' }], []);
+  for (const text of ['old\n', 'new\n']) { commit('jobs', { 'tasks/one/README.md': text, 'sources.json': '{}' }, 'Wrote one'); }
   const changes = sets.datasetChanges('jobs', sets.datasetVersions('jobs')[0].id);
   assert.ok(changes.kind === 'harbor');
   assert.deepEqual(changes.files, [{ path: 'tasks/one/README.md', patch: '@@ -1 +1 @@\n-old\n+new' }]);
@@ -54,7 +57,7 @@ void test('a score counts only the test rows, belongs to a version, and is not a
   faux.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage([fauxText('"yes."')])));
   await scores.score(plan);
   const before = sets.datasetVersions('asked').length;
-  sets.removeRows('asked', ['r8']);
+  commit('asked', without('asked', 'r8'), 'Removed 1 row');
   const { newest, versions } = scores.scoreboard('asked');
   assert.equal(newest, before + 1);
   assert.deepEqual(versions.map((v) => [v.number, v.places[0].cases, v.places[0].success]), [[before, 4, 0.5]]);

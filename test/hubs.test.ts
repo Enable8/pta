@@ -54,7 +54,7 @@ void test('a table from Hugging Face is only a pointer, and reads the same from 
   const before = hub.asked.length;
   await sets.ready(name);
   assert.equal(hub.asked.length, before, 'it was read twice');
-  assert.throws(() => sets.removeRows(name, ['r1']), /only points to/); await assert.rejects(sets.addRows(name, []), /only points to/);
+  assert.throws(() => sets.draftOf(name, new Map()), /only points to/); await assert.rejects(sets.addRows(name, []), /only points to/);
   const { test: held } = sets.split(name, 0.5);
   assert.equal(held, 130); assert.equal(sets.readRows(name).filter((r) => r['split'] === 'test').length, 130); assert.equal(sets.listDatasets()[0].size, 260);
   assert.deepEqual(readdirSync(join(DATA, 'datasets', name)).sort(), ['.git', 'dataset.json']);

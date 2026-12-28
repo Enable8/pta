@@ -2,11 +2,11 @@
 name: Reviewing data
 description: What to look for in a finished dataset, in the order in which it hurts a model
 ---
-Start with profile_dataset for a table. It counts what code can see. Then read.
+Start with profile_dataset for a table. It counts what code can see. Then use mount_dataset, and read and compare in its folder.
 
 ## How much to read
 
-Read at least 30 rows in full, or all if there are fewer. Take them from every answer and from the start, middle and end. Read the records behind at least 10 of them: read_rows gives them when you name rows by id, and read_task gives those of a task. For Harbor, read every task up to 10. A source that starts with `huggingface:` or `harbor:` is a public dataset, and there is no record to read. One that starts with `https://` is a public page: open at least 10 of those with curl in your sandbox and compare them with the row.
+Read at least 30 rows in full, or all if there are fewer. Take them from every answer and from the start, middle and end. Read the records behind at least 10 of them: they are in records.jsonl, by source. Print only the fields you need, because a record can be very long. For Harbor, read every task up to 10. A source that starts with `huggingface:` or `harbor:` is a public dataset, and there is no record to read. One that starts with `https://` is a public page: open at least 10 of those with curl in your sandbox and compare them with the row.
 
 ## In this order
 

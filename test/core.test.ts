@@ -47,12 +47,10 @@ void test('training leaves the test rows out and does not start without a key', 
   assert.equal(training.connected('prime'), false);
   assert.throws(() => training.prepare({ where: 'prime', name: 'first', dataset: 'groups', base_model: 'a/b', prompt_column: 'who', answer_column: 'n', settings: run.settings }), /exists already/);
 });
-void test('files of a task stay in its folder', async () => {
+void test('a file outside of its dataset cannot be read', () => {
   sets.createDataset('tasks', 'harbor', 'Tasks');
-  const write = (path: string) => () => sets.writeTask('tasks', 'one', [{ path, content: 'x' }], []);
-  await assert.rejects(write('../../../out'), /outside/); await assert.rejects(write('/etc/x'), /outside/); await assert.rejects(write('environment/docker-compose.yaml'), /Compose/);
   assert.throws(() => sets.getDataset('../x'), /not a valid name/);
-  await sets.writeTask('tasks', 'one', [{ path: 'README.md', content: '# A title\n\nText' }], ['gmail:m-0001'], records);
+  sets.draftOf('tasks', new Map([['tasks/one/README.md', Buffer.from('# A title\n\nText')], ['sources.json', Buffer.from('{}')]])).save(records, sets.toMount('tasks').version, 'One');
   assert.equal(sets.listTasks('tasks')[0].title, 'A title');
   assert.match(sets.readTaskFile('tasks', 'one', 'README.md'), /A title/); assert.throws(() => sets.readTaskFile('tasks', 'one', '../../dataset.json'), /outside/);
   assert.ok(sets.missingFiles('tasks', 'one').includes('instruction.md'));

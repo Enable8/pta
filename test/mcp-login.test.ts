@@ -45,7 +45,7 @@ const close = await new Promise<() => void>((ready) => { const it = serve({ port
 const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
 process.env['DATA_DIR'] = DATA;
 for (const name of ['GOOGLE_CLIENT_ID', 'GITHUB_CLIENT_ID']) { delete process.env[name]; }
-const mcp = await import('../server/mcp.ts'), { endLogin, loginState, rightsOf } = await import('../server/mcp-login.ts');
+const mcp = await import('../server/mcp.ts'), { endLogin, loginState, rightsOf } = await import('../server/mcp-login.ts'), { pack, unpack } = await import('../server/mount.ts');
 after(async () => { await mcp.closeMcp(); await handler.close(); close(); rmSync(DATA, { recursive: true }); });
 
 const nothing = async () => undefined;
@@ -123,7 +123,7 @@ void test('a script keeps the records of a system at Daytona, and code turns the
   let busy = 1;
   models.setProvider(faux.provider);
   LEAD.model = 'faux/faux-1';
-  LEAD.tools.push('import_file', 'add_rows');
+  LEAD.tools.push('import_file');
   t.mock.method(globalThis, 'fetch', async (...args: Parameters<typeof fetch>) => {
     const [to, init] = args, url = new URL(typeof to === 'object' && 'url' in to ? to.url : to), path = url.searchParams.get('path') ?? '', method = init?.method;
     if (!url.host.endsWith('daytona.test') && url.host !== 'api.daytona.com') { return real(...args); }
@@ -168,11 +168,23 @@ text(n + ' kept');`;
   assert.match(await said('import_file', rows), /Added 2 rows, skipped 1/);
   assert.deepEqual(sets.readRows('issues'), [made(1), made(3)]);
   assert.match(await said('import_file', rows), /Added 0 rows, skipped 3/);
-  assert.match(await said('add_rows', { dataset: 'issues', rows: [{ data: { prompt: 'x' }, sources: ['ours:ENG-99'] }] }), /not kept in this project: ours:ENG-99/);
+  // The import made a new version, so what was mounted before counts no more.
+  const folder = '/tmp/datasets/issues', back = (...more: Array<JsonObject>) => { files.set('/tmp/datasets/.issues.jsonl', pack(new Map([['rows.jsonl', Buffer.from([...sets.readRows('issues'), ...more].map((r) => JSON.stringify(r)).join('\n'))]]))); };
+  const commit = () => said('commit_dataset', { dataset: 'issues', message: 'More' });
+  assert.match(await commit(), /not mounted in an open sandbox/);
+  assert.match(await said('mount_dataset', { dataset: 'issues' }), /"folder": "\/tmp\/datasets\/issues"[\s\S]*"rows": 2/);
+  assert.match(unpack(files.get('/tmp/datasets/.issues.jsonl') ?? '').get('records.jsonl')?.toString() ?? '', /"source":"ours:ENG-1".*About ENG-1/);
+  back({ prompt: 'x', sources: ['ours:ENG-99'] });
+  assert.match(await commit(), /not kept in this project: ours:ENG-99/);
   for (const [file, text] of files) { files.set(file, text.replaceAll('Issue 2', 'Changed')); }
-  assert.match(await said('add_rows', { dataset: 'issues', rows: [{ data: { prompt: 'x' }, sources: ['ours:ENG-2'] }] }), /was changed after it was written/);
-  assert.match(await said('read_rows', { dataset: 'issues', ids: ['r1'] }), /"source": "ours:ENG-1"[\s\S]*About ENG-1/);
+  back({ prompt: 'x', sources: ['ours:ENG-2'] });
+  assert.match(await commit(), /was changed after it was written/);
   assert.equal(sets.readRows('issues').length, 2);
+  back({ prompt: 'mine', sources: [] });
+  assert.match(await commit(), /1 added \(r3 to r3\), 0 changed, 0 removed\. 3 now\. 1 of the new ones name no source/);
+  assert.match(files.get(`${folder}/rows.jsonl`) ?? '', /"id":"r3","prompt":"mine"/);
+  back({ prompt: 'more', sources: [] });
+  assert.match(await commit(), /1 added \(r4 to r4\)/, 'a second commit needs no new mount');
   await stop();
   await chats.removeChat(chat.id);
   assert.deepEqual(sent.flatMap((s) => (s.startsWith('DELETE') ? [s.trim()] : [])), ['DELETE /sandboxes/box', 'DELETE /volumes/vol', 'DELETE /volumes/vol']);

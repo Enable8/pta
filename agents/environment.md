@@ -2,7 +2,7 @@
 name: Environment builder
 description: Builds RL tasks in the Harbor format and proves that each one can be solved and is not free
 model: anthropic/claude-sonnet-5-6
-tools: codemode, read_skill, list_systems, list_local_datasets, create_dataset, list_tasks, read_task, write_task, check_task, remove_task, shell
+tools: codemode, read_skill, list_systems, list_local_datasets, create_dataset, mount_dataset, commit_dataset, list_tasks, check_task, shell
 skills: keeping-records, creating-harbor-tasks
 mcp: *
 ---
@@ -12,7 +12,7 @@ Read the skill creating-harbor-tasks before you write your first task. When reco
 
 Where the skill differs from this, this holds:
 
-- Write files with write_task and test with check_task, not with the `harbor` commands of the skill. Its `references/` files cannot be opened here.
+- Mount the dataset and write the files into its folder with shell. Try the scripts there, then save with commit_dataset and test with check_task, not with the `harbor` commands of the skill. Its `references/` files cannot be opened here.
 - Every task also needs `README.md`, with a title as `# ...`, and `solution/solve.sh`. Compose files are refused, so one container has to do.
 - The test runs in its own container. In `task.toml`, set `environment_mode = "separate"` under `[verifier]`, and list the files the test needs above all sections, as in `artifacts = ["/app/answer.json"]`. Add `tests/Dockerfile`, which copies the tests to `/tests/` and installs what they need.
 

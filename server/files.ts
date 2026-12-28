@@ -10,15 +10,15 @@ export const DATA = resolve(process.env.DATA_DIR ?? join(ROOT, 'data'));
 export const readJson = <T>(path: string, shape: Validator<T>): T | null => (existsSync(path) ? read(shape, JSON.parse(readFileSync(path, 'utf8')), path) : null);
 
 /** Written beside the target and renamed, so a crash never leaves half a file. */
-export function write(path: string, text: string, mode?: number): void {
+export function write(path: string, text: string | Uint8Array, mode?: number): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(`${path}.tmp`, text, mode === undefined ? {} : { mode });
   renameSync(`${path}.tmp`, path);
 }
 export const writeJson = (path: string, value: unknown, mode?: number): void => write(path, `${JSON.stringify(value, null, 2)}\n`, mode);
 
-export const readJsonl = <T>(path: string, shape: Validator<T>): Array<T> =>
-  existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line, n) => read(shape, JSON.parse(line), `${path}, line ${n + 1}`)) : [];
+export const readJsonlText = <T>(text: string, shape: Validator<T>, what: string): Array<T> => text.split('\n').filter(Boolean).map((line, n) => read(shape, JSON.parse(line), `${what}, line ${n + 1}`));
+export const readJsonl = <T>(path: string, shape: Validator<T>): Array<T> => (existsSync(path) ? readJsonlText(readFileSync(path, 'utf8'), shape, path) : []);
 export const toJsonl = (rows: ReadonlyArray<unknown>): string => rows.map((row) => `${JSON.stringify(row)}\n`).join('');
 
 export const folders = (path: string): Array<string> =>

@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'smol-toml';
 import { load, loaded, pointTo } from './hubs.ts';
 import { folders, inside, readJson, readJsonl, safeName, toJsonl, write, writeJson } from './files.ts';
+import { folderOf } from './mount.ts';
+import type { Files } from './mount.ts';
 import { aboutTaskShape, anObject, checksShape, datasetShape, fieldAt, keptRecordShape, rowShape, stringLists } from './shapes.ts';
 import type { Changes, Check, Dataset, Hub, JsonObject, Kind, RecordRow, Row, Spread, Task, TaskPage, Version } from './shapes.ts';
 import { changesIn, keep, versionsOf } from './versions.ts';
@@ -164,27 +167,6 @@ export async function importRecords(name: string, text: string, columns: Record<
   const used = usedIn(name, besides), added = chosen.flatMap((it): Array<NewRow> => { const data = used.has(it) ? null : fill(records.get(it), columns); return data ? [{ data, sources: [it] }] : []; });
   return { added: added.length ? await addRows(name, added, records) : [], skipped: lines.length - fresh.length + chosen.length - added.length, more: fresh.length > limit };
 }
-export function updateRows(name: string, changes: ReadonlyArray<{ id: string; data: JsonObject }>): number {
-  own(name);
-  const rows = readRows(name), byId = new Map(rows.map((row) => [row.id, row]));
-  for (const { id, data } of changes) {
-    const row = byId.get(id);
-    if (!row) { throw new Error(`There is no row ${id}.`); }
-    if ('id' in data || 'sources' in data) { throw new Error('"id" and "sources" cannot be changed.'); }
-    Object.assign(row, data);
-  }
-  write(rowsFile(name), toJsonl(rows));
-  keep(home(name), `Changed ${amount(changes.length, 'row')}`);
-  return changes.length;
-}
-export function removeRows(name: string, ids: ReadonlyArray<string>): number {
-  own(name);
-  const rows = readRows(name), gone = new Set(ids), left = rows.filter((row) => !gone.has(row.id));
-  write(rowsFile(name), toJsonl(left));
-  keep(home(name), `Removed ${amount(rows.length - left.length, 'row')}`);
-  return rows.length - left.length;
-}
-
 /** Rows that share a source or a group stay together, so the test never holds something the model was trained on. */
 function sidesOf(rows: ReadonlyArray<Row>, share: number, groupBy?: string): Array<Row> {
   const parent = new Map<string, string>(), testing = new Set<string>();
@@ -279,22 +261,6 @@ export function readTaskFile(name: string, task: string, file: string): string {
   const bytes = readFileSync(inside(taskHome(name, task), file));
   return bytes.subarray(0, 8000).includes(0) ? `Not a text file. ${bytes.length.toLocaleString('en-US')} bytes.` : bytes.toString('utf8');
 }
-export async function writeTask(name: string, task: string, files: ReadonlyArray<{ path: string; content: string }>, sources: ReadonlyArray<string>, records: Records = new Map()): Promise<void> {
-  getDataset(name, 'harbor');
-  own(name);
-  const folder = taskHome(name, task);
-  // A compose file could mount folders of this computer into the container.
-  if (files.some((file) => /compose[^/]*\.ya?ml$/i.test(file.path))) { throw new Error('Compose files are not allowed. Use environment/Dockerfile.'); }
-  const targets = files.map((file) => ({ to: inside(folder, file.path), content: file.content }));
-  saveRecords(name, sources, records);
-  for (const { to, content } of targets) { write(to, content); }
-  const known = sourcesOf(name);
-  writeJson(sourcesFile(name), { ...known, [task]: [...new Set([...(known[task] ?? []), ...sources])] });
-  // The task is another one now, so what was said about the old one does not hold.
-  const { [task]: _, ...checks } = checksOf(name);
-  writeJson(checksFile(name), checks);
-  keep(home(name), `Wrote the task ${task}`);
-}
 /** Written by others, so our own rules on form do not apply. */
 export const isImported = (name: string, task: string): boolean => (sourcesOf(name)[task] ?? []).some((s) => s.startsWith('harbor:'));
 export function saveCheck(name: string, task: string, check: Check): void {
@@ -302,11 +268,104 @@ export function saveCheck(name: string, task: string, check: Check): void {
   getDataset(name);
   writeJson(checksFile(name), { ...checksOf(name), [task]: check });
 }
-export function removeTask(name: string, task: string): void {
+// Mounting: a copy goes to the sandbox of an agent, and comes back as one change
+
+const MOST_BYTES = 50_000_000;
+/** What of a mounted folder counts. The rest of it is there to be read. */
+export const partsOf = (name: string): Array<string> => (getDataset(name).kind === 'table' ? ['rows.jsonl'] : ['tasks', 'sources.json']);
+const versionNow = (name: string): string => datasetVersions(name)[0]?.id ?? '';
+const filesOfTasks = (name: string): Files => { const folder = tasksHome(name); return new Map(filesIn(folder).map((f) => [`tasks/${f.replaceAll('\\', '/')}`, readFileSync(join(folder, f))])); };
+/** The files of a dataset as an agent gets them, and the version they are. Of a large public one only as many tasks as fit. */
+export function toMount(name: string): { files: Files; version: string; left: number } {
+  const { kind, from } = getDataset(name), version = versionNow(name);
+  if (kind === 'table') { return { files: new Map([['rows.jsonl', Buffer.from(toJsonl(readRows(name)))], ['records.jsonl', existsSync(recordsFile(name)) ? readFileSync(recordsFile(name)) : Buffer.from('')]]), version, left: 0 }; }
+  const files: Files = new Map([['sources.json', Buffer.from(`${JSON.stringify(sourcesOf(name), null, 2)}\n`)], ['records.jsonl', existsSync(recordsFile(name)) ? readFileSync(recordsFile(name)) : Buffer.from('')]]);
+  const byTask = Map.groupBy(filesOfTasks(name), ([path]) => taskOf(path));
+  let bytes = 0, left = 0;
+  for (const [, some] of byTask) {
+    const size = some.reduce((sum, [, data]) => sum + data.length, 0);
+    if (bytes + size > MOST_BYTES) { left++; continue; }
+    bytes += size;
+    for (const [path, data] of some) { files.set(path, data); }
+  }
+  if (left && !from) { throw new Error(`"${name}" is larger than ${MOST_BYTES / 1_000_000} MB, so it cannot be mounted.`); }
+  return { files, version, left };
+}
+const isLink = (source: string) => URL.canParse(source) && new URL(source).protocol === 'https:';
+/** Checked, but not saved. `sources` are the records that this dataset does not have yet. */
+export interface Draft { sources: Array<string>; save: (records: Records, version: string, what: string) => string }
+export function draftOf(name: string, files: Files): Draft {
   own(name);
-  readTask(name, task);
-  rmSync(taskHome(name, task), { recursive: true });
-  keep(home(name), `Removed the task ${task}`);
+  const { said, check, put } = getDataset(name).kind === 'table' ? rowsDraft(name, files) : tasksDraft(name, files);
+  const before = new Set(sourcesBehind(name)), sources = [...new Set(said)].filter((source) => !before.has(source) && !isLink(source));
+  return { sources, save: (records, version, what) => {
+    // Nothing waits between here and the end, so nobody can change it in the meantime.
+    if (versionNow(name) !== version) { throw new Error(`"${name}" was changed since you mounted it. Nothing was saved. Mount it again and make your changes there: what you have now is then in ${folderOf(name)}.old.`); }
+    const says = check();
+    if (says === null) { return 'Nothing is different, so nothing was saved.'; }
+    saveRecords(name, sources, records);
+    put();
+    keep(home(name), what);
+    return says;
+  } };
+}
+interface Part { said: Array<string>; check: () => string | null; put: () => void }
+function rowsDraft(name: string, files: Files): Part {
+  const text = files.get('rows.jsonl')?.toString('utf8');
+  if (text === undefined) { throw new Error('rows.jsonl is missing. Nothing was saved.'); }
+  const old = new Map(readRows(name).map((row) => [row.id, row])), seen = new Set<string>();
+  let next = [...old.keys()].reduce((most, id) => Math.max(most, Number(id.slice(1))), 0);
+  const fresh: Array<Row> = [], rows = linesOf(text).map(([n, line]): Row => {
+    const { id, sources, ...data } = line, where = `Line ${n} of rows.jsonl`;
+    if (!Array.isArray(sources) || !sources.every((s) => typeof s === 'string')) { throw new Error(`${where} needs "sources", a list of texts. Nothing was saved.`); }
+    if (id === undefined) { const row = { id: `r${++next}`, ...data, sources }; fresh.push(row); return row; }
+    if (typeof id !== 'string' || !old.has(id)) { throw new Error(`${where} has the id ${JSON.stringify(id)}, which is not in the dataset. Leave "id" out for a new row. Nothing was saved.`); }
+    if (seen.has(id)) { throw new Error(`${where} has the id ${id} a second time. Nothing was saved.`); }
+    seen.add(id);
+    return { id, ...data, sources };
+  });
+  return { said: rows.flatMap((row) => row.sources), put: () => write(rowsFile(name), toJsonl(rows)), check: () => {
+    const changed = rows.filter((row) => old.has(row.id) && !isDeepStrictEqual(old.get(row.id), row)).length, removed = old.size - seen.size, bare = fresh.filter((row) => !row.sources.length).length;
+    if (!fresh.length && !changed && !removed && [...old.keys()].every((id, n) => rows[n]?.id === id)) { return null; }
+    return `Rows: ${fresh.length} added${fresh.length ? ` (${fresh[0]?.id} to ${fresh.at(-1)?.id})` : ''}, ${changed} changed, ${removed} removed. ${rows.length} now.${bare ? ` ${bare} of the new ones name no source.` : ''}`;
+  } };
+}
+const taskOf = (path: string) => path.split('/')[1] ?? '';
+const list = (what: string, some: Array<string>) => `${some.length} ${what}${some.length ? ` (${some.slice(0, 20).join(', ')})` : ''}`;
+function tasksDraft(name: string, files: Files): Part {
+  const old = filesOfTasks(name), was = sourcesOf(name), next: Files = new Map(files), listed = next.get('sources.json');
+  next.delete('sources.json');
+  for (const path of next.keys()) {
+    const [top, task = '', ...rest] = path.split('/');
+    if (top !== 'tasks' || !rest.length) { throw new Error(`"${path}" belongs to no task. A task lies in tasks/<name>/. Nothing was saved.`); }
+    inside(taskHome(name, task), rest.join('/'));
+    // A compose file could mount folders of this computer into the container. Git would run what the settings of a repository in here say.
+    if (/compose[^/]*\.ya?ml$/i.test(path)) { throw new Error('Compose files are not allowed. Use environment/Dockerfile. Nothing was saved.'); }
+    if (rest.some((part) => /^(\.git|git~\d+)$/i.test(part))) { throw new Error(`"${path}": a task cannot hold a git repository. Nothing was saved.`); }
+  }
+  if (!listed) { throw new Error('sources.json is missing. Nothing was saved.'); }
+  const now = new Set([...next.keys()].map(taskOf)), before = new Set([...old.keys()].map(taskOf));
+  let given: unknown;
+  try { given = JSON.parse(listed.toString('utf8')); } catch { /* Said below. */ }
+  if (!stringLists.check(given)) { throw new Error('sources.json has to name a list of sources for each task. Nothing was saved.'); }
+  const sources = Object.fromEntries(Object.entries(given).filter(([task]) => now.has(task) || before.has(task))), odd = Object.keys(given).find((task) => !now.has(task) && !before.has(task));
+  if (odd !== undefined) { throw new Error(`sources.json names the task "${odd}", which does not exist. Nothing was saved.`); }
+  for (const task of before) { if (!now.has(task)) { delete sources[task]; } }
+  const gone = [...old.keys()].filter((path) => !next.has(path)), different = [...next].filter(([path, data]) => !old.get(path)?.equals(data)), touched = new Set([...gone, ...different.map(([path]) => path)].map(taskOf));
+  const kept = [...now].filter((task) => before.has(task)), added = [...now].filter((task) => !before.has(task)), removed = [...before].filter((task) => !now.has(task));
+  const changed = kept.filter((task) => touched.has(task) || !isDeepStrictEqual(sources[task] ?? [], was[task] ?? []));
+  return { said: Object.values(sources).flat(), put: () => {
+    for (const path of gone) { rmSync(inside(home(name), path)); }
+    for (const task of removed) { rmSync(taskHome(name, task), { recursive: true, force: true }); }
+    for (const [path, data] of different) { write(inside(home(name), path), data); }
+    writeJson(sourcesFile(name), sources);
+    // A changed task is another one, so what was said about the old one does not hold.
+    writeJson(checksFile(name), Object.fromEntries(Object.entries(checksOf(name)).filter(([task]) => !touched.has(task))));
+  }, check: () => {
+    if (!added.length && !changed.length && !removed.length) { return null; }
+    const left = [...added, ...changed].flatMap((task) => { const missing = TASK_FILES.filter((f) => !next.has(`tasks/${task}/${f}`)); return missing.length ? [`${task} still needs ${missing.join(', ')}`] : []; });
+    return `Tasks: ${list('added', added)}, ${list('changed', changed)}, ${list('removed', removed)}.${left.length ? ` ${left.join('. ')}.` : ''}${touched.size > removed.length ? ' Those with new files have to pass check_task.' : ''}`;
+  } };
 }
 
 // Versions

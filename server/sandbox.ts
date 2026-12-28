@@ -29,7 +29,7 @@ function keyNow(): string {
 }
 export function sandboxQuestion(command: string): string {
   keyNow();
-  return `Open a sandbox at Daytona for this agent? It costs at most about $${DOLLARS.toFixed(2)} at list prices and is deleted after ${MINUTES} minutes, or after ${IDLE} without a command. It can run commands there without asking again, and the sandbox can reach the internet. Records that the agents keep are stored at Daytona until you delete this project, for about $${KEPT_DOLLARS.toFixed(2)} per GB a month. The first command: ${command}`;
+  return `Open a sandbox at Daytona for this agent? It costs at most about $${DOLLARS.toFixed(2)} at list prices and is deleted after ${MINUTES} minutes, or after ${IDLE} without a command. It can run commands there without asking again, and the sandbox can reach the internet. Datasets that it mounts are copied into it. Records that the agents keep are stored at Daytona until you delete this project, for about $${KEPT_DOLLARS.toFixed(2)} per GB a month. The first command: ${command}`;
 }
 
 const createdShape = compile(obj({ id: str(), toolbox_proxy_url: str() }, open)), stateShape = compile(obj({ status: str() }, open));
