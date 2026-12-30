@@ -14,11 +14,11 @@ import type { Block, Chat, ChatInfo, Choice, Item, Live, Update } from './shapes
 import { happened } from './calls.ts';
 import { LEAD, roleOr } from './team.ts';
 import { forgetRecords } from './records.ts';
-import { Approval, Codemode, ProjectDoc, Tools, callsOf, ownTools, setup } from './tools.ts';
+import { Approval, Codemode, ProjectDoc, Tools, callsOf, inTurn, ownTools, setup } from './tools.ts';
 import { mine } from './who.ts';
 
 interface Open { harness: Harness; root: Conversation; registry: ReturnType<typeof createRegistry> }
-const own = () => defineExtension({ name: 'groundwork-own', tools: ownTools() });
+const own = () => defineExtension({ name: 'groundwork-own', tools: ownTools().map(inTurn) });
 /** What a chat works with: its own agent, or the lead, as they are written today. */
 const agentOf = (chat: Chat) => setup(roleOr(chat.agent), chat.model);
 const HOME = () => mine('chats');
