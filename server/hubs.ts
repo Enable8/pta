@@ -209,10 +209,10 @@ async function kaggleSets(...which: ReadonlyArray<string>): Promise<Array<Entry>
 export const findKaggle = (text: string): Promise<Array<Entry>> => kaggleSets(...(text ? [`--search=${text}`] : []));
 /**
  * The datasets with the most votes: 500 pages, because Kaggle lists no more. It answers about 120 requests in two minutes and refuses the rest,
- * so this asks at half that pace, which takes 20 minutes, and waits when it is refused all the same.
+ * so this asks at half that pace, which takes 20 minutes, and waits when it is refused all the same. It leaves out the first `from` pages, which an earlier read has.
  */
-export async function* topKaggle(): AsyncGenerator<Array<Entry>> {
-  for (let page = 1, refused = 0; ;) {
+export async function* topKaggle(from = 0): AsyncGenerator<Array<Entry>> {
+  for (let page = from + 1, refused = 0; ;) {
     const found = await kaggleSets('--sort-by', 'votes', '-p', String(page)).catch((error: unknown) => { if (!messageOf(error).includes('Too Many Requests') || ++refused > 5) { throw error; } return null; });
     if (found?.length === 0) { return; }
     if (found) { yield found; page++; refused = 0; }

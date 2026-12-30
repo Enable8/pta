@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -9,10 +9,11 @@ writeFileSync(join(DATA, 'harbor'), `#!/bin/bash
 if [ "$1" = dataset ]; then echo '[{"name":"org/letters","version":"a","description":"","task_count":3},{"name":"org/other","version":"b","description":"Chess","task_count":2}]'; exit; fi
 case "$3" in org/letters) echo '{"readme":"# Finds phishing"}';; *) echo '{"readme":null}';; esac
 `);
-// Kaggle lists two datasets as the most voted, and its own search knows one more.
+// Kaggle lists three datasets as the most voted, on two pages, and its own search knows one more.
 writeFileSync(join(DATA, 'kaggle'), `#!/bin/bash
 case "$*" in
-  *"-p 1 "*) echo '[{"ref":"post/letters","title":"Spam mail","size":900,"downloadCount":1},{"ref":"games/kings","title":"Chess openings","size":2459923,"downloadCount":1200}]';;
+  *"-p 1 "*) echo '[{"ref":"first/page","title":"Read before","size":1,"downloadCount":1}]';;
+  *"-p 2 "*) echo '[{"ref":"post/letters","title":"Spam mail","size":900,"downloadCount":1},{"ref":"games/kings","title":"Chess openings","size":2459923,"downloadCount":1200}]';;
   *--search=rare*) echo 'Warning: a newer version exists'; echo '[{"ref":"rare/chess-games","title":"Chess","size":236567123465,"downloadCount":7}]';;
   *) echo 'No datasets found';;
 esac
@@ -66,7 +67,13 @@ void test('Harbor Hub is searched in its READMEs too, without asking anybody', a
 });
 void test('Kaggle is read through its program: the most voted for the index, and its own search for the rest', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => { throw new Error('Kaggle was searched on the web.'); });
+  // A read that stopped after its first page goes on with the second, and counts as one read from when it began.
+  const part = join(DATA, 'search/kaggle.part.json'), began = Date.now() - 60_000;
+  writeFileSync(part, JSON.stringify({ start: began, pages: 1, words: { before: 1 } }));
   await listTop('kaggle');
+  assert.equal(existsSync(part), false); assert.match(readFileSync(join(DATA, 'search/kaggle.json'), 'utf8'), new RegExp(`"at":${began},"words":\\{"before":1,`));
+  // The first page was not asked for again, so the index does not hold what only that page lists.
+  assert.deepEqual(await ids('kaggle', 'first page'), []);
   // Only a title is known, so that is the description. No dataset has the word "junk".
   const junk = await searchDatasets('kaggle', 'junk');
   assert.deepEqual(junk.searched, []); assert.deepEqual(junk.found, [{ hub: 'kaggle', id: 'post/letters', description: 'Spam mail', facts: ['1 KB', '1 download'] }, { hub: 'kaggle', id: 'games/kings', description: 'Chess openings', facts: ['2 MB', '1,200 downloads'] }]);
