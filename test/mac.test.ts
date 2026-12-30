@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -16,8 +16,13 @@ case "$folder" in
 esac
 `);
 chmodSync(join(DATA, 'uv'), 0o755);
+// A model from before it was kept what it takes to use one.
+mkdirSync(join(DATA, 'runs/early/adapters'), { recursive: true });
+writeFileSync(join(DATA, 'runs/early/run.json'), JSON.stringify({ id: 'early', where: 'mac', dataset: 'gone', base_model: 'a/b', examples: 1, settings: { max_steps: 1, learning_rate: 1, batch_size: 1, seq_len: 1 }, created: '2026-12-28T00:00:00.000Z', status: 'trained', provider_run: '1', finished: '2026-12-28T00:00:00.000Z', error: null }));
+writeFileSync(join(DATA, 'runs/early/settings.json'), JSON.stringify({ model: 'a/b', revision: 'c1' }));
+writeFileSync(join(DATA, 'runs/early/adapters/adapter_config.json'), JSON.stringify({ num_layers: 16, lora_parameters: { rank: 8, dropout: 0, scale: 20 } }));
 Object.assign(process.env, { DATA_DIR: DATA, PATH: `${DATA}:${process.env.PATH}` });
-const sets = await import('../server/datasets.ts'), training = await import('../server/training.ts');
+const sets = await import('../server/datasets.ts'), training = await import('../server/training.ts'), { REVISION } = await import('../server/mac.ts');
 after(() => rmSync(DATA, { recursive: true, force: true }));
 async function until(look: () => boolean) { for (let i = 0; i < 200; i++) { if (look()) { return; } await new Promise((r) => { setTimeout(r, 25); }); } throw new Error('It never happened.'); }
 
@@ -33,6 +38,12 @@ void test('a training on this Mac ends as a model, with the test rows kept out o
   assert.equal((await training.start('good')).status, 'running');
   await until(() => training.getRun('good').status === 'trained');
   assert.equal(training.detailsOf('good').tests?.length, 1);
+});
+void test('a model tells what it takes to use it, also one from before that was kept', () => {
+  assert.deepEqual(JSON.parse(readFileSync(join(DATA, 'runs/early/run.json'), 'utf8')).made, { folder: join(DATA, 'runs/early/adapters'), base: 'a/b', revision: 'c1', lora: { rank: 8, dropout: 0, scale: 20, layers: 16 },
+    trainings: [{ run: 'early', where: 'mac', dataset: 'gone', examples: 1, settings: { max_steps: 1, learning_rate: 1, batch_size: 1, seq_len: 1 }, finished: '2026-12-28T00:00:00.000Z' }] });
+  const { made } = training.getRun('good');
+  assert.deepEqual([made?.folder, made?.revision, made?.trainings[0]?.version?.number, made?.trainings[0]?.programs], [join(DATA, 'runs/good/adapters'), REVISION, 2, ['mlx-lm==0.32.2']]);
 });
 void test('a trained model goes on with a conversation, but not with one it learned from', async () => {
   const talk = [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello' }, { role: 'user', content: 'And now?' }] as const;

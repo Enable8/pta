@@ -4,9 +4,13 @@ import type { Answer, RunDetails } from '../../server/shapes.ts';
 import { api, send } from './api.ts';
 import { Failed, count } from './bits.tsx';
 import { Composer } from './chat.tsx';
+import { Icon } from './icons.tsx';
 import { Progress } from './progress.tsx';
 
 export const PLACES: Record<RunDetails['where'], string> = { mac: 'on this Mac', prime: 'at Prime Intellect', fireworks: 'at Fireworks', together: 'at Together AI', tinker: 'at Tinker' };
+const LOGOS = { prime: 'prime.jpg', fireworks: 'fireworks.svg', together: 'together.svg', tinker: 'tinker.png' };
+/** The logo of where a model was trained. This Mac has the sign it has under Training Providers. */
+export const PlaceLogo = ({ where }: { where: RunDetails['where'] }) => (where === 'mac' ? <span className="tile"><Icon name="train" /></span> : <span className="tile is-logo"><img src={`/logos/${LOGOS[where]}`} alt="" /></span>);
 const same = (a: string, b: string) => a.trim() === b.trim();
 export function Training({ run }: { run: RunDetails }) {
   const [error, fail] = useState<string | null>(null), { progress, settings } = run, at = progress?.phase === 'training' ? progress.step : 0, tasks = settings.technique === 'agent_rl';

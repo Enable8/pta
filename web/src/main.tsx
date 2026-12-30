@@ -67,7 +67,7 @@ function App({ name }: { name: string | null }) {
       <div className="page">
         {tab === 'chats' && first ? <ChatPage key={first} id={first} info={chats?.find((c) => c.id === first)} />
           : tab === 'datasets' ? (first ? <div className="plain"><DatasetBody key={first} name={first} task={second} onTask={(task) => go(`/datasets/${first}${task ? `/${task}` : ''}`)} onBack={() => go('/datasets')} /></div> : <Datasets />)
-          : tab === 'import' ? <Import /> : tab === 'graders' ? <Graders name={first} /> : tab === 'models' ? <Models /> : tab === 'connectors' ? <Connectors id={first} /> : tab === 'providers' ? <Providers id={first} /> : tab === 'search' ? <KeyPage key="search" path="search" title="Search Providers" /> : tab === 'sandboxes' ? <KeyPage key="sandboxes" path="sandboxes" title="Sandboxes" /> : tab === 'agents' ? <Agents id={first} tab={second} /> : tab === 'skills' ? <Skills id={first} tab={second} /> : tab === 'tools' ? <Tools name={first} /> : <NewChat />}
+          : tab === 'import' ? <Import /> : tab === 'graders' ? <Graders name={first} /> : tab === 'models' ? <Models id={first} /> : tab === 'connectors' ? <Connectors id={first} /> : tab === 'providers' ? <Providers id={first} /> : tab === 'search' ? <KeyPage key="search" path="search" title="Search Providers" /> : tab === 'sandboxes' ? <KeyPage key="sandboxes" path="sandboxes" title="Sandboxes" /> : tab === 'agents' ? <Agents id={first} tab={second} /> : tab === 'skills' ? <Skills id={first} tab={second} /> : tab === 'tools' ? <Tools name={first} /> : <NewChat />}
       </div>
     </div>
   );
