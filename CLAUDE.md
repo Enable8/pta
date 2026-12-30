@@ -9,4 +9,5 @@ This replaces a project of about 250,000 lines, more than half of it tests and s
 - Rows and tasks come from company records or public data on the web, and name them. Made-up data is a last resort.
 - Show price and success of a model side by side, without a verdict. The owner decides.
 - Nothing that costs money starts without a yes in the chat.
+- Start every new feature in a new git worktree, on its own branch.
 - Run `npm run check` before you call something done.
