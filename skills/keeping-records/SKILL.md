@@ -2,7 +2,7 @@
 name: Keeping records
 description: How to get records out of a connected system, keep them for the project, and search, count and choose them
 ---
-A tool of a system, such as `mcp__linear__list_issues`, gives you an answer. With `keep`, its items are also written to `/project/<system>/`, exactly as they came. Only kept records can be the source of a row or task.
+A tool of a system, such as `mcp__linear__list_issues`, gives you an answer. With `keep`, its items are also written to `/project/<system>/`, exactly as they came. Each item is a record: an issue, an email, a support case. Only kept records can be named as the source of a row or task that comes from a system.
 
 1. Open your sandbox with shell. Without it nothing can be kept.
 2. Call the tool once with a small page and without `keep`, to see its form: where the items stand, which field names one, how the next page is asked for.

@@ -29,7 +29,7 @@ Ask what comes out. If you can write down all possible answers before you see a 
 | | Examples (SFT) | Practice tasks (RL) |
 | --- | --- | --- |
 | Dataset | table | harbor |
-| Choose it when | the records hold the right answers | the result can be checked by code, but the way to it differs |
+| Choose it when | the data holds the right answers | the result can be checked by code, but the way to it differs |
 | Typical | sorting, extracting, answering in the house style | agents that use tools over several steps |
 | Needs | 100 rows or more, better 500 to 2,000 | tasks that a base model solves sometimes, not never and not always |
 | Cost | lower | higher, and harder to get right |
@@ -37,11 +37,6 @@ Ask what comes out. If you can write down all possible answers before you see a 
 From here, examples train with sft, and practice comes in two forms. rl takes a table whose answer column holds the one right answer. agent_rl takes Harbor tasks: the model works on each task several times in a container, one script at a time, and tries that earn more from the tests of the task become more likely. It runs at Tinker or Fireworks with the containers in Docker on this computer, every task must have passed its check, and the tasks of the benchmark are not practised on. opd is neither: the model learns to choose its words as a teacher model would.
 
 When both would work, choose examples. When there are few examples and a good check, choose practice. The two combine well: examples first, then practice.
-
-## The two demos people ask about
-
-- **Is this commit malicious?** One answer from a short list, so a table with SFT. The difficulty is finding enough real malicious commits, not the training.
-- **An agent for recipe ideas.** Several steps and no single right answer, so Harbor tasks that check what can be checked: allergens, stock, cost.
 
 ## Say what is known
 
