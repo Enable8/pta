@@ -1,0 +1,10 @@
+.world{position:relative;isolation:isolate;display:flex;flex-direction:column;min-height:100%;background:var(--sky);overflow:hidden}
+.world>canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.intro{width:min(720px,calc(100% - 32px));margin:0 auto;padding:clamp(26px,5.6vh,76px) 0 10px;text-align:center}
+.says{position:relative;margin:0 0 clamp(14px,2.4vh,26px);overflow:hidden}.says canvas{position:absolute;inset:0}
+.world .field{text-align:left}.picks{justify-content:center;margin-top:14px}.picks button{font-weight:500;padding:7px 12px;white-space:nowrap}@media(min-width:1000px){.picks{flex-wrap:nowrap;gap:6px}.picks button{flex:none}}
+.apps{margin-top:16px;gap:8px 20px;color:rgb(25 25 25/.7)}.apps img{filter:none;opacity:1;width:17px;height:17px}
+.scenery{flex:1 0 auto;min-height:clamp(270px,38vh,470px)}
+.slot{position:absolute;left:0;top:0;display:grid;place-items:center;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:12px;background:#fff;box-shadow:0 0 0 2px #14233c,0 6px 16px rgb(0 0 0/.25);opacity:0;transition:opacity .2s;pointer-events:none}.slot.on{opacity:1}.slot.lock{box-shadow:0 0 0 3px #35c98a,0 6px 16px rgb(0 0 0/.25)}.slot img{width:26px;height:26px;object-fit:contain}
+.night{color:#fdf6ea}.night .apps{color:rgb(253 246 234/.78)}.night .field,.night .picks button{color:#191919}.night .apps img[src*=github],.night .apps img[src*=notion],.night .apps img[src*=zendesk]{padding:2px;border-radius:4px;background:#fff}
+@media(max-width:760px){.slot{width:34px;height:34px;margin:-17px 0 0 -17px}.slot img{width:20px;height:20px}}

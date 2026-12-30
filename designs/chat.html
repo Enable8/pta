@@ -1,0 +1,46 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chat</title>
+<link rel="stylesheet" href="shell.css"><link rel="stylesheet" href="common.css"><style>
+.page{display:grid;grid-template-columns:minmax(0,1fr) 0;transition:grid-template-columns .28s cubic-bezier(.2,.8,.2,1);overflow:hidden}.page.open{grid-template-columns:minmax(0,1fr) 332px}
+.talk{display:flex;flex-direction:column;min-width:0;min-height:0}.head{display:flex;align-items:center;gap:10px;padding:14px 20px}.head b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 15px/22px var(--font)}.sample{color:var(--ink-2);font:13px/18px var(--font);white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 13px;border-radius:18px;background:#fff;box-shadow:inset 0 0 0 1px var(--line-2);font-weight:500;white-space:nowrap}.pill:hover{box-shadow:inset 0 0 0 1.5px #191919}.pill i{width:8px;height:8px;border-radius:2px;background:#ee7a1f}.pill.rest i{background:rgb(25 25 25/.3)}
+.log{flex:1;min-height:0;overflow-y:auto;padding:20px 24px 28px}.in{width:min(640px,100%);margin:0 auto}.log .in{display:grid;gap:22px;font:16px/25px var(--font)}
+.me{justify-self:end;max-width:82%;padding:10px 16px;border-radius:18px 18px 5px 18px;background:#efefef}.log .in>*{animation:in .3s both}@keyframes in{from{opacity:0;translate:0 8px}}
+.now{display:flex;align-items:center;gap:12px;justify-self:start;padding:0;text-align:left;color:var(--ink-2)}.now:hover{color:var(--ink)}.now .c{width:62px;height:44px;flex:none}
+.card{padding:18px;border-radius:16px;background:#fff;box-shadow:0 0 0 1.5px #ee7a1f}.card b{display:block;font:600 18px/26px var(--font)}.card p{margin:2px 0 14px;color:var(--ink-2)}.card div{display:flex;gap:8px}.no{height:40px;padding:0 15px;border-radius:11px;box-shadow:inset 0 0 0 1px var(--line-2)}.no:hover{background:#f4f4f4}
+.write.in{width:min(688px,100%)}.write{padding:0 24px 18px}.write .field{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 18px}.write input{flex:1;min-width:0;height:40px;border:0;outline:0;background:none;font:16px/24px var(--font);color:inherit}.write input::placeholder{color:rgb(25 25 25/.55)}
+.team{position:relative;width:320px;align-self:start;max-height:calc(100% - 24px);margin:12px 12px 12px 0;border-radius:16px;background:#fff;box-shadow:0 0 0 1px var(--line-2),0 12px 36px rgb(0 0 0/.09);overflow:hidden auto;visibility:hidden;opacity:0;transition:opacity .2s,visibility .2s}.open .team{visibility:visible;opacity:1}
+.team h2{display:flex;align-items:center;justify-content:space-between;height:52px;padding:0 8px 0 18px;font:600 15px/22px var(--font)}.x{width:36px;height:36px;border-radius:10px;font-size:20px;line-height:1;color:var(--ink-2)}.x:hover{background:var(--fill-2)}
+.list{position:relative;padding-bottom:8px}.faces{position:absolute;left:12px;top:0;width:64px;height:100%;pointer-events:none}.row{display:flex;flex-direction:column;justify-content:center;height:58px;padding:0 18px 0 86px}.row b{font:600 14px/19px var(--font)}.row span{color:var(--ink-2);font:13px/18px var(--font)}.row.work{background:#fff6ed}.row.work span{color:#a34405}.row.wait{color:rgb(25 25 25/.6)}
+@media(max-width:1000px){.page,.page.open{grid-template-columns:minmax(0,1fr)}.team{position:absolute;z-index:3;right:0;top:0}}
+@media(max-width:760px){.team{left:12px;width:auto;top:auto;bottom:0;max-height:80%}.sample{display:none}.head{padding:12px 14px}.log{padding:16px 16px 24px}.write{padding:0 12px 12px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body><div class="app"><nav class="side" id="side"></nav><main class="page" id="page">
+<section class="talk"><header class="head"><b id="title"></b><span class="sample">Sample run</span><button type="button" class="pill" id="open" aria-expanded="false" aria-controls="team"><i></i><span id="count"></span></button></header>
+<div class="log" id="log"><div class="in" id="in" aria-live="polite"></div></div>
+<form class="write in" id="write"><div class="field"><input id="msg" aria-label="Message" placeholder="Ask or change anything"><button class="go" type="submit">Send</button></div></form></section>
+<aside class="team" id="team" aria-label="Agents"><h2>Agents<button type="button" class="x" id="shut" aria-label="Close">×</button></h2><div class="list"><div class="faces"><canvas id="faces" aria-hidden="true"></canvas></div><div id="rows"></div></div></aside>
+</main></div>
+<script src="shell.js"></script><script src="common.js"></script><script src="swarm.js"></script><script>{
+const DOES = { lead: 'Planning', connect: 'Opening your apps', collect: 'Collecting examples', review: 'Cleaning the examples', bench: 'Writing the test', infer: 'Testing models', gpu: 'Finding a GPU', train: 'Training your model' };
+const log = $('#log'), box = $('#in'), page = $('#page'), el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text ?? '' }); let st = {}, said = new Set(), later = false, lead = 'lead';
+$('#title').textContent = document.title = JOB;
+const now = el('button', 'now'), face = el('span', 'c'), nowText = el('span', ''); now.type = 'button'; face.append(document.createElement('canvas')); now.append(face, nowText); now.setAttribute('aria-live', 'off');
+const down = () => { log.scrollTop = log.scrollHeight; }, add = (e) => { now.isConnected ? now.before(e) : box.append(e); down(); return e; }, once = (k, f) => { if (!said.has(k)) { said.add(k); f(); } };
+const card = (title, text, buttons) => { const c = el('div', 'card'), d = el('div', ''); c.append(el('b', '', title), el('p', '', text), d); for (const [t, cls, f] of buttons) { const b = el('button', cls, t); b.type = 'button'; b.onclick = () => f(c, b); d.append(b); } return add(c); };
+const go = (c) => { c.remove(); add(el('p', 'me', 'Yes, train it')); yes = true; later = false; };
+add(el('p', 'me', JOB));
+const rows = Object.fromEntries(IDS.map((id) => { const r = $('#rows').appendChild(el('div', 'row')); r.append(el('b', '', nameOf(id)), el('span', '')); return [id, r]; }));
+const faces = pixels($('#faces'), () => 2, () => {}, (t) => { faces.clear(); if (st.lead) IDS.forEach((id, i) => bot(faces, 12, i * 29 + 25, id, st[id].mode, t)); });
+const one = pixels(face.firstChild, () => 2, () => {}, (t) => { one.clear(); bot(one, 12, 21, lead, 'work', t); });
+const show = (on) => { page.classList.toggle('open', on); $('#open').setAttribute('aria-expanded', String(on)); }; $('#open').onclick = () => show(!page.classList.contains('open')); $('#shut').onclick = () => { show(false); $('#open').focus(); }; now.onclick = () => show(true); addEventListener('keydown', (e) => { if (e.key === 'Escape') show(false); });
+$('#write').onsubmit = (e) => { e.preventDefault(); const v = $('#msg').value.trim(); if (!v) return; $('#msg').value = ''; add(el('p', 'me', v)); setTimeout(() => add(el('p', '', 'Got it. I’ll pass that on to the team.')), 700); };
+let last = performance.now(); const beat = () => { const n = performance.now(), dt = Math.min(.25, (n - last) / 1000); last = n; if (!document.hidden) T = Math.min(yes ? END : ASK, T + dt);
+  st = Object.fromEntries(IDS.map((id) => [id, stateOf(id)])); const busy = IDS.filter((id) => st[id].mode === 'work'), waits = T >= ASK && !yes;
+  if (T > .7) once('hi', () => add(el('p', '', 'On it. I’ll gather examples, test today’s models, and ask you before training.')));
+  if (waits) once('ask', () => card('Start training?', 'The examples and the test are ready. Training costs about $18.', [['Yes, train it', 'go', go], ['Not now', 'no', (c) => { c.remove(); add(el('p', 'me', 'Not now')); add(el('p', '', 'No problem. Everything is kept and nothing was spent.')); card('Ready when you are', 'Training costs about $18.', [['Train it now', 'go', go]]); }]]));
+  if (T >= END) once('end', () => card('Your model is ready', 'It took the same test as the big models. See how they compare.', [['Try your model', 'go', (c, b) => { b.textContent = 'This is a design preview'; }]]));
+  if (busy.length && T > 1.2) { const id = busy.at(-1); lead = id; const p = st[id].count && id === 'train' ? ' ' + st[id].count : ''; nowText.textContent = DOES[id] + p; if (!now.isConnected) { box.append(now); one.start(); down(); } } else if (now.isConnected) now.remove();
+  $('#count').textContent = busy.length ? busy.length + (busy.length > 1 ? ' agents working' : ' agent working') : 'Agents'; $('#open').classList.toggle('rest', !busy.length);
+  for (const id of IDS) { const v = st[id], r = rows[id], text = v.mode === 'work' ? DOES[id] : v.mode === 'done' ? 'Done' : 'Up next'; if (r.lastChild.textContent !== text) r.lastChild.textContent = text; const c = 'row ' + v.mode; if (r.className !== c) r.className = c; } faces.repaint(); one.repaint(); };
+beat(); setInterval(beat, 80); faces.start();
+}</script></body></html>
