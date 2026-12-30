@@ -3,8 +3,8 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DATA } from './files.ts';
 
-/** People can sign in with these. When there is none, the app belongs to whoever sits at this computer. */
-export const LOGINS = (['google', 'github'] as const).filter((id) => process.env[`${id.toUpperCase()}_CLIENT_ID`] && process.env[`${id.toUpperCase()}_CLIENT_SECRET`]);
+/** People can sign in with these, when LOGIN=true. When there is none, the app belongs to whoever sits at this computer. */
+export const LOGINS = (['google', 'github'] as const).filter((id) => process.env['LOGIN'] === 'true' && process.env[`${id.toUpperCase()}_CLIENT_ID`] && process.env[`${id.toUpperCase()}_CLIENT_SECRET`]);
 export const LOGIN = LOGINS.length > 0;
 
 const USERS = join(DATA, 'users'), current = new AsyncLocalStorage<string>();

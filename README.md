@@ -29,9 +29,9 @@ npm run app
 
 ### Signing in
 
-Without the keys below there is no login, and everything belongs to whoever sits at this computer. With them, people sign in with Google or GitHub ([Better Auth](https://better-auth.com), `server/login.ts`), and each has a folder of their own in `data/users/` (`server/who.ts`). What was made before stays in `data/` and shows again without the keys.
+Login is off (`LOGIN=false` in `.env`), and everything belongs to whoever sits at this computer. With `LOGIN=true` and the keys below, people sign in with Google or GitHub ([Better Auth](https://better-auth.com), `server/login.ts`), and each has a folder of their own in `data/users/` (`server/who.ts`). What was made before stays in `data/` and shows again when login is off.
 
-1. Copy `.env.example` to `.env` and fill in `BETTER_AUTH_SECRET`.
+1. Copy `.env.example` to `.env`, set `LOGIN=true` and fill in `BETTER_AUTH_SECRET`.
 2. Register an app at Google (OAuth client, type web) or GitHub (OAuth app), or both. The callback is `http://127.0.0.1:4320/api/auth/callback/google`, or `/github` at the end.
 
 ### Connectors
