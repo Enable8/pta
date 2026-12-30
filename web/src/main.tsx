@@ -18,6 +18,7 @@ import { Providers } from './providers.tsx';
 import { Models, NewChat } from './pages.tsx';
 import { Skills } from './skills.tsx';
 import { Tools } from './tools.tsx';
+import { Settings } from './wallpaper.tsx';
 
 export function go(path: string): void { history.pushState(null, '', path); dispatchEvent(new PopStateEvent('popstate')); }
 const usePath = () => useSyncExternalStore((changed) => { addEventListener('popstate', changed); return () => removeEventListener('popstate', changed); }, () => location.pathname);
@@ -53,13 +54,14 @@ function Start() {
 }
 function App({ name }: { name: string | null }) {
   const path = usePath(), [, tab, first, second] = path.split('/').map(decodeURIComponent);
-  const { data: chats, reload } = useApi('/chats', chatsShape, 3000);
+  const [settings, setSettings] = useState(false), { data: chats, reload } = useApi('/chats', chatsShape, 3000);
   return (
     <div className="app">
       <nav className="side" aria-label="Main">
         <Link to="/" className="brand"><Mark size={20} />Groundwork</Link>
         <div className="entries"><Link to="/" className="entry" current={!tab}><Icon name="plus" />New project</Link>
-          {TABS.map(([id, name, icon]) => <Link key={id} to={`/${id}`} className="entry" current={tab === id}><Icon name={icon} />{name}</Link>)}</div>
+          {TABS.map(([id, name, icon]) => <Link key={id} to={`/${id}`} className="entry" current={tab === id}><Icon name={icon} />{name}</Link>)}
+          <button type="button" className="entry" aria-haspopup="dialog" onClick={() => setSettings(true)}><Icon name="settings" />Settings</button></div>
         {!!chats?.length && <div className="chats"><h2>Projects</h2>{chats.map((c) => <Project key={c.id} chat={c} current={first === c.id} onDeleted={() => { reload(); if (location.pathname === `/chats/${c.id}`) { go('/'); } }} />)}</div>}
         {name !== null && <div className="account"><span>{name}</span><button type="button" className="soft" onClick={() => void send(IN_APP ? '/app/sign-out' : '/auth/sign-out', {}).then(() => location.assign('/'))}>Sign out</button></div>}
       </nav>
@@ -67,6 +69,8 @@ function App({ name }: { name: string | null }) {
         {tab === 'chats' && first ? <ChatPage key={first} id={first} info={chats?.find((c) => c.id === first)} />
           : tab === 'datasets' ? (first ? <div className="plain"><DatasetBody key={first} name={first} task={second} onTask={(task) => go(`/datasets/${first}${task ? `/${task}` : ''}`)} onBack={() => go('/datasets')} /></div> : <Datasets />)
           : tab === 'graders' ? <Graders name={first} /> : tab === 'models' ? <Models id={first} /> : tab === 'connectors' ? <Connectors id={first} second={second} /> : tab === 'providers' ? <Providers id={first} /> : tab === 'agents' ? <Agents id={first} tab={second} /> : tab === 'skills' ? <Skills id={first} tab={second} /> : tab === 'tools' ? <Tools name={first} /> : <NewChat />}
+        {!tab && <button type="button" className="tool settings-open" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => setSettings(true)}><Icon name="settings" /></button>}
+        {settings && <Settings onClose={() => setSettings(false)} />}
       </div>
     </div>
   );

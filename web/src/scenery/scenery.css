@@ -1,0 +1,23 @@
+/* The wallpapers of the first page. They keep their own light, also when the rest is dark. */
+.home:has(> .world) { display: block; }
+.world { --sky: linear-gradient(#abdafa, #d6effe 34%, #fff4d8 64%, #ffba82 84%); color-scheme: light; position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 100%; overflow: hidden; background: var(--sky); color: #112f49; }
+.world.night { --sky: radial-gradient(ellipse at 18% 105%, #128e91, transparent 50%), linear-gradient(#08142b, #102a47 60%, #104563); color: #fdf6ea; }
+.world.line { --sky: linear-gradient(#fdfdfd 0%, #fff6ec 40%, #ffd9b0 78%); }
+.world canvas { display: block; image-rendering: pixelated; } .world > canvas { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; }
+.intro { width: min(720px, 100% - 32px); margin: 0 auto; padding: clamp(26px, 5.6vh, 76px) 0 10px; }
+.says { position: relative; margin: 0 0 clamp(14px, 2.4vh, 26px); overflow: hidden; } .says canvas { position: absolute; inset: 0; }
+.world .box { color: var(--ink); box-shadow: 0 0 0 1px var(--line-2), 0 10px 30px rgb(0 0 0 / .06); } .world .box:focus-within { box-shadow: 0 0 0 1.5px #191919, 0 10px 30px rgb(0 0 0 / .08); }
+.world .box.is-big textarea { min-height: 52px; } .world .dark-ink { filter: none; } .night .box, .night .box:focus-within { box-shadow: 0 0 0 1px #94e3f6, 0 6px 32px #010c2144; }
+.picks { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 14px; } .picks button { min-height: 36px; padding: 7px 12px; border-radius: 18px; background: #fff; box-shadow: inset 0 0 0 1px var(--line-2); color: #191919; font-weight: 500; white-space: nowrap; transition: box-shadow .12s; } .picks button:hover, .picks button[aria-pressed='true'] { box-shadow: inset 0 0 0 1.5px #191919; } .night .picks button { background: #eef7fc; }
+.apps { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 20px; margin-top: 16px; color: rgb(25 25 25 / .7); font: var(--t-13); } .apps span { display: inline-flex; align-items: center; gap: 7px; } .apps img { width: 17px; height: 17px; object-fit: contain; }
+.night .apps { color: rgb(253 246 234 / .78); } .night .apps img:is([src*='github'], [src*='notion'], [src*='zendesk']) { padding: 2px; border-radius: 4px; background: #fff; }
+.scenery { flex: 1 0 auto; min-height: clamp(270px, 38vh, 470px); }
+.slot { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 12px; background: #fff; box-shadow: 0 0 0 2px #14233c, 0 6px 16px rgb(0 0 0 / .25); opacity: 0; transition: opacity .2s; pointer-events: none; } .slot.on { opacity: 1; } .slot.lock { box-shadow: 0 0 0 3px #35c98a, 0 6px 16px rgb(0 0 0 / .25); } .slot img { width: 26px; height: 26px; object-fit: contain; }
+@media (max-width: 760px) { .scenery { min-height: 225px; } .picks button { min-height: 32px; padding: 5px 10px; font-size: 13px; } .slot { width: 34px; height: 34px; margin: -17px 0 0 -17px; } .slot img { width: 20px; height: 20px; } }
+
+/* the settings: a button on the first page, and a panel that leaves the wallpaper in sight */
+.page { position: relative; } .settings-open { position: absolute; z-index: 5; top: 10px; right: 10px; background: var(--page); } .settings-open:hover { background: linear-gradient(var(--fill-2) 0 0), var(--page); } .page:has(> .home > .world) .settings-open { background: var(--raised); box-shadow: 0 0 0 1px var(--line-2); }
+.sheet:has(.settings) { width: min(400px, 100%); }
+.wallpapers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.wallpapers button { display: grid; gap: 8px; } .wallpapers img, .wallpapers i { width: 100%; aspect-ratio: 16 / 10; border-radius: 10px; object-fit: cover; background: var(--fill); box-shadow: 0 0 0 1px var(--line-2); transition: box-shadow .12s; } .wallpapers button:hover :is(img, i) { box-shadow: 0 0 0 1px var(--ink-3); } .wallpapers [aria-checked='true'] :is(img, i) { box-shadow: 0 0 0 2px var(--ink); }
+.wallpapers span { display: flex; align-items: center; justify-content: space-between; min-height: 20px; }
