@@ -4,10 +4,13 @@ import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import { ROOT } from './files.ts';
+import { ROOT, holdData } from './files.ts';
 import { messageOf } from './shapes.ts';
 
 if (existsSync(join(ROOT, '.env'))) { process.loadEnvFile(join(ROOT, '.env')); }
+// Before the parts below open anything.
+let lock: ReturnType<typeof holdData>;
+try { lock = holdData(); } catch (error) { console.error(messageOf(error)); process.exit(1); }
 const [chats, sets, team, tools, custom, graders, mcp, triggers, training, providers, scores, hubs, find, search, sandboxes, logins, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./team.ts'), import('./tools.ts'), import('./custom.ts'), import('./graders.ts'), import('./mcp.ts'), import('./triggers.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./find.ts'), import('./search.ts'), import('./sandbox.ts'), import('./mcp-login.ts'), import('./shapes.ts')]);
 
 const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'), { headersOf, signInFor } = await import('./app.ts'), trainingServer = (await import('./training-mcp.ts')).handler, { tellEnded, tellOnTheWay, training: inTraining } = await import('./listening.ts');
@@ -150,7 +153,7 @@ setInterval(() => everyone(() => void tellOnTheWay().catch((error: unknown) => c
 setInterval(() => everyone(() => void triggers.tick().catch((error: unknown) => console.error('Triggers:', messageOf(error)))), 60_000);
 
 const server = serve({ fetch: app.fetch, port: PORT, hostname: '127.0.0.1' }, () => console.log(HOME));
-const end = () => { server.close(); void Promise.allSettled([chats.closeAll(), mcp.closeMcp()]).finally(() => process.exit(0)); };
+const end = () => { server.close(); void Promise.allSettled([chats.closeAll(), mcp.closeMcp()]).finally(() => { lock.close(); process.exit(0); }); };
 for (const signal of ['SIGINT', 'SIGTERM'] as const) { process.once(signal, end); }
 // The desktop app holds our input open. It closes with the app, also after a crash, and on Windows, which has no signals.
 if (process.env.GROUNDWORK_APP) { process.stdin.resume().once('end', end); }

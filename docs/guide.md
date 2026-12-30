@@ -8,7 +8,7 @@ The details behind the [README](../README.md).
 npm run app
 ```
 
-`desktop/main.ts` shows `web/` in a window with [Electron](https://electronjs.org). It starts the server itself, on the Node inside Electron, and stops it when it closes. To sign in, the app opens the browser and the server keeps the login for it (`server/app.ts`). Google accepts that only on port 4320, so the app does not open while `npm start` runs.
+`desktop/main.ts` shows `web/` in a window with [Electron](https://electronjs.org). It starts the server itself, on the Node inside Electron, and stops it when it closes. To sign in, the app opens the browser and the server keeps the login for it (`server/app.ts`). That works only on port 4320, which is registered at Google. With login off the app takes another port when 4320 is taken. Only one server at a time works on the same `data/` (`holdData` in `server/files.ts`).
 
 ## Signing in
 

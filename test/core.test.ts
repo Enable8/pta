@@ -9,7 +9,7 @@ process.env.DATA_DIR = DATA;
 delete process.env.PRIME_API_KEY;
 after(() => rmSync(DATA, { recursive: true }));
 const sets = await import('../server/datasets.ts'), { connectors } = await import('../server/mcp.ts');
-const training = await import('../server/training.ts');
+const training = await import('../server/training.ts'), { holdData } = await import('../server/files.ts');
 const { setup } = await import('../server/tools.ts'), { roles } = await import('../server/team.ts');
 
 void test('every connector has a logo, and an address or a question for it', () => {
@@ -19,6 +19,12 @@ void test('every connector has a logo, and an address or a question for it', () 
     for (const name of nango?.tools ?? []) { assert.match(name, /^(get|list|search|query|describe|retrieve-query-more|parameterized-search|execute-wql-query)/, `${id}: ${name}`); }
     assert.match(readFileSync(join(import.meta.dirname, '../connectors/logos', `${id}.svg`), 'utf8'), /<svg/);
   }
+});
+void test('one server at a time works on the data', () => {
+  const lock = holdData();
+  assert.throws(() => holdData(), /already runs on the data/);
+  lock.close();
+  holdData().close();
 });
 void test('every agent names tools that exist', () => { for (const role of roles) { assert.equal(setup(role).tools.length, role.tools.length); } });
 

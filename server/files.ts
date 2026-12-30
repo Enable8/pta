@@ -1,10 +1,23 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Validator } from '@earendil-works/pi-schema';
 import { read } from './shapes.ts';
 
 export const ROOT = resolve(import.meta.dirname, '..');
 export const DATA = resolve(process.env.DATA_DIR ?? join(ROOT, 'data'));
+
+/** Two servers on the same data would do the same work twice. The system lets go of the lock when the server ends, also after a crash. */
+export function holdData(): DatabaseSync {
+  mkdirSync(DATA, { recursive: true });
+  const lock = new DatabaseSync(join(DATA, 'server.lock'));
+  try { lock.exec('BEGIN EXCLUSIVE'); return lock; }
+  catch (error) {
+    lock.close();
+    if (error instanceof Error && error.message === 'database is locked') { throw new Error(`Groundwork already runs on the data in ${DATA}. Stop it, then start again.`, { cause: error }); }
+    throw error;
+  }
+}
 
 /** Null: there is no such file. */
 export const readJson = <T>(path: string, shape: Validator<T>): T | null => (existsSync(path) ? read(shape, JSON.parse(readFileSync(path, 'utf8')), path) : null);
