@@ -41,6 +41,10 @@ What a person changes on these pages lies in `data/team/` as markdown files over
 - **Triggers** start an agent on a schedule, or when a project starts, a dataset or training ends, or a tool is called (`server/triggers.ts`). The chats they start use the model without a question, but everything else that costs money still asks there. They set off no other triggers.
 - `calls.jsonl` has one line per call of a tool: when, which agent, and whether it worked.
 
+## Wallpaper
+
+Settings, in the menu and at the top right of the first page, has the wallpapers of the first page: Lift-off, the same at night, The Local Line, or none. The browser keeps the choice. The pictures are drawn in code (`web/src/scenery/`), and stand still for a person who asks the system for less motion.
+
 ## How it is put together
 
 | Folder | What it is |

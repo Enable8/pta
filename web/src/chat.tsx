@@ -29,7 +29,7 @@ export function Composer({ onSend, onStop, busy = false, hint, big = false, text
   };
   return (
     <form className={big ? 'box is-big' : 'box'} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <textarea ref={area} autoFocus aria-label="Message" rows={big ? 3 : 1} value={text} placeholder={hint} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); } }} />
+      <textarea ref={area} autoFocus aria-label="Message" rows={big ? 2 : 1} value={text} placeholder={hint} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); } }} />
       <div className="box-foot">
         {children}
         {error && <p className="error" role="alert">{error}</p>}

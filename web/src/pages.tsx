@@ -11,18 +11,23 @@ import { Sheet, Title } from './edit.tsx';
 import { Icon } from './icons.tsx';
 import { Link, go } from './main.tsx';
 import { PLACES, PlaceLogo } from './run.tsx';
+import { World, useWallpaper } from './wallpaper.tsx';
 
 const EXAMPLES = ['Read a customer message and say what it is about', 'Tell whether a GitHub commit is malicious', 'A cooking expert that has creative recipe ideas'];
 export function NewChat() {
-  const [model, choose] = useState<string>(), { data: choices } = useApi('/choices', choicesShape);
+  const [model, choose] = useState<string>(), wallpaper = useWallpaper(), { data: choices } = useApi('/choices', choicesShape);
   const [text, set] = useState(''), own = text.trim() !== '' && !EXAMPLES.includes(text);
+  const field = (hint: string) => (
+    <Composer big hint={hint} text={text} setText={set} onSend={async (t) => { const chat = await api('/chats', chatShape, { text: t, model }); go(`/chats/${chat.id}`); }}>
+      {choices && <ChooseModel all={choices} value={model} standard={choices[0]?.id} onChange={choose} />}
+    </Composer>
+  );
+  if (wallpaper) { return <div className="home"><World it={wallpaper} text={text} setText={set}>{field('What should yours do?')}</World></div>; }
   return (
     <div className="home"><div className="home-in">
       <h1>What should a model do for you?</h1>
       <p className="home-lead">The agents compare existing models on your job, build a dataset with you, and train a model of your own on it.</p>
-      <Composer big hint="Describe the job in your own words" text={text} setText={set} onSend={async (t) => { const chat = await api('/chats', chatShape, { text: t, model }); go(`/chats/${chat.id}`); }}>
-        {choices && <ChooseModel all={choices} value={model} standard={choices[0]?.id} onChange={choose} />}
-      </Composer>
+      {field('Describe the job in your own words')}
       <p className={own ? 'examples-name is-off' : 'examples-name'}>Or put in an example</p>
       <ul className={own ? 'examples is-off' : 'examples'}>{EXAMPLES.map((x) => <li key={x}><button type="button" disabled={own} onClick={() => { set(x); document.querySelector('textarea')?.focus(); }}>{x}<Icon name="fill" /></button></li>)}</ul>
     </div></div>

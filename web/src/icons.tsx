@@ -26,6 +26,7 @@ const PATHS = {
   copy: <><rect x="5.6" y="2.6" width="7.8" height="7.8" rx="1.6" /><path d="M10.4 10.4v1.4a1.6 1.6 0 0 1-1.6 1.6H4.2a1.6 1.6 0 0 1-1.6-1.6V7.2a1.6 1.6 0 0 1 1.6-1.6h1.4" /></>,
   code: <path d="M4.8 4.6 1.6 8l3.2 3.4M11.2 4.6 14.4 8l-3.2 3.4M9.2 3.4 6.8 12.6" />,
   pen: <path d="M2.8 13.2l.7-3L10.7 3a1.6 1.6 0 0 1 2.3 2.3l-7.2 7.2zM9.4 4.3l2.3 2.3" />,
+  settings: <><path d="M6.9 3.5L7.0 1.9L9.0 1.9L9.1 3.5L10.4 4.1L11.6 3.0L13.0 4.4L11.9 5.6L12.5 6.9L14.1 7.0L14.1 9.0L12.5 9.1L11.9 10.4L13.0 11.6L11.6 13.0L10.4 11.9L9.1 12.5L9.0 14.1L7.0 14.1L6.9 12.5L5.6 11.9L4.4 13.0L3.0 11.6L4.1 10.4L3.5 9.1L1.9 9.0L1.9 7.0L3.5 6.9L4.1 5.6L3.0 4.4L4.4 3.0L5.6 4.1z" strokeWidth="1.3" /><circle cx="8" cy="8" r="2" strokeWidth="1.3" /></>,
   side: <><rect x="2.4" y="3" width="11.2" height="10" rx="2" /><path d="M6.2 3v10" /></>,
 } satisfies Record<string, ReactNode>;
 export type IconName = keyof typeof PATHS;
