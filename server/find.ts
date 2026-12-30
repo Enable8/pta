@@ -1,23 +1,25 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { Tokenizer } from '@huggingface/tokenizers';
+import { connect, Index, rerankers } from '@lancedb/lancedb';
+import type { Table } from '@lancedb/lancedb';
 import { arr, compile, map, num, obj, str } from '@earendil-works/pi-schema';
 import { DATA } from './files.ts';
-import { findDatasets, findTables, harborSets, isNamed, topTables } from './hubs.ts';
+import { findDatasets, findKaggle, findTables, harborSets, isNamed, topKaggle, topTables } from './hubs.ts';
 import type { Entry } from './hubs.ts';
-import { messageOf, open, read } from './shapes.ts';
-import type { Hub, HubDataset, HubSearch } from './shapes.ts';
+import { messageOf, open, read, strings } from './shapes.ts';
+import type { Hub, HubSearch } from './shapes.ts';
 
 /**
- * A small search engine for the public datasets, on this computer. It asks no language model. Each dataset is kept with its words,
- * for whoever knows what it is called, and with a vector of its meaning, for whoever describes it in other words.
+ * The search for the public datasets, on this computer. It asks no language model. LanceDB keeps each dataset with its words,
+ * for whoever knows what it is called, and with a vector of its meaning, for whoever describes it in other words. It ranks once
+ * by the words (BM25) and once by the meaning, and merges the two lists by rank. What is typed wrong is corrected here, before LanceDB is asked.
  */
-const MOST = 30, MOST_TABLES = 100_000, WEEK = 7 * 86_400_000;
+const MOST = 30, EACH = 50, MOST_TABLES = 100_000, WEEK = 7 * 86_400_000, HUBS: ReadonlyArray<Hub> = ['huggingface', 'harbor', 'kaggle'], HOME_INDEX = join(DATA, 'search');
+/** LanceDB reads a table through a buffer of 2 GB at most, and fills much of it in each search by meaning. With 8 MB a search takes a few milliseconds more and the app some 150 MB less. */
+process.env['LANCE_DEFAULT_IO_BUFFER_SIZE'] ??= String(8 * 1024 * 1024);
 /** A word in fewer datasets than this may be misspelled, and only a word in more can be what was meant. */
 const COMMON = 20;
-/** A dataset scores how close its meaning is, from -1 to 1, plus up to `WORDS` for the words it holds. Below the floor it does not fit. */
-const WORDS = 0.5, FLOOR = 0.45;
 const STOP = new Set('a an the of for to in on at by and or with from about me my i we you give get find show want need all any some that which are is be it its this these those related dataset datasets data please can could would like looking search'.split(' '));
 
 /** potion-base-8M by Minish, MIT license: one vector for each piece of a word, and a text is their mean. So it needs no neural network, only 30 MB that are fetched once. */
@@ -34,7 +36,7 @@ async function fileOf(name: string): Promise<Buffer> {
   return readFileSync(path);
 }
 let model: Promise<Embed> | null = null;
-function embedder(): Promise<Embed> {
+export function embedder(): Promise<Embed> {
   model ??= (async () => {
     const [file, words] = await Promise.all([fileOf('model.safetensors'), fileOf('tokenizer.json')]);
     // A safetensors file: the length of a description, the description, then the numbers.
@@ -51,58 +53,75 @@ function embedder(): Promise<Embed> {
   return model;
 }
 
-function create() {
-  mkdirSync(DATA, { recursive: true });
-  const db = new DatabaseSync(join(DATA, 'search.sqlite'));
-  db.exec(`create table if not exists sets (n integer primary key, hub text not null, id text not null, description text not null, facts text not null, vector blob not null, at integer not null, unique (hub, id));
-    create virtual table if not exists words using fts5(name, description, more, content = '', contentless_delete = 1, tokenize = 'unicode61');
-    create virtual table if not exists vocabulary using fts5vocab(words, 'row');
-    create table if not exists listed (hub text primary key, at integer not null);`);
-  return {
-    db,
-    save: db.prepare('insert into sets (hub, id, description, facts, vector, at) values (?, ?, ?, ?, ?, ?) on conflict (hub, id) do update set description = excluded.description, facts = excluded.facts, vector = excluded.vector, at = excluded.at returning n'),
-    index: db.prepare('insert or replace into words (rowid, name, description, more) values (?, ?, ?, ?)'),
-    gone: db.prepare('delete from words where rowid in (select n from sets where hub = ? and at < ?)'), forget: db.prepare('delete from sets where hub = ? and at < ?'),
-    vectors: db.prepare('select n, vector from sets where hub = ? order by n'), set: db.prepare('select id, description, facts from sets where n = ?'),
-    match: db.prepare('select w.rowid n from words w join sets s on s.n = w.rowid where words match ? and s.hub = ?'),
-    known: db.prepare('select doc from vocabulary where term = ?'), common: db.prepare('select term, doc from vocabulary where doc >= ?'),
-    listed: db.prepare("select at from listed where hub = 'huggingface'"), list: db.prepare("insert or replace into listed (hub, at) values ('huggingface', ?)"),
-  };
+type Row = { id: string; description: string; facts: string; text: string; vector: Array<number>; at: number };
+const rowsShape = compile(arr(obj({ id: str(), description: str(), facts: str(), text: str() }, open))), idsShape = compile(arr(obj({ id: str() }, open)));
+async function create() {
+  mkdirSync(HOME_INDEX, { recursive: true });
+  const db = await connect(HOME_INDEX), names = new Set(await db.tableNames()), tables = new Map<Hub, Table>();
+  for (const hub of HUBS) { if (names.has(hub)) { tables.set(hub, await db.openTable(hub)); } }
+  return { db, tables, merge: await rerankers.RRFReranker.create() };
 }
 let index: ReturnType<typeof create> | null = null;
 const kept = () => (index ??= create());
-/** What a search needs of all datasets at once. Read again after a change. */
-const held = new Map<Hub, { rows: Int32Array; vectors: Int8Array }>();
+let writing: Promise<unknown> = Promise.resolve();
+/** One change of the index at a time. */
+function write<T>(change: () => Promise<T>): Promise<T> { const next = writing.then(change, change); writing = next.catch(() => null); return next; }
+
+/** What is known of a hub beside its table: when all of it was read, and in how many of its datasets each word is, for the spelling. */
+const noteShape = compile(obj({ at: num(), words: map(num()) }, open)), notes = new Map<Hub, { at: number; words: Map<string, number> }>();
+function note(hub: Hub): { at: number; words: Map<string, number> } {
+  let it = notes.get(hub);
+  if (!it) {
+    const path = join(HOME_INDEX, `${hub}.json`), saved = existsSync(path) ? read(noteShape, JSON.parse(readFileSync(path, 'utf8')), 'The notes of the search') : { at: 0, words: {} };
+    it = { at: saved.at, words: new Map(Object.entries(saved.words)) }; notes.set(hub, it);
+  }
+  return it;
+}
 let vocabulary: Map<string, number> | null = null;
 
-/** Of `more` every word is found, but only its start counts for the meaning: a long text is about everything. */
-function put(hub: Hub, sets: ReadonlyArray<Entry>, embed: Embed, at = Date.now()): void {
-  const { db, save, index: words } = kept();
-  db.exec('begin');
-  try {
-    for (const { it, more } of sets) {
-      const name = it.id.replaceAll(/([a-z])([A-Z])/g, '$1 $2').replaceAll(/[^\p{L}\p{N}]+/gu, ' '), vector = Int8Array.from(embed(`${name}. ${it.description}. ${more.slice(0, 600)}`), (v) => Math.round(v * 127));
-      words.run(Number(save.get(hub, it.id, it.description, JSON.stringify(it.facts), new Uint8Array(vector.buffer), at)?.['n']), name, it.description, more);
-    }
-    db.exec('commit');
-  } catch (error) { db.exec('rollback'); throw error; }
-  held.delete(hub); vocabulary = null;
+/** Of `more` every word is found, but only its start counts for the meaning: a long text is about everything. `words` counts in how many datasets each word is. */
+function put(hub: Hub, sets: ReadonlyArray<Entry>, embed: Embed, words?: Map<string, number>, at = Date.now()): Promise<void> {
+  return write(async () => {
+    const { db, tables } = await kept(), table = tables.get(hub);
+    const rows: Array<Row> = [...new Map(sets.map((entry) => [entry.it.id, entry])).values()].map(({ it, more }) => {
+      const name = it.id.replaceAll(/([a-z])([A-Z])/g, '$1 $2').replaceAll(/[^\p{L}\p{N}]+/gu, ' '), text = `${name}. ${it.description}. ${more}`;
+      for (const word of new Set(words ? text.toLowerCase().match(/[\p{L}\p{N}]+/gu) : [])) { words?.set(word, (words.get(word) ?? 0) + 1); }
+      return { id: it.id, description: it.description, facts: JSON.stringify(it.facts), text, vector: Array.from(embed(`${name}. ${it.description}. ${more.slice(0, 600)}`)), at };
+    });
+    if (rows.length === 0) { return; }
+    if (table) { await table.mergeInsert('id').whenMatchedUpdateAll().whenNotMatchedInsertAll().execute(rows); return; }
+    const made = await db.createTable(hub, rows, { mode: 'overwrite' });
+    // What comes after the index is made is found as well, and joins it in `settle`.
+    await made.createIndex('text', { config: Index.fts() });
+    tables.set(hub, made);
+  });
 }
-/** What the hub does not list any more. */
-function drop(hub: Hub, before: number): void { kept().gone.run(hub, before); kept().forget.run(hub, before); held.delete(hub); vocabulary = null; }
+/** After all of a hub was read: what it does not list any more goes, and its words are kept for the spelling. */
+function settle(hub: Hub, start: number, words: Map<string, number>): Promise<void> {
+  return write(async () => {
+    const table = (await kept()).tables.get(hub), path = join(HOME_INDEX, `${hub}.json`);
+    if (!table) { return; }
+    await table.delete(`at < ${start}`);
+    // Three times: the first makes one file of the new rows and adds them to the index of words, the second joins that file with the rest, and only the third finds all before it old, and removes it.
+    await table.optimize(); await table.optimize(); await table.optimize({ cleanupOlderThan: new Date() });
+    writeFileSync(`${path}.tmp`, JSON.stringify({ at: start, words: Object.fromEntries(words) })); renameSync(`${path}.tmp`, path);
+    notes.set(hub, { at: start, words }); vocabulary = null;
+  });
+}
 
-let listing: Promise<void> | null = null, tried = 0;
-/** Reads the most downloaded tables of Hugging Face into the index, and again after a week. It takes a minute, and no search waits for it. */
-export function listTables(): Promise<void> {
-  const start = Date.now();
-  if (listing || start - tried < 600_000 || start - Number(kept().listed.get()?.['at'] ?? 0) < WEEK) { return listing ?? Promise.resolve(); }
-  tried = start;
-  listing = (async () => {
-    const embed = await embedder();
-    for await (const page of topTables(MOST_TABLES)) { put('huggingface', page, embed); }
-    drop('huggingface', start); kept().list.run(start);
-  })().finally(() => { listing = null; });
-  return listing;
+const TOP = { huggingface: () => topTables(MOST_TABLES), kaggle: topKaggle }, listing = new Map<Hub, Promise<void>>(), tried = new Map<Hub, number>();
+/** Reads the most downloaded tables of Hugging Face, or the most voted datasets of Kaggle, into the index, and again after a week. It takes minutes, and no search waits for it. */
+export function listTop(hub: keyof typeof TOP): Promise<void> {
+  const start = Date.now(), running = listing.get(hub);
+  if (running || start - (tried.get(hub) ?? 0) < 600_000 || start - note(hub).at < WEEK) { return running ?? Promise.resolve(); }
+  tried.set(hub, start);
+  const next = (async () => {
+    const embed = await embedder(), words = new Map<string, number>();
+    for await (const page of TOP[hub]()) { await put(hub, page, embed, words); }
+    await settle(hub, start, words);
+  })().finally(() => { listing.delete(hub); });
+  listing.set(hub, next);
+  return next;
 }
 
 /** How many letters to add, drop, change or swap to get from one word to the other. Counts no further than `most`. */
@@ -121,61 +140,61 @@ function distance(a: string, b: string, most: number): number {
 }
 /** A word that the index hardly knows becomes the closest one that it knows well: rather one with the same first letter, then the more common one. */
 function spelled(word: string): string {
-  const known = Number(kept().known.get(word)?.['doc'] ?? 0), most = word.length < 8 ? 1 : 2;
+  if (!vocabulary) { vocabulary = new Map(); for (const hub of HUBS) { for (const [term, sets] of note(hub).words) { vocabulary.set(term, (vocabulary.get(term) ?? 0) + sets); } } }
+  const known = vocabulary.get(word) ?? 0, most = word.length < 8 ? 1 : 2;
   if (word.length < 4 || /\d/.test(word) || known >= COMMON) { return word; }
-  vocabulary ??= new Map(kept().common.all(COMMON).map((row) => [String(row['term']), Number(row['doc'])]));
   let best = word, least = Infinity, often = 0;
   for (const [term, docs] of vocabulary) {
-    if (docs < known * 50 || Math.abs(term.length - word.length) > most) { continue; }
+    if (docs < COMMON || docs < known * 50 || Math.abs(term.length - word.length) > most) { continue; }
     const letters = distance(word, term, most), far = 2 * letters + Number(term[0] !== word[0]);
     if (letters <= most && (far < least || (far === least && docs > often))) { best = term; least = far; often = docs; }
   }
   return best;
 }
-/** A long word also finds its other endings, a short one only its plural. */
-const forms = (word: string): string => (word.length > 5 ? `"${word.replace(/(ies|es|s|y)$/, '')}"*` : `"${word}" OR "${word.endsWith('s') ? word.slice(0, -1) : `${word}s`}"`);
 
-const factsShape = compile(arr(str()));
-function look(hub: Hub, typed: ReadonlyArray<string>, words: ReadonlyArray<string>, embed: Embed): Array<HubDataset> {
-  const about = embed(words.join(' ')), size = about.length, { match, set } = kept();
-  let all = held.get(hub);
-  if (!all) {
-    const found = kept().vectors.all(hub), rows = new Int32Array(found.length), vectors = new Int8Array(found.length * size);
-    found.forEach((row, at) => { const vector = row['vector']; rows[at] = Number(row['n']); if (ArrayBuffer.isView(vector) && vector.byteLength === size) { vectors.set(new Int8Array(vector.buffer, vector.byteOffset, size), at * size); } });
-    all = { rows, vectors }; held.set(hub, all);
-  }
-  // A rare word says more than a common one.
-  const { rows, vectors } = all, cover = new Map<number, number>();
-  let whole = 0;
-  words.forEach((word, at) => {
-    // What was typed is looked for as well: it may be a name.
-    const found = match.all(typed[at] === word ? forms(word) : `${forms(word)} OR "${typed[at]}"`, hub), worth = Math.log(1 + rows.length / (found.length + 1));
-    whole += worth;
-    for (const row of found) { const n = Number(row['n']); cover.set(n, (cover.get(n) ?? 0) + worth); }
-  });
-  const fitting: Array<{ n: number; score: number }> = [];
-  for (let at = 0; at < rows.length; at++) {
-    let close = 0;
-    for (let k = 0, from = at * size; k < size; k++) { close += vectors[from + k] * about[k]; }
-    const score = close / 127 + (WORDS * (cover.get(rows[at]) ?? 0)) / (whole || 1);
-    if (score >= FLOOR) { fitting.push({ n: rows[at], score }); }
-  }
-  return fitting.sort((a, b) => b.score - a.score).slice(0, MOST).flatMap(({ n }) => { const row = set.get(n); return row ? [{ hub, id: String(row['id']), description: String(row['description']), facts: read(factsShape, JSON.parse(String(row['facts'])), 'The index') }] : []; });
+/** Those that the index does not hold yet. */
+async function unknown(hub: Hub, sets: ReadonlyArray<Entry>): Promise<Array<Entry>> {
+  const table = (await kept()).tables.get(hub);
+  if (!table || sets.length === 0) { return [...sets]; }
+  const rows: Array<unknown> = await table.query().where(`id in (${sets.map(({ it }) => `'${it.id.replaceAll("'", "''")}'`).join(', ')})`).select(['id']).toArray(), held = new Set(read(idsShape, rows, 'The index').map((row) => row.id));
+  return sets.filter(({ it }) => !held.has(it.id));
+}
+/** The 50 best by the words and the 50 closest in meaning, merged by their ranks in the two lists. A rank says nothing beside another hub, so `fits` adds the share of the words that a dataset has to the closeness of its meaning. */
+async function look(hub: Hub, text: string, wanted: ReadonlyArray<string>, embed: Embed): Promise<Pick<HubSearch, 'found' | 'fits'>> {
+  const about = embed(wanted.join(' '));
+  const { tables, merge } = await kept(), table = tables.get(hub);
+  if (!table) { return { found: [], fits: [] }; }
+  // Every column comes back, because LanceDB warns on each search that names its columns.
+  const words = table.query().fullTextSearch(text, { columns: 'text' });
+  // A request of words that the model does not know has no meaning to be close to.
+  const rows: Array<unknown> = await (about.some((part) => part !== 0) ? words.nearestTo(about).distanceType('cosine').rerank(merge) : words).limit(EACH).toArray();
+  const best = read(rowsShape, rows.slice(0, MOST), 'The index');
+  return {
+    found: best.map((row) => ({ hub, id: row.id, description: row.description, facts: read(strings, JSON.parse(row.facts), 'The index') })),
+    fits: best.map((row) => { const held = row.text.toLowerCase(); return embed(row.text).reduce((sum, v, k) => sum + v * about[k], 0) + wanted.filter((word) => held.includes(word)).length / wanted.length; }),
+  };
 }
 
-let harborIndexed = -1;
+let harbor = { changes: -1, indexed: Promise.resolve() };
 /** `searched` says what was looked for when that differs from what was typed. */
 export async function searchDatasets(hub: Hub, text: string): Promise<HubSearch> {
   const wanted = text.trim(), typed = (wanted.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !STOP.has(word));
-  void listTables().catch((error: unknown) => console.error('[find]', messageOf(error)));
-  if (!typed.length || isNamed(wanted)) { return { searched: [], found: await findDatasets(hub, wanted) }; }
+  // Kaggle is read only once somebody searches it, because that starts its program 500 times. The import page asks it for the first text that is typed.
+  for (const top of hub === 'kaggle' ? ['huggingface', 'kaggle'] as const : ['huggingface'] as const) { void listTop(top).catch((error: unknown) => console.error('[find]', messageOf(error))); }
+  if (!typed.length || isNamed(wanted)) { const found = await findDatasets(hub, wanted); return { searched: [], found, fits: found.map((d) => Number(d.id.toLowerCase() === wanted.toLowerCase())) }; }
   const embed = await embedder();
   if (hub === 'harbor') {
-    const { changes, sets } = await harborSets(), at = Date.now();
-    if (changes !== harborIndexed) { put(hub, sets, embed, at); drop(hub, at); harborIndexed = changes; }
+    const { changes, sets } = await harborSets(), start = Date.now(), words = new Map<string, number>();
+    if (changes !== harbor.changes) { harbor = { changes, indexed: put(hub, sets, embed, words, start).then(() => settle(hub, start, words)) }; harbor.indexed.catch(() => { harbor.changes = -1; }); }
+    await harbor.indexed;
   }
   const words = typed.map(spelled), searched = words.join(' ');
-  // The index holds only the tables that are downloaded most. Hugging Face itself finds others, by the words in their names.
-  if (hub === 'huggingface') { put(hub, (await Promise.all([...new Set([searched, ...words.slice(0, 3)])].map((word) => findTables(word).catch(() => [])))).flat(), embed); }
-  return { searched: searched === wanted.toLowerCase() ? [] : [searched], found: look(hub, typed, words, embed) };
+  // The index holds only what a hub lists first. The hub itself finds others, Hugging Face by the words in their names, and they are kept. Kaggle is asked once, because its program takes a second to answer.
+  if (hub !== 'harbor') {
+    const asked = hub === 'kaggle' ? [findKaggle(searched)] : [...new Set([searched, ...words.slice(0, 3)])].map((word) => findTables(word));
+    const others = await unknown(hub, (await Promise.all(asked.map((answer) => answer.catch(() => [])))).flat());
+    if (others.length) { await put(hub, others, embed); }
+  }
+  // What was typed is looked for as well: it may be a name.
+  return { searched: searched === wanted.toLowerCase() ? [] : [searched], ...await look(hub, [...new Set([...words, ...typed])].join(' '), words, embed) };
 }

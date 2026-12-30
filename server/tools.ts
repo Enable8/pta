@@ -112,7 +112,7 @@ async function recordsFor(api: Api, context: Ctx, dataset: string, sources: Read
 
 const dataset = str({ description: 'Name of the dataset' });
 const not_in = opt(str({ description: 'Another dataset. What stands behind its rows or tasks is skipped. Name the benchmark here when you build training data' }));
-const listDatasetsTool = defineTool({ name: 'list_local_datasets', description: 'The datasets in Groundwork: those built here, and public ones that were added. To search Hugging Face or Harbor Hub, use find_datasets.', parameters: obj({}), replay: 'safe', async execute() { return show(listDatasets()); } });
+const listDatasetsTool = defineTool({ name: 'list_local_datasets', description: 'The datasets in Groundwork: those built here, and public ones that were added. To search Hugging Face, Harbor Hub or Kaggle, use find_datasets.', parameters: obj({}), replay: 'safe', async execute() { return show(listDatasets()); } });
 const createDatasetTool = defineTool({
   name: 'create_dataset', description: 'Create an empty dataset. "table" holds rows with columns. "harbor" holds RL tasks in the Harbor format.',
   parameters: obj({ name: str({ description: 'Lowercase letters, digits and hyphens' }), kind: oneOf(['table', 'harbor']), description: str({ description: 'One plain sentence' }) }),
@@ -133,9 +133,9 @@ const profileDataset = defineTool({
   async execute({ dataset }) { await ready(dataset); return say(profile(dataset)); },
 });
 
-const hub = oneOf(['huggingface', 'harbor'], { description: 'huggingface has tables, harbor has RL tasks' });
+const hub = oneOf(['huggingface', 'harbor'], { description: 'huggingface has tables, harbor has RL tasks' }), searched = oneOf(['huggingface', 'harbor', 'kaggle'], { description: 'huggingface and kaggle have tables, harbor has RL tasks' });
 const findDatasetsTool = defineTool({
-  name: 'find_datasets', description: 'Search the public datasets of Hugging Face or Harbor Hub, by meaning as well as by words. Spelling is corrected, and `searched` says to what. The closest come first, and not every one fits, so judge them by their description. The words you search for leave this computer, so never put in anything from the records.', parameters: obj({ hub, text: str({ description: 'What the person looks for, a name or a link' }) }), replay: 'safe',
+  name: 'find_datasets', description: 'Search the public datasets of Hugging Face, Harbor Hub or Kaggle, by meaning as well as by words. Spelling is corrected, and `searched` says to what. The closest come first, and not every one fits, so judge them by their description. Of Kaggle only the title is known, and import_dataset does not take its datasets: give the person the link https://www.kaggle.com/datasets/ with the id. The words you search for leave this computer, so never put in anything from the records.', parameters: obj({ hub: searched, text: str({ description: 'What the person looks for, a name or a link' }) }), replay: 'safe',
   async execute({ hub, text }) { const { searched, found } = await searchDatasets(hub, text); return show({ searched, found: found.map((d) => short({ ...d }, 300)) }); },
 });
 const importDatasetTool = defineTool({

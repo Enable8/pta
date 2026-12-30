@@ -9,7 +9,15 @@ writeFileSync(join(DATA, 'harbor'), `#!/bin/bash
 if [ "$1" = dataset ]; then echo '[{"name":"org/letters","version":"a","description":"","task_count":3},{"name":"org/other","version":"b","description":"Chess","task_count":2}]'; exit; fi
 case "$3" in org/letters) echo '{"readme":"# Finds phishing"}';; *) echo '{"readme":null}';; esac
 `);
-chmodSync(join(DATA, 'harbor'), 0o755);
+// Kaggle lists two datasets as the most voted, and its own search knows one more.
+writeFileSync(join(DATA, 'kaggle'), `#!/bin/bash
+case "$*" in
+  *"-p 1 "*) echo '[{"ref":"post/letters","title":"Spam mail","size":900,"downloadCount":1},{"ref":"games/kings","title":"Chess openings","size":2459923,"downloadCount":1200}]';;
+  *--search=rare*) echo 'Warning: a newer version exists'; echo '[{"ref":"rare/chess-games","title":"Chess","size":236567123465,"downloadCount":7}]';;
+  *) echo 'No datasets found';;
+esac
+`);
+for (const program of ['harbor', 'kaggle']) { chmodSync(join(DATA, program), 0o755); }
 Object.assign(process.env, { DATA_DIR: DATA, PATH: `${DATA}:${process.env.PATH}` });
 after(() => rmSync(DATA, { recursive: true, force: true }));
 
@@ -21,35 +29,52 @@ mkdirSync(join(DATA, 'potion-base-8M'));
 writeFileSync(join(DATA, 'potion-base-8M/model.safetensors'), Buffer.concat([length, head, Buffer.from(new Float32Array(Object.values(MEANS).flat()).buffer)]));
 writeFileSync(join(DATA, 'potion-base-8M/tokenizer.json'), JSON.stringify({ version: '1.0', added_tokens: [], normalizer: { type: 'BertNormalizer', clean_text: true, handle_chinese_chars: true, strip_accents: null, lowercase: true }, pre_tokenizer: { type: 'BertPreTokenizer' }, post_processor: null, decoder: null,
   model: { type: 'WordPiece', unk_token: '[UNK]', continuing_subword_prefix: '##', max_input_chars_per_word: 100, vocab: Object.fromEntries(Object.keys(MEANS).map((word, n) => [word, n])) } }));
-const { listTables, searchDatasets } = await import('../server/find.ts'), { findDatasets } = await import('../server/hubs.ts');
+const { listTop, searchDatasets } = await import('../server/find.ts'), { findDatasets, pointTo } = await import('../server/hubs.ts');
 
 /** Hugging Face: 25 tables that it lists as the most downloaded, and one more that only a search for a word in its name finds. */
 const listed = [...Array.from({ length: 25 }, (_, n) => ({ id: `post/SpamMail_${n}`, description: 'Spam and phishing mail', tags: ['license:mit'] })), { id: 'games/openings', description: 'Chess', tags: [] }];
 const face = async (url: string | URL | Request) => { const word = new URL(String(url)).searchParams.get('search'); return Response.json(word === null ? listed : [...listed, { id: 'rare/spam-letters', tags: [] }].filter((d) => d.id.toLowerCase().includes(word.toLowerCase()))); };
-const ids = async (hub: 'huggingface' | 'harbor', text: string) => (await searchDatasets(hub, text)).found.map((d) => d.id);
+const ids = async (hub: 'huggingface' | 'harbor' | 'kaggle', text: string) => (await searchDatasets(hub, text)).found.map((d) => d.id);
 
 void test('a search finds by words with their spelling corrected, by meaning, and what only Hugging Face knows', async (t) => {
   t.mock.method(globalThis, 'fetch', face);
-  await listTables();
+  await listTop('huggingface');
   const { searched, found } = await searchDatasets('huggingface', 'give me all the spma mial');
-  assert.deepEqual(searched, ['spam mail']); assert.equal(found.length, 26); assert.ok(!found.some((d) => d.id === 'games/openings'));
-  assert.deepEqual(found[0], { hub: 'huggingface', id: 'post/SpamMail_0', description: 'Spam and phishing mail', facts: ['License mit'] });
+  // Everything comes back, the closest first: what fits neither by a word nor by its meaning is last.
+  assert.deepEqual(searched, ['spam mail']); assert.equal(found.length, 27); assert.equal(found.at(-1)?.id, 'games/openings');
+  assert.deepEqual(found.find((d) => d.id === 'post/SpamMail_0'), { hub: 'huggingface', id: 'post/SpamMail_0', description: 'Spam and phishing mail', facts: ['License mit'] });
   // No table has the word "junk", so these are found by what it means.
-  assert.equal((await ids('huggingface', 'junk')).length, 26); assert.ok((await ids('huggingface', 'spam')).includes('rare/spam-letters'));
-  assert.deepEqual(await ids('huggingface', 'chess'), ['games/openings']); assert.deepEqual(await ids('huggingface', 'weather'), []);
+  assert.equal((await ids('huggingface', 'junk')).at(-1), 'games/openings'); assert.ok((await ids('huggingface', 'spam')).includes('rare/spam-letters'));
+  // "Spams" finds "spam", and a word that the model does not know finds only what holds it.
+  assert.equal((await ids('huggingface', 'chess'))[0], 'games/openings'); assert.equal((await ids('huggingface', 'spams')).at(-1), 'games/openings'); assert.deepEqual(await ids('huggingface', 'weather'), []);
   // "Mail" is common and "spam" is one letter away, so a word that the index knows a little is still taken for it.
   assert.deepEqual((await searchDatasets('huggingface', 'spam')).searched, []); assert.deepEqual((await searchDatasets('huggingface', 'span')).searched, ['spam']);
 });
 void test('a name or a link is not searched for, and stays as it is', async (t) => {
   const asked: Array<string> = [];
   t.mock.method(globalThis, 'fetch', async (url: string | URL | Request) => { asked.push(new URL(String(url)).search); return face(url); });
-  assert.deepEqual(await searchDatasets('huggingface', 'post/SpamMail_3'), { searched: [], found: [{ hub: 'huggingface', id: 'post/SpamMail_3', description: 'Spam and phishing mail', facts: ['License mit'] }] });
+  assert.deepEqual(await searchDatasets('huggingface', 'post/SpamMail_3'), { searched: [], found: [{ hub: 'huggingface', id: 'post/SpamMail_3', description: 'Spam and phishing mail', facts: ['License mit'] }], fits: [1] });
   assert.equal(asked.length, 1); assert.match(asked[0], /search=post%2FSpamMail_3/);
 });
 void test('Harbor Hub is searched in its READMEs too, without asking anybody', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => { throw new Error('Harbor Hub was searched on the web.'); });
   await findDatasets('harbor', '');
   for (let left = 100; left && !existsSync(join(DATA, 'harbor-readmes.json')); left--) { await new Promise((done) => { setTimeout(done, 20); }); }
-  assert.deepEqual(await searchDatasets('harbor', 'phising'), { searched: ['phishing'], found: [{ hub: 'harbor', id: 'org/letters', description: 'Finds phishing', facts: ['3 tasks'] }] });
-  assert.deepEqual(await ids('harbor', 'junk mail'), ['org/letters']); assert.deepEqual(await ids('harbor', 'chess'), ['org/other']);
+  const { searched, found } = await searchDatasets('harbor', 'phising');
+  assert.deepEqual(searched, ['phishing']); assert.deepEqual(found, [{ hub: 'harbor', id: 'org/letters', description: 'Finds phishing', facts: ['3 tasks'] }, { hub: 'harbor', id: 'org/other', description: 'Chess', facts: ['2 tasks'] }]);
+  assert.deepEqual(await ids('harbor', 'junk mail'), ['org/letters', 'org/other']); assert.deepEqual(await ids('harbor', 'chess'), ['org/other', 'org/letters']);
+});
+void test('Kaggle is read through its program: the most voted for the index, and its own search for the rest', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('Kaggle was searched on the web.'); });
+  await listTop('kaggle');
+  // Only a title is known, so that is the description. No dataset has the word "junk".
+  const junk = await searchDatasets('kaggle', 'junk');
+  assert.deepEqual(junk.searched, []); assert.deepEqual(junk.found, [{ hub: 'kaggle', id: 'post/letters', description: 'Spam mail', facts: ['1 KB', '1 download'] }, { hub: 'kaggle', id: 'games/kings', description: 'Chess openings', facts: ['2 MB', '1,200 downloads'] }]);
+  // The numbers are comparable between hubs: here closeness of meaning alone.
+  assert.ok(junk.fits[0] > 0.5 && junk.fits[1] < 0.1);
+  const { found } = await searchDatasets('kaggle', 'rare chess');
+  assert.deepEqual(found.find((d) => d.id === 'rare/chess-games'), { hub: 'kaggle', id: 'rare/chess-games', description: 'Chess', facts: ['236.6 GB', '7 downloads'] }); assert.equal(found.length, 3);
+  // A link leads to Kaggle from every hub, and nothing is imported from there.
+  assert.deepEqual((await findDatasets('huggingface', 'https://www.kaggle.com/datasets/rare/chess-games')).map((d) => d.id), ['rare/chess-games']);
+  await assert.rejects(pointTo('kaggle', 'rare/chess-games'), /cannot be imported/);
 });

@@ -13,7 +13,7 @@ import { anObject, fieldIn, json, messageOf, open, read, stringIn } from './shap
 import type { Dataset, From, Hub, HubDataset, JsonObject, JsonValue, Part, Row } from './shapes.ts';
 
 /**
- * Public datasets, from Hugging Face as tables and from Harbor Hub as tasks. Neither needs a login. A dataset here is only
+ * Public datasets, from Hugging Face as tables and from Harbor Hub as tasks. Neither needs a login. Kaggle is searched too, but nothing is imported from it. A dataset here is only
  * a pointer to one version. What it holds is read when it is needed: rows into memory, tasks into a folder that goes with the server.
  */
 const MOST_ROWS = 10_000, MOST_BYTES = 50_000_000, MOST_READ = 50_000_000, MOST_FILES = 20, MOST_TASKS = 1000, FOUND = 30;
@@ -22,8 +22,8 @@ const amount = (n: number) => n.toLocaleString('en-US');
 
 /** Takes a link to a dataset as well as its name. */
 function named(hub: Hub, text: string): { hub: Hub; id: string } {
-  const face = /huggingface\.co\/datasets\/([\w.-]+(?:\/[\w.-]+)?)/.exec(text), harbor = /hub\.harborframework\.com\/(?:orgs\/([\w.-]+)\/datasets|datasets\/([\w.-]+))\/([\w.-]+)/.exec(text);
-  return face ? { hub: 'huggingface', id: face[1] } : harbor ? { hub: 'harbor', id: `${harbor[1] ?? harbor[2]}/${harbor[3]}` } : { hub, id: text.trim() };
+  const face = /huggingface\.co\/datasets\/([\w.-]+(?:\/[\w.-]+)?)/.exec(text), harbor = /hub\.harborframework\.com\/(?:orgs\/([\w.-]+)\/datasets|datasets\/([\w.-]+))\/([\w.-]+)/.exec(text), kaggle = /kaggle\.com\/datasets\/([\w.-]+\/[\w.-]+)/.exec(text);
+  return face ? { hub: 'huggingface', id: face[1] } : kaggle ? { hub: 'kaggle', id: kaggle[1] } : harbor ? { hub: 'harbor', id: `${harbor[1] ?? harbor[2]}/${harbor[3]}` } : { hub, id: text.trim() };
 }
 /** Whether this is the link or the full name of one dataset, and not a search. */
 export const isNamed = (text: string): boolean => /^(https?:\/\/\S+|[\w.-]+\/[\w.-]+)$/.test(text);
@@ -31,13 +31,14 @@ export async function findDatasets(hub: Hub, text: string): Promise<Array<HubDat
   const wanted = named(hub, text);
   // The import page opens on Hugging Face, so the slow list of Harbor Hub is on its way before anyone asks for it.
   void tasksListed().catch(() => null);
-  return wanted.hub === 'huggingface' ? (await findTables(wanted.id)).map(({ it }) => it) : findTasks(wanted.id);
+  return wanted.hub === 'harbor' ? findTasks(wanted.id) : (await (wanted.hub === 'kaggle' ? findKaggle : findTables)(wanted.id)).map(({ it }) => it);
 }
 export type Pointer = Omit<Dataset, 'created' | 'from'> & { from: From };
 /** Fixes the newest version, and reads it once to see that it can be read. */
 export async function pointTo(hub: Hub, text: string, part?: string): Promise<Pointer> {
   const wanted = named(hub, text);
   if (!/^[\w.-]+(\/[\w.-]+)?$/.test(wanted.id) || wanted.id.startsWith('-')) { throw new Error('Name the dataset as owner/name, or give the link to it.'); }
+  if (wanted.hub === 'kaggle') { throw new Error(`A dataset of Kaggle cannot be imported. It is at https://www.kaggle.com/datasets/${wanted.id}`); }
   return wanted.hub === 'huggingface' ? pointToTable(wanted.id, part) : pointToTasks(wanted.id);
 }
 
@@ -190,6 +191,33 @@ function topColumns({ schema }: FileMetaData): Array<string> {
   const skip = (at: number): number => { let next = at + 1; for (let n = 0; n < (schema[at].num_children ?? 0); n++) { next = skip(next); } return next; };
   for (let at = 1; at < schema.length; at = skip(at)) { names.push(schema[at].name); }
   return names;
+}
+
+// Kaggle, through the program kaggle with the login of its owner
+
+const kaggleShape = compile(arr(obj({ ref: str(), title: str(), size: num(), downloadCount: num() }, open)));
+const sized = (bytes: number) => (bytes < 1e6 ? `${Math.ceil(bytes / 1e3)} KB` : bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${amount(Math.round(bytes / 1e8) / 10)} GB`);
+/** Twenty datasets. The program says of each its title, its size and how often it was downloaded, but not its description, tags or license. */
+async function kaggleSets(...which: ReadonlyArray<string>): Promise<Array<Entry>> {
+  const { code, out } = await run('kaggle', ['datasets', 'list', ...which, '--format', 'json'], { minutes: 1 });
+  if (code !== 0) { throw new Error(`Kaggle cannot be read with its program "kaggle": ${out.slice(-300)}`); }
+  if (out.includes('No datasets found')) { return []; }
+  const found = read(kaggleShape, JSON.parse(out.slice(out.indexOf('['), out.lastIndexOf(']') + 1)), 'The answer of Kaggle');
+  return found.map(({ ref, title, size, downloadCount }) => ({ it: { hub: 'kaggle', id: ref, description: title, facts: [sized(size), `${amount(downloadCount)} ${downloadCount === 1 ? 'download' : 'downloads'}`] }, more: '' }));
+}
+/** Kaggle finds a dataset with its own search. Without a text it gives those that are most looked at now. */
+export const findKaggle = (text: string): Promise<Array<Entry>> => kaggleSets(...(text ? [`--search=${text}`] : []));
+/**
+ * The datasets with the most votes: 500 pages, because Kaggle lists no more. It answers about 120 requests in two minutes and refuses the rest,
+ * so this asks at half that pace, which takes 20 minutes, and waits when it is refused all the same.
+ */
+export async function* topKaggle(): AsyncGenerator<Array<Entry>> {
+  for (let page = 1, refused = 0; ;) {
+    const found = await kaggleSets('--sort-by', 'votes', '-p', String(page)).catch((error: unknown) => { if (!messageOf(error).includes('Too Many Requests') || ++refused > 5) { throw error; } return null; });
+    if (found?.length === 0) { return; }
+    if (found) { yield found; page++; refused = 0; }
+    await new Promise((done) => { setTimeout(done, found ? 1500 : 140_000); });
+  }
 }
 
 // Harbor Hub, through the program harbor

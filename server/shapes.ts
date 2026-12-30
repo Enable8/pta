@@ -107,7 +107,8 @@ export const providersShape = compile(providers), searchProvidersShape = compile
 
 // Datasets
 
-const hub = oneOf(['huggingface', 'harbor']);
+/** Kaggle is searched, and nothing is imported from it. */
+const hub = oneOf(['huggingface', 'harbor', 'kaggle']);
 /** Where a public dataset lies, and in which version. Nothing of it is kept here. A table can be split by a rule, which is worked out anew each time. */
 const from = obj({ hub, id: str(), version: str(), part: opt(str()), size: num(), split: opt(obj({ share: num(), group_by: opt(str()) }, open)) }, open);
 export type From = Static<typeof from>;
@@ -138,9 +139,10 @@ export const aboutTaskShape = compile(obj({ task: opt(obj({ description: opt(str
 export type TaskPage = Static<typeof taskPage>;
 export const taskPageShape = compile(taskPage), taskFileShape = compile(obj({ text: str() }, open));
 
-/** A public dataset that can be imported. A part is a subset with columns of its own. */
+/** A public dataset that a search found. A part is a subset with columns of its own. */
 const hubDataset = obj({ hub, id: str(), description: str(), facts: arr(str()) }, open), part = obj({ name: str(), rows: num() }, open);
-const hubSearch = obj({ searched: arr(str()), found: arr(hubDataset) }, open);
+/** `fits` says of each found one how well it fits, in a number that can be compared between hubs. */
+const hubSearch = obj({ searched: arr(str()), found: arr(hubDataset), fits: arr(num()) }, open);
 export type Hub = Static<typeof hub>;
 export type HubSearch = Static<typeof hubSearch>;
 export type HubDataset = Static<typeof hubDataset>;
