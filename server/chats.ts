@@ -10,11 +10,11 @@ import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite
 import { folders, readJson, safeName, writeJson } from './files.ts';
 import { modelOf, models } from './models.ts';
 import { chatShape, json, numberIn, open as more, read } from './shapes.ts';
-import type { Block, Chat, ChatInfo, Choice, Item, Live, Update } from './shapes.ts';
+import type { Block, Chat, ChatInfo, Choice, Item, JobState, Live, Update } from './shapes.ts';
 import { happened } from './calls.ts';
 import { LEAD, roleOr } from './team.ts';
 import { forgetRecords } from './records.ts';
-import { Approval, Codemode, ProjectDoc, Tools, callsOf, inTurn, ownTools, setup } from './tools.ts';
+import { Approval, Codemode, JobsDoc, ProjectDoc, Tools, callsOf, inTurn, ownTools, setup } from './tools.ts';
 import { mine } from './who.ts';
 
 interface Open { harness: Harness; root: Conversation; registry: ReturnType<typeof createRegistry> }
@@ -51,7 +51,8 @@ export function openChat(id: string): Promise<Open> {
     }, context);
     const root = await harness.root(context, { agent: agentOf(chat) });
     await root.configure(agentOf(chat), context);
-    await root.commit(async (tx) => { (await tx.doc(ProjectDoc, root.id)).chat = id; }, context);
+    // Both are there from the start: a document that is not there yet cannot be watched.
+    await root.commit(async (tx) => { (await tx.doc(ProjectDoc, root.id)).chat = id; await tx.doc(JobsDoc, root.id); }, context);
     harness.resume();
     return { harness, root, registry };
   })();
@@ -67,21 +68,25 @@ export async function refresh(): Promise<void> {
 async function stateOf(chat: Chat): Promise<ChatInfo> {
   try {
     const { harness, root } = await openChat(chat.id), live = await harness.snapshot(LiveDoc, root.id, context), calls = (live?.tools ?? []).filter((t) => t.status !== 'done');
+    const jobs = Object.values(await harness.snapshot(JobsDoc, root.id, context) ?? {}).filter((j) => j.state === 'working');
     // A teammate asks in a conversation of its own.
-    const theirs = await Promise.all(calls.map(async ({ details }) => { const made = numberIn(details, 'conversation'); return made !== undefined && isConversation(made) ? (await harness.snapshot(LiveDoc, made, context))?.tools ?? [] : []; }));
-    return { ...chat, state: [...calls, ...theirs.flat()].some((t) => t.status === 'sleeping') ? 'asks' : live?.run ? 'working' : 'rests', agents: calls.filter((t) => t.name === 'delegate').length };
+    const theirs = await Promise.all(jobs.map(async (j) => (await harness.snapshot(LiveDoc, j.conversation, context))?.tools ?? []));
+    return { ...chat, state: [...calls, ...theirs.flat()].some((t) => t.status === 'sleeping') ? 'asks' : live?.run || jobs.length ? 'working' : 'rests', agents: jobs.length };
   } catch { return { ...chat, state: 'rests', agents: 0 }; }
 }
 /** For the menu: what each chat is doing now, and how many of the team work for it. */
 export const chatStates = (): Promise<Array<ChatInfo>> => Promise.all(listChats().map(stateOf));
 export const rests = async (id: string): Promise<boolean> => { const chat = listChats().find((c) => c.id === id); return !chat || (await stateOf(chat)).state === 'rests'; };
 export async function closeAll(): Promise<void> {
-  await Promise.allSettled([...open.values()].map(async (chat) => (await chat).harness.close(context)));
+  const all = [...open.values()];
+  open.clear();
+  await Promise.allSettled(all.map(async (chat) => (await chat).harness.close(context)));
 }
 export async function send(id: string, text: string, whenBusy: 'steer' | 'followUp' = 'steer'): Promise<void> {
   await (await openChat(id)).root.submit({ type: 'input', content: text, whenBusy }, context);
 }
-export const stop = async (id: string): Promise<void> => { await (await openChat(id)).root.abort(context); };
+/** Stops the lead and everybody who works for them. */
+export const stop = async (id: string): Promise<void> => { await (await openChat(id)).root.abort(context, { background: true }); };
 // Ids are plain numbers with a name in their type. Whether one exists is for the harness to say.
 const isTask = (id: number): id is TaskId => Number.isSafeInteger(id);
 export const isConversation = (id: number): id is ConversationId => Number.isSafeInteger(id);
@@ -119,20 +124,21 @@ export async function answerIn(root: Conversation, id: EntryId): Promise<string>
   const entry = await root.commit((tx) => tx.entry(AssistantEntry, id), context), message = entry?.model?.[0];
   return message?.role === 'assistant' ? textOf(message.content) : '';
 }
-const reportShape = compile(obj({ agent: nullable(str()), text: opt(str()) }, more));
+const reportShape = compile(obj({ agent: nullable(str()), text: opt(str()), call: opt(str()) }, more));
 export function itemOf(entry: EntryRecord): Item | null {
   const message = entry.model?.[0], id = entry.id as number;
-  if (message?.role === 'user' && entry.kind === 'groundwork.report') { const { agent, text } = read(reportShape, entry.data, 'The report'); return { id, type: 'report', agent, text: text ?? textOf(message.content) }; }
+  if (message?.role === 'user' && entry.kind === 'groundwork.report') { const { agent, text, call } = read(reportShape, entry.data, 'The report'); return { id, type: 'report', agent, text: text ?? textOf(message.content), ...(call === undefined ? null : { call }) }; }
   if (message?.role === 'user') { return { id, type: 'user', text: textOf(message.content) }; }
   if (message?.role === 'assistant') { return { id, type: 'assistant', blocks: blocksOf(message), error: message.stopReason === 'error' ? message.errorMessage ?? 'The model did not answer.' : null }; }
   if (message?.role === 'toolResult') { return { id, type: 'result', call: message.toolCallId, text: textOf(message.content).slice(0, 20_000), failed: message.isError, details: message.details ?? null }; }
   return null;
 }
-export function liveOf(view: ConversationView): Live {
+export function liveOf(view: ConversationView, jobs: Record<string, JobState>): Live {
   const live = read(liveDoc, view.docs['pi.live'] ?? {}, 'The state of the conversation'), retry = live.generation?.retry, failure = live.runFailure;
   const usage = Object.values(read(usageDoc, view.docs['pi.usage'] ?? {}, 'The usage of the conversation').models ?? {});
   return {
     busy: live.run !== undefined,
+    jobs,
     blocks: live.generation?.message ? blocksOf(live.generation.message) : [],
     calls: (live.tools ?? []).filter((t) => t.status !== 'done').map((t) => ({ id: t.callId, task: t.taskId ?? null, status: t.status, details: t.details ?? null })),
     note: retry ? `Trying again: ${retry.error}` : failure && failure.reason !== 'aborted' ? failure.detail ?? failure.reason : null,
@@ -144,16 +150,18 @@ export async function follow(id: string, conversation: number | null, push: (upd
   const { harness, root } = await openChat(id);
   const it = conversation === null ? root : isConversation(conversation) ? await harness.conversation(conversation, context) : undefined;
   if (!it) { throw new Error('There is no such conversation.'); }
-  const watch = await it.watch(context, { min: 5000, max: 10_000 });
-  let last = -1;
-  const update = (view: ConversationView): Update => {
+  // The view of a conversation holds only the documents of the harness, so ours is watched beside it.
+  const watch = await it.watch(context, { min: 5000, max: 10_000 }), work = await harness.watchDoc(JobsDoc, it.id, context);
+  let last = -1, view = watch.value;
+  const update = (): Update => {
     const fresh = view.entries.filter((e) => (e.id as number) > last);
     last = (view.entries.at(-1)?.id as number | undefined) ?? last;
-    return { items: fresh.map(itemOf).filter((i) => i !== null), live: liveOf(view) };
+    return { items: fresh.map(itemOf).filter((i) => i !== null), live: liveOf(view, Object.fromEntries(Object.entries(work?.value ?? {}).map(([call, { state }]) => [call, state]))) };
   };
-  await push(update(watch.value));
-  watch.start(async (call) => { if (call.kind === 'value') {await push(update(call.value)); } });
-  return async () => { await watch.stop(); };
+  await push(update());
+  watch.start(async (call) => { if (call.kind === 'value') { view = call.value; await push(update()); } });
+  work?.start(async (call) => { if (call.kind === 'value') { await push(update()); } });
+  return async () => { await Promise.all([watch.stop(), work?.stop()]); };
 }
 /** The chat and all the work handed out in it, over one connection: a browser allows only six to one address. */
 export async function followAll(id: string, push: (update: Update & { conversation: number | null }) => Promise<void>): Promise<() => Promise<void>> {

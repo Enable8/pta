@@ -71,7 +71,7 @@ What a person changes on these pages lies in `data/team/` as markdown files over
 | `docs/` | The mission and the research notes from the first version |
 | `data/` | Everything it writes, as plain files. Not in git |
 
-Each chat is one Pi Durable session. The lead hands work to the others with the tool `delegate`, and each of them works in a conversation of its own, which the panel on the right shows. Work goes on after a crash or a restart.
+Each chat is one Pi Durable session. The lead hands work to the others with the tool `delegate`, and each of them works in a conversation of its own, which the panel on the right shows. They work beside the lead, who stays free to talk, and their reports come into the chat by themselves. Work goes on after a crash or a restart.
 
 A dataset is a folder: `rows.jsonl` for a table, or `tasks/<name>/` in the Harbor format. Every row and task names the records it rests on. The folder is also a git repository of its own: each change is a commit, and History on its page shows them.
 

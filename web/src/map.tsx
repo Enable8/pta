@@ -17,7 +17,7 @@ function nowOf({ items, live }: Pick<Conversation, 'items' | 'live'>): Now {
   if (live.calls.some((c) => c.status === 'sleeping' && stringIn(c.details, 'question'))) { return { state: 'asks', things: [] }; }
   const calls = [...items.flatMap((i) => (i.type === 'assistant' ? i.blocks : [])), ...live.blocks].flatMap((b) => (b.type === 'call' && live.calls.some((c) => c.id === b.id) ? [b] : []));
   const last = calls.at(-1);
-  return last ? { state: last.name === 'delegate' ? 'waits' : kindOf(last), things: calls.flatMap(touchedBy) } : { state: 'think', things: [] };
+  return last ? { state: kindOf(last), things: calls.flatMap(touchedBy) } : { state: 'think', things: [] };
 }
 /** The mark as an agent: its six bars move by what the agent does. */
 const Bars = () => <svg className="bars" width="22" height="20" viewBox="0 0 22 20" aria-hidden="true" focusable="false">{[0, 1, 2, 3, 4, 5].map((n) => <rect key={n} x={1 + (n % 3) * 7.5} y={n < 3 ? 1 : 11} width="5" height="8" rx="1" />)}</svg>;
@@ -28,7 +28,7 @@ const line = (from: number, to: number) => `M0 ${from}C50 ${from} 50 ${to} 100 $
 const Lines = ({ height, children }: { height: number; children: ReactNode }) => <svg className="lines" viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden="true">{children}</svg>;
 /** Who works with what: the lead, the work it handed out, and the systems and datasets that work touches. A line moves while something is under way. */
 export function TeamMap({ agents, jobs, items, live, sizes, onOpen, onDataset }: { agents: Array<Agent>; jobs: Array<Job>; items: Array<Item>; live: Live; sizes: ReadonlyMap<string, string>; onOpen: (job: Job) => void; onDataset: (name: string) => void }) {
-  const all = useContext(Conversations), lead: Now = live.busy ? nowOf({ items, live }) : { state: 'rests', things: [] };
+  const all = useContext(Conversations), lead: Now = live.busy ? nowOf({ items, live }) : { state: jobs.some((j) => j.state === 'working') ? 'waits' : 'rests', things: [] };
   const work = jobs.map((job) => {
     const it = job.conversation === null ? undefined : all.get(job.conversation), rest: Now = { state: job.state === 'working' ? 'think' : job.state, things: [] };
     return { job, touched: it ? touchedIn(it.items) : [], now: it && job.state === 'working' ? nowOf(it) : rest };

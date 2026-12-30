@@ -221,11 +221,13 @@ const block = union([obj({ type: lit('text'), text: str() }), obj({ type: lit('t
 const item = union([
   obj({ id: num(), type: lit('user'), text: str() }),
   /** What a teammate found out later, after its work was handed in. */
-  obj({ id: num(), type: lit('report'), agent: nullable(str()), text: str() }),
+  obj({ id: num(), type: lit('report'), agent: nullable(str()), text: str(), /** The call that handed out the work, if the report ends it. */ call: opt(str()) }),
   obj({ id: num(), type: lit('assistant'), blocks: arr(block), error: nullable(str()) }),
   obj({ id: num(), type: lit('result'), call: str(), text: str(), failed: bool(), details: json }),
 ]);
-const live = obj({ busy: bool(), blocks: arr(block), calls: arr(obj({ id: str(), task: nullable(num()), status: str(), details: json })), note: nullable(str()), cost: num() });
+const jobState = oneOf(['working', 'done', 'failed']);
+export type JobState = Static<typeof jobState>;
+const live = obj({ busy: bool(), /** The work that was handed out here, by the call that did it. */ jobs: map(jobState), blocks: arr(block), calls: arr(obj({ id: str(), task: nullable(num()), status: str(), details: json })), note: nullable(str()), cost: num() });
 const update = obj({ items: arr(item), live, conversation: nullable(num()) });
 export type Block = Static<typeof block>;
 export type Item = Static<typeof item>;

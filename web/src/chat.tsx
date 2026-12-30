@@ -75,8 +75,8 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
         </Scroll>
         <div className="foot">
           {ready && (questions.length ? <p className="now is-you"><i className="dot" />A question waits for you</p>
-            : live.busy ? <p className="now"><i className="dot is-on" /><span className="shimmer">{working.length ? `${working.map((j) => agent(j.agent)?.name).join(' and ')} ${working.length === 1 ? 'is' : 'are'} working` : doing(items, live)}</span><button type="button" className="link" onClick={() => show(working.length === 1 ? { kind: 'job', call: working[0].call } : { kind: 'team' })}>See the work</button></p> : null)}
-          <Composer busy={live.busy} hint={live.busy ? 'Add something while they work' : 'Ask, or say what should be different'} text={text} setText={setText} onStop={() => act('stop')} onSend={(t) => send(`/chats/${id}/messages`, { text: t })} />
+            : live.busy || working.length ? <p className="now"><i className="dot is-on" /><span className="shimmer">{live.busy ? doing(items, live) : `${working.map((j) => agent(j.agent)?.name).join(' and ')} ${working.length === 1 ? 'is' : 'are'} working`}</span><button type="button" className="link" onClick={() => show(working.length === 1 ? { kind: 'job', call: working[0].call } : { kind: 'team' })}>See the work</button></p> : null)}
+          <Composer busy={live.busy || working.length > 0} hint={live.busy || working.length ? 'Add something while they work' : 'Ask, or say what should be different'} text={text} setText={setText} onStop={() => act('stop')} onSend={(t) => send(`/chats/${id}/messages`, { text: t })} />
         </div>
       </main>
       {beside && (

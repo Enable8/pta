@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
+import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { stringIn } from '../server/shapes.ts';
 import type { JsonObject, Update } from '../server/shapes.ts';
@@ -151,6 +152,8 @@ void test('a sandbox opens without a question, runs the next commands too, and a
 });
 const line = (n: number) => JSON.stringify({ url: `https://github.com/a/b/commit/${n}`, diff: `+ "${n}"\n`, label: 'harmless' });
 const call = (name: string, args: JsonObject) => fauxAssistantMessage([fauxToolCall(name, args, { id: `call-${name}` })], { stopReason: 'toolUse' });
+/** The lead and a teammate ask the model at the same time, so each has its own answers. The teammate is known by its task. */
+const answers = (task: string, lead: Array<AssistantMessage>, theirs: Array<AssistantMessage>) => faux.setResponses(Array.from({ length: lead.length + theirs.length }, () => ({ messages }: { messages: ReadonlyArray<{ role: string; content: unknown }> }) => (JSON.stringify(messages.find((m) => m.role === 'user')?.content).includes(task) ? theirs : lead).shift()!));
 void test('a teammate opens its own sandbox, and a file from there becomes rows', async (t) => {
   process.env.DAYTONA_API_KEY = 'secret-key';
   sets.createDataset('commits', 'table', 'Commits');
@@ -165,10 +168,10 @@ void test('a teammate opens its own sandbox, and a file from there becomes rows'
   });
   builder.model = 'faux/faux-1';
   t.after(() => { builder.model = was; });
-  faux.setResponses([
-    call('delegate', { agent: 'builder', title: 'Collect', task: 'Collect commits' }), call('shell', { command: 'collect' }),
+  answers('Collect commits', [call('delegate', { agent: 'builder', title: 'Collect', task: 'Collect commits' }), fauxAssistantMessage([fauxText('It has started.')]), fauxAssistantMessage([fauxText('Done.')])], [
+    call('shell', { command: 'collect' }),
     call('import_file', { dataset: 'commits', file: '/tmp/c.jsonl', columns: { prompt: '{diff}', answer: '{label}' }, source: '{url}', limit: 100 }),
-    fauxAssistantMessage([fauxText('Two rows.')]), fauxAssistantMessage([fauxText('Done.')]),
+    fauxAssistantMessage([fauxText('Two rows.')]),
   ]);
   const chat = chats.createChat('Commits'), seen: Array<Update & { conversation: number | null }> = [];
   await chats.send(chat.id, 'Commits');

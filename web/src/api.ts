@@ -28,7 +28,7 @@ export function useApi<T>(path: string | null, shape: Validator<T>, every?: numb
   return { ...(state.path === path ? state : { data: null, error: null }), reload: () => again((n) => n + 1) };
 }
 
-const QUIET: Live = { busy: false, blocks: [], calls: [], note: null, cost: 0 };
+const QUIET: Live = { busy: false, jobs: {}, blocks: [], calls: [], note: null, cost: 0 };
 export interface Conversation { items: Array<Item>; live: Live; ready: boolean }
 type Conversations = ReadonlyMap<number | null, Conversation>;
 const EMPTY: Conversation = { items: [], live: QUIET, ready: false };

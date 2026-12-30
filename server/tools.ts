@@ -1,5 +1,5 @@
-import { AssistantEntry, LiveDoc, configure, defineDoc, defineExtension, defineSignal, defineTool, ToolTask, hook } from '@earendil-works/pi-durable';
-import type { ToolExecutionResult, ToolRegistration } from '@earendil-works/pi-durable';
+import { AssistantEntry, LiveDoc, configure, defineDoc, defineExtension, defineSignal, defineTask, defineTool, ToolTask, hook } from '@earendil-works/pi-durable';
+import type { ConversationId, ToolExecutionResult, ToolRegistration } from '@earendil-works/pi-durable';
 import { arr, bool, compile, int, map, num, obj, oneOf, opt, str, unknown, unsafe } from '@earendil-works/pi-schema';
 import { CodemodeSandbox } from '@earendil-works/pi-codemode';
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode';
@@ -21,7 +21,7 @@ import { fileIn, isOpen, putFile, runIn } from './sandbox.ts';
 import type { Sandbox } from './sandbox.ts';
 import { ENGINE_IDS, chosen, searchWeb } from './search.ts';
 import { anObject, isObject, read, stringIn } from './shapes.ts';
-import type { Agent, CustomTool, JsonObject, JsonValue, ToolRow } from './shapes.ts';
+import type { Agent, CustomTool, JobState, JsonObject, JsonValue, ToolRow } from './shapes.ts';
 import { answersOf, file } from './training.ts';
 import { writeJson } from './files.ts';
 import { callTechnique, techniques } from './training-mcp.ts';
@@ -44,36 +44,62 @@ const projectOf = (api: Api, context: Ctx): Promise<string | null> => api.commit
 /** Whoever asks the person something, costs money or hands out work is called by the model itself, never from a script. */
 const callers = ['model'] as const;
 
+/** The work that was handed out in a conversation, by the call that handed it out. */
+export const JobsDoc = defineDoc<Record<string, { conversation: ConversationId; state: JobState }>>({ kind: 'groundwork.jobs', version: 1, scope: 'conversation', history: 'latest', fork: 'initial', initial: () => ({}), checkpointWhen: () => false });
+const reportOf = (agent: string, title: string, call: string, text: string) => ({ content: `A report of the teammate ${agent} on "${title}", not a message or a yes of the person:\n\n${text}`, entry: { kind: 'groundwork.report', data: { agent, text, call } } });
+/** One piece of work of a teammate. It runs beside the lead, who stays free to talk, and its report comes as a message. */
+const Job = defineTask<{ call: string; agent: string; title: string; task: string }, { phase: 'work' }, null>({
+  name: 'groundwork.job', version: 1, initial: () => ({ phase: 'work' }),
+  phases: {
+    async work({ input: { call, agent, title, task } }, runtime, context) {
+      const job = (await runtime.snapshot(JobsDoc, runtime.conversationId, context))?.[call], theirs = job && await runtime.conversation(job.conversation, context), lead = await runtime.conversation(runtime.conversationId, context);
+      if (!theirs || !lead) { throw new Error(`The conversation with ${agent} is gone.`); }
+      // A rerun after a crash finds the same request again.
+      const settled = await (await theirs.submit({ type: 'input', content: task, requestId: `delegate:${runtime.taskId}` }, context)).wait(context);
+      await runtime.commit(async (tx) => {
+        const answer = settled.status === 'done' && settled.type === 'input' ? (await tx.entry(AssistantEntry, settled.answer))?.model?.[0] : undefined;
+        const said = answer?.role === 'assistant' ? answer.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('') : '';
+        const text = said || `I did not finish: ${settled.status === 'unanswered' ? settled.reason : 'there is no answer'}. What I saved so far is kept.`;
+        // The report and the end of the work are one commit, so it is told once.
+        await lead.admit(tx, { type: 'input', whenBusy: 'steer', onAbort: 'keep', ...reportOf(agent, title, call, text) });
+        (await tx.doc(JobsDoc, runtime.conversationId))[call].state = said ? 'done' : 'failed';
+        return { status: 'terminal', outcome: { status: 'completed', result: null } };
+      }, context);
+    },
+  },
+  /** The person stopped it. The lead reads that with the next message, and is not woken for it. */
+  async abort({ input: { call, agent, title } }, runtime, context) {
+    const lead = await runtime.conversation(runtime.conversationId, context);
+    await runtime.commit(async (tx) => {
+      const { content, entry } = reportOf(agent, title, call, 'The person stopped this work before it was finished. What was saved so far is kept.');
+      await lead?.admit(tx, { type: 'write', entry: { ...entry, model: [{ role: 'user', content, timestamp: runtime.now() }] } });
+      (await tx.doc(JobsDoc, runtime.conversationId))[call].state = 'failed';
+      return { status: 'terminal', outcome: { status: 'aborted' } };
+    }, context);
+  },
+});
 const delegate = defineTool({
   name: 'delegate', callers,
-  description: 'Give a teammate a self-contained piece of work and get their report. They see only what you write here. Call it several times in one turn to let teammates work at the same time.',
+  description: 'Give a teammate a self-contained piece of work. They see only what you write here. They start at once and work beside you, and their report comes into this chat as a message when they are done. Call it several times in one turn to let teammates work at the same time.',
   parameters: obj({ agent: str({ description: 'Id of the teammate' }), title: str({ description: 'What it is, in at most six words' }), task: str({ description: 'Everything they need: goal, dataset name, columns, what to report back' }) }),
-  // A rerun after a crash finds the same conversation and the same request again.
   replay: 'safe',
   async execute({ agent, title, task }, api, context) {
     const role = roster().find((r) => r.id === agent && r.id !== LEAD.id);
     if (!role) { throw new Error(`There is no teammate "${agent}".`); }
     // Otherwise teammates could hand work around in a circle.
     if (await api.commit(async (tx) => (await tx.doc(RoleDoc, api.conversationId)).agent, context) !== null) { throw new Error('Work was handed to you, so do it yourself.'); }
-    const child = await api.commit(async (tx) => {
-      const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
-      if (existing) { return existing.id; }
-      const created = await tx.createConversation({ ownership: { kind: 'task', taskId: api.taskId } });
-      await configure(tx, created.id, setup(role));
-      (await tx.doc(RoleDoc, created.id)).agent = role.id;
-      (await tx.doc(ProjectDoc, created.id)).chat = (await tx.doc(ProjectDoc, api.conversationId)).chat;
-      return created.id;
+    const conversation = await api.commit(async (tx) => {
+      const jobs = await tx.doc(JobsDoc, api.conversationId), call = api.callId;
+      // A rerun after a crash finds the work that it handed out.
+      if (jobs[call]) { return jobs[call].conversation; }
+      const { id } = await tx.createConversation({ ownership: { kind: 'task', taskId: await tx.createTask(Job, { call, agent: role.id, title, task }, { ownership: { kind: 'conversation' }, background: true }) } });
+      await configure(tx, id, setup(role));
+      (await tx.doc(RoleDoc, id)).agent = role.id;
+      (await tx.doc(ProjectDoc, id)).chat = (await tx.doc(ProjectDoc, api.conversationId)).chat;
+      jobs[call] = { conversation: id, state: 'working' };
+      return id;
     }, context);
-    const details = { conversation: child, agent, title };
-    await api.details(details, context);
-    const handle = await api.conversation(child, context);
-    if (!handle) { throw new Error(`The conversation with ${role.name} is gone.`); }
-    const settled = await (await handle.submit({ type: 'input', content: task, requestId: `delegate:${api.taskId}` }, context)).wait(context);
-    if (settled.status !== 'done' || settled.type !== 'input') { throw new Error(`${role.name} did not finish: ${settled.status === 'unanswered' ? settled.reason : settled.status}. What they saved so far is kept.`); }
-    const entry = await api.commit((tx) => tx.entry(AssistantEntry, settled.answer), context);
-    const answer = entry?.model?.[0];
-    if (answer?.role !== 'assistant') { throw new Error(`${role.name} gave no answer. What they saved so far is kept.`); }
-    return { ...say(answer.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('')), details };
+    return { ...say(`${role.name} has started. The report comes into this chat by itself, so do not wait for it or guess what is in it.`), details: { conversation, agent, title } };
   },
 });
 
@@ -312,7 +338,7 @@ const all: ReadonlyArray<ToolRegistration> = [
     readTasks, checkTasks, readProvider, ...trainingTools, webSearch, shell, importFileTool, listModels, scoreModels, askTrained,
   ].map(inTurn),
 ];
-export const Tools = defineExtension({ name: 'groundwork', tools: all.filter((t) => !scripts.includes(t)) });
+export const Tools = defineExtension({ name: 'groundwork', tasks: [Job], tools: all.filter((t) => !scripts.includes(t)) });
 
 // What a person added
 

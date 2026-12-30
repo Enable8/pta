@@ -35,7 +35,7 @@ export function jobsOf(items: Array<Item>, live: Live): Array<Job> {
   return items.flatMap((i) => (i.type !== 'assistant' ? [] : i.blocks.flatMap((b): Array<Job> => {
     if (b.type !== 'call' || b.name !== 'delegate') { return []; }
     const result = results.get(b.id), running = live.calls.find((c) => c.id === b.id);
-    return [{ call: b.id, agent: String(b.args['agent']), title: String(b.args['title'] ?? ''), task: String(b.args['task'] ?? ''), conversation: numberIn(result?.details ?? running?.details, 'conversation') ?? null, state: result ? (result.failed ? 'failed' : 'done') : live.busy ? 'working' : 'failed' }];
+    return [{ call: b.id, agent: String(b.args['agent']), title: String(b.args['title'] ?? ''), task: String(b.args['task'] ?? ''), conversation: numberIn(result?.details ?? running?.details, 'conversation') ?? null, state: live.jobs[b.id] ?? (result ? (result.failed ? 'failed' : 'done') : live.busy ? 'working' : 'failed') }];
   })));
 }
 export function doing(items: Array<Item>, live: Live): string {
@@ -69,7 +69,8 @@ function partsOf(items: Array<Item>, live: Live): Array<Part> {
   };
   for (const item of items) {
     if (item.type === 'user') { parts.push({ key: `${item.id}`, type: 'said', text: item.text }); }
-    if (item.type === 'report') { parts.push({ key: `${item.id}`, type: 'report', agent: item.agent, text: item.text }); }
+    // What ends a piece of work stands in its card, and the lead says what it means.
+    if (item.type === 'report' && item.call === undefined) { parts.push({ key: `${item.id}`, type: 'report', agent: item.agent, text: item.text }); }
     if (item.type === 'assistant') { item.blocks.forEach((b, n) => add(b, `${item.id}-${n}`)); if (item.error) { parts.push({ key: `${item.id}-e`, type: 'error', text: item.error }); } }
   }
   live.blocks.forEach((b, n) => add(b, `live-${n}`));
@@ -129,7 +130,7 @@ export function Board({ agents, jobs, items, live, sizes, onOpen, onDataset }: {
       <header className="title with-status"><div><h2>{now.length ? `${count(now.length, 'agent')} at work` : live.busy ? 'The lead is at work' : jobs.length ? 'Nobody is working right now' : 'The team is ready'}</h2>{map && steps > 0 && <p>{count(steps, 'step')}, {spent(talks.reduce((usd, t) => usd + t.live.cost, 0))} at list prices</p>}</div>
         <div className="tabs">{([['map', 'Map'], ['list', 'List']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => { localStorage.setItem(VIEW, id); see(id); }}>{name}</button>)}</div></header>
       {map ? <TeamMap agents={agents} jobs={jobs.filter((j) => recent.has(j))} items={items} live={live} sizes={sizes} onOpen={onOpen} onDataset={onDataset} /> : <div className="rows">
-        <div className="job"><span className="job-main"><b>{agent('lead')?.name}</b><span>The conversation with you</span>{live.busy && <span className="shimmer">{now.length ? `Waiting for ${now.map((j) => agent(j.agent)?.name.toLowerCase()).join(' and ')}` : doing(items, live)}</span>}<small>{count(stepsIn(items), 'step')}, {spent(live.cost)} at list prices</small></span><Status state={live.busy ? 'working' : 'rests'} /></div>
+        <div className="job"><span className="job-main"><b>{agent('lead')?.name}</b><span>The conversation with you</span>{(live.busy || now.length > 0) && <span className="shimmer">{live.busy ? doing(items, live) : `Waiting for ${now.map((j) => agent(j.agent)?.name.toLowerCase()).join(' and ')}`}</span>}<small>{count(stepsIn(items), 'step')}, {spent(live.cost)} at list prices</small></span><Status state={live.busy ? 'working' : 'rests'} /></div>
         {now.map((j) => <JobRow key={j.call} job={j} agent={agent(j.agent)} onOpen={() => onOpen(j)} />)}
       </div>}
       {before.length > 0 && <section><h3>Earlier work</h3><div className="rows">{before.map((j) => <JobRow key={j.call} job={j} agent={agent(j.agent)} onOpen={() => onOpen(j)} />)}</div></section>}

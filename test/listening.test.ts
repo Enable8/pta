@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { numberIn } from '../server/shapes.ts';
 import type { Item, JsonObject, Update } from '../server/shapes.ts';
@@ -29,18 +30,19 @@ async function until<T>(look: () => T | undefined | false): Promise<T> {
 
 const says = (text: string) => fauxAssistantMessage([fauxText(text)]), items = (all: Array<Update>): Array<Item> => all.flatMap((u) => u.items);
 const calls = (name: string, args: JsonObject) => fauxAssistantMessage([fauxToolCall(name, args, { id: `call-${name}` })], { stopReason: 'toolUse' });
+/** The lead and a teammate ask the model at the same time, so each has its own answers. The teammate is known by its task. */
+const answers = (task: string, lead: Array<AssistantMessage>, theirs: Array<AssistantMessage>) => faux.setResponses(Array.from({ length: lead.length + theirs.length }, () => ({ messages }: { messages: ReadonlyArray<{ role: string; content: unknown }> }) => (JSON.stringify(messages.find((m) => m.role === 'user')?.content).includes(task) ? theirs : lead).shift()!));
 void test('the trainer starts a training, hears when it ends, and its report comes into the chat', async () => {
   sets.createDataset('rows', 'table', 'Rows');
   await sets.addRows('rows', [{ data: { q: 'one', a: '1', split: 'train' }, sources: [] }, { data: { q: 'two', a: '2', split: 'test' }, sources: [] }]);
-  faux.setResponses([
-    calls('delegate', { agent: 'trainer', title: 'Train', task: 'Train on rows' }),
+  answers('Train on rows', [calls('delegate', { agent: 'trainer', title: 'Train', task: 'Train on rows' }), ...['The trainer has started.', 'Ask me anything meanwhile.', 'Halfway, noted.', 'Broken, noted.', 'Quiet, noted.', 'Good news.'].map(says)], [
     calls('mcp__training__sft', { name: 'mine', where: 'mac', dataset: 'rows', base_model: '', prompt_column: 'q', answer_column: 'a', max_steps: 5, learning_rate: 5e-5, batch_size: 4, seq_len: 512 }),
-    says('It runs.'), says('Ask me anything meanwhile.'), says('Halfway: step 3 of 5.'), says('Halfway, noted.'), says('The loss of step 4 is no number.'), says('Broken, noted.'), says('No step for 1000 seconds.'), says('Quiet, noted.'), says('It learned the tone.'), says('Good news.'),
+    ...['It runs.', 'Halfway: step 3 of 5.', 'The loss of step 4 is no number.', 'No step for 1000 seconds.', 'It learned the tone.'].map(says),
   ]);
   const chat = chats.createChat('Train it'), root: Array<Update> = [], theirs: Array<Update> = [], rests = () => root.at(-1)?.live.busy === false;
   await chats.send(chat.id, 'Train it');
   const stop = await chats.follow(chat.id, null, async (u) => { root.push(u); });
-  const made = await until(() => numberIn(root.at(-1)?.live.calls[0]?.details, 'conversation')), stopTheirs = await chats.follow(chat.id, made, async (u) => { theirs.push(u); });
+  const made = await until(() => numberIn(items(root).find((i) => i.type === 'result')?.details, 'conversation')), stopTheirs = await chats.follow(chat.id, made, async (u) => { theirs.push(u); });
   const question = await until(() => theirs.at(-1)?.live.calls.find((c) => c.status === 'sleeping'));
   assert.equal((await chats.chatStates()).find((c) => c.id === chat.id)?.state, 'asks', 'the menu shows the question of a teammate');
   await chats.approve(chat.id, question.task!, true);
@@ -75,9 +77,9 @@ void test('the trainer starts a training, hears when it ends, and its report com
   await Promise.all([tellEnded(), tellEnded()]);
   await until(() => rests() && JSON.stringify(items(root)).includes('Good news'));
   assert.match(JSON.stringify(items(theirs)), /has ended: trained[\s\S]*the new answer/);
-  assert.deepEqual(items(root).filter((i) => i.type === 'report').map(({ agent, text }) => ({ agent, text })), ['Halfway: step 3 of 5.', 'The loss of step 4 is no number.', 'No step for 1000 seconds.', 'It learned the tone.'].map((text) => ({ agent: 'trainer', text })));
+  assert.deepEqual(items(root).filter((i) => i.type === 'report').map(({ agent, text }) => ({ agent, text })), ['It runs.', 'Halfway: step 3 of 5.', 'The loss of step 4 is no number.', 'No step for 1000 seconds.', 'It learned the tone.'].map((text) => ({ agent: 'trainer', text })));
   assert.equal(existsSync(join(DATA, 'runs/mine/listener.json')), false);
   await tellEnded();
-  assert.equal(items(root).filter((i) => i.type === 'report').length, 4, 'it is told once');
+  assert.equal(items(root).filter((i) => i.type === 'report').length, 5, 'it is told once');
   await stop(); await stopTheirs();
 });
