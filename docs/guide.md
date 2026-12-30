@@ -1,6 +1,6 @@
 # Guide
 
-The details behind the [README](../README.md). The app still calls itself Groundwork, its first name.
+The details behind the [README](../README.md).
 
 ## The desktop app
 
@@ -45,8 +45,8 @@ What a person changes on these pages lies in `data/team/` as markdown files over
 
 | Folder | What it is |
 | --- | --- |
-| `agents/` | The agents that come with Groundwork, one markdown file each: model, tools, skills, prompt |
-| `skills/` | What the agents can read up on, as it comes with Groundwork |
+| `agents/` | The agents that come with PTA, one markdown file each: model, tools, skills, prompt |
+| `skills/` | What the agents can read up on, as it comes with PTA |
 | `providers/` | What each training provider can do: techniques, models, data, price. The page and the agents read these files |
 | `connectors/` | The list of systems and their logos |
 | `server/` | The harness on Pi Durable (`chats.ts`, `tools.ts`), datasets, training, and the web server |
