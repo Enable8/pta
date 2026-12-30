@@ -4,17 +4,22 @@ import type { Answer, RunDetails } from '../../server/shapes.ts';
 import { api, send } from './api.ts';
 import { Failed, count } from './bits.tsx';
 import { Composer } from './chat.tsx';
+import { Progress } from './progress.tsx';
 
 export const PLACES: Record<RunDetails['where'], string> = { mac: 'on this Mac', prime: 'at Prime Intellect', fireworks: 'at Fireworks', together: 'at Together AI', tinker: 'at Tinker' };
 const same = (a: string, b: string) => a.trim() === b.trim();
 export function Training({ run }: { run: RunDetails }) {
-  const [error, fail] = useState<string | null>(null), { progress, settings } = run, at = progress?.phase === 'training' ? progress.step : 0;
-  const says = { prepared: 'Not started', failed: 'Ended without a model', trained: 'Trained', running: run.where === 'prime' || run.where === 'together' ? `Training ${PLACES[run.where]}` : !progress ? 'Getting the model ready' : progress.phase === 'training' ? `Step ${at} of ${settings.max_steps}` : `Answering the test rows ${progress.phase} the training` }[run.status];
+  const [error, fail] = useState<string | null>(null), { progress, settings } = run, at = progress?.phase === 'training' ? progress.step : 0, tasks = settings.technique === 'agent_rl';
+  // A test on the way: the training stands still while the model answers.
+  const round = run.rounds.at(-1), testing = run.status === 'running' && round && round.done < round.of ? round : null, bar = run.status === 'running' && run.where !== 'prime' && run.where !== 'together';
+  const says = { prepared: 'Not started', failed: 'Ended without a model', trained: 'Trained', running: run.where === 'prime' || run.where === 'together' ? `Training ${PLACES[run.where]}` : !progress ? 'Getting the model ready' : progress.phase === 'training' && !testing ? `Step ${at} of ${settings.max_steps}${typeof progress.reward === 'number' && !run.points.length ? `, reward ${progress.reward.toFixed(2)}` : ''}` : `${tasks ? 'Working on the test tasks' : 'Answering the test rows'} ${progress.phase === 'training' ? `at step ${testing?.step ?? at}` : `${progress.phase} the training`}${testing ? `, ${testing.done} of ${testing.of}` : ''}` }[run.status];
   return (
     <>
-      <p className="text">{says}. {run.id} learns from {count(run.examples, 'example')} of {run.dataset}.</p>
-      {run.status === 'running' && run.where !== 'prime' && <>{run.where !== 'together' && <div className="bar"><i style={{ width: `${(100 * (progress?.phase === 'after' ? settings.max_steps : at)) / settings.max_steps}%` }} /></div>}<div className="buttons"><button type="button" className="btn" onClick={() => void send(`/runs/${run.id}/stop`).catch((error_: unknown) => fail(messageOf(error_)))}>Stop the training</button></div></>}
+      <div className="live"><p className="text">{says}. {run.id} learns from {count(run.examples, tasks ? 'task' : 'example')} of {run.dataset}.</p>
+        {run.status === 'running' && run.where !== 'prime' && <button type="button" className="btn" onClick={() => void send(`/runs/${run.id}/stop`).catch((error_: unknown) => fail(messageOf(error_)))}>Stop the training</button>}
+        {bar && <div className="bar"><i style={{ width: `${(100 * (progress?.phase === 'after' ? settings.max_steps : at)) / settings.max_steps}%` }} /></div>}</div>
       <Failed error={error ?? run.error} />
+      <Progress run={run} />
     </>
   );
 }
