@@ -16,7 +16,7 @@ const KEPT_DOLLARS = 0.08;
 const MOST_SECONDS = 120, MOST_TEXT = 20_000, MOST_BYTES = 50_000_000;
 const DAYTONA: Keyed = { id: 'daytona', name: 'Daytona', logo: 'daytona.png', keys: 'https://app.daytona.com/dashboard/keys', env: 'DAYTONA_API_KEY' };
 
-export const listSandboxes = (): Array<SearchProvider> => [{ ...DAYTONA, about: 'A shell for each agent, away from this computer', price: `at most $${DOLLARS.toFixed(2)} an hour, $100 free to start`, connected: connectionOf(DAYTONA) }];
+export const listSandboxes = (): Array<SearchProvider> => [{ ...DAYTONA, about: 'A shell for each agent, away from this computer', price: `at most $${DOLLARS.toFixed(2)} an hour, $${KEPT_DOLLARS.toFixed(2)} per GB a month for kept records, $100 free to start`, connected: connectionOf(DAYTONA) }];
 const known = (id: string) => { if (id !== DAYTONA.id) { throw new Error('There is no such sandbox provider.'); } };
 const ask = (key: string, url: string, method = 'GET', body?: unknown, seconds = 30, form?: FormData) => fetch(url, { method, headers: { authorization: `Bearer ${key}`, ...(body === undefined ? null : { 'content-type': 'application/json' }) }, ...(form ? { body: form } : body === undefined ? null : { body: JSON.stringify(body) }), redirect: 'error', signal: AbortSignal.timeout(seconds * 1000) });
 export async function connectSandbox(id: string, text: string): Promise<void> { known(id); await saveKey(DAYTONA, text, async (key) => (await ask(key, `${API}/api-keys/current`)).status); }
@@ -26,10 +26,6 @@ function keyNow(): string {
   const key = keyFor(DAYTONA);
   if (!key) { throw new Error('Daytona is not connected. The person can connect it on the page Sandboxes.'); }
   return key;
-}
-export function sandboxQuestion(command: string): string {
-  keyNow();
-  return `Open a sandbox at Daytona for this agent? It costs at most about $${DOLLARS.toFixed(2)} at list prices and is deleted after ${MINUTES} minutes, or after ${IDLE} without a command. It can run commands there without asking again, and the sandbox can reach the internet. Datasets that it mounts are copied into it. Records that the agents keep are stored at Daytona until you delete this project, for about $${KEPT_DOLLARS.toFixed(2)} per GB a month. The first command: ${command}`;
 }
 
 const createdShape = compile(obj({ id: str(), toolbox_proxy_url: str() }, open)), stateShape = compile(obj({ status: str() }, open));

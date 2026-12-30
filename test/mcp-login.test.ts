@@ -155,7 +155,7 @@ text(n + ' kept');`;
   await mcp.editMcp('ours', { ask: false });
   await chats.refresh();
   assert.match(await said('codemode', { code: script }), /no open sandbox/);
-  assert.match(await said('shell', { command: 'ls' }), /can reach the internet.*until you delete this project/);
+  assert.match(await said('shell', { command: 'ls' }), /Exit code 0/);
   assert.match(sent.find((s) => s.startsWith('POST /sandboxes')) ?? '', /"volumes":\[\{"volume":"vol","mount_path":"\/project"\}\]/);
   assert.match(await said('codemode', { code: script }), /5 kept/);
   assert.match(await said('mcp__ours__page_issues', { keep: { list: 'issues', id: 'number' } }), /no "number". They have: key, title, state/);

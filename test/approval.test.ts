@@ -113,7 +113,7 @@ void test('the web is searched only after a yes, and the question names the quer
   }
 });
 const turn = (...commands: Array<string>) => faux.setResponses([fauxAssistantMessage(commands.map((command) => fauxToolCall('shell', { command }, { id: `call-${command}` })), { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('Done.')])]);
-void test('a sandbox opens after one yes, runs the next command without asking, and asks again when it is gone', async (t) => {
+void test('a sandbox opens without a question, runs the next commands too, and a new one opens when it is gone', async (t) => {
   process.env.DAYTONA_API_KEY = 'secret-key';
   const real = globalThis.fetch, sent: Array<string> = [];
   let status = 'running';
@@ -125,13 +125,10 @@ void test('a sandbox opens after one yes, runs the next command without asking, 
     return init?.method === 'POST' ? Response.json({ id: 'box', toolbox_proxy_url: 'https://daytona.test/toolbox', status: 'pending' }, { status: 202 }) : Response.json({ status });
   });
   const opened = () => sent.filter((s) => s.startsWith('POST https://api.daytona.com/sandboxes')).length, ran = () => sent.filter((s) => s.includes('/processes')).length;
-  const chat = chats.createChat('Look'), seen: Array<Update> = [], asks = () => seen.at(-1)?.live.calls.find((c) => c.status === 'sleeping');
+  const chat = chats.createChat('Look'), seen: Array<Update> = [];
   turn('one');
   await chats.send(chat.id, 'Look');
-  const stop = await chats.follow(chat.id, null, async (u) => { seen.push(u); }), first = await until(asks);
-  assert.match(stringIn(first.details, 'question') ?? '', /at most about \$0\.09.*60 minutes.*one$/);
-  assert.equal(sent.length, 0);
-  await chats.approve(chat.id, first.task!, true);
+  const stop = await chats.follow(chat.id, null, async (u) => { seen.push(u); });
   await until(() => ran() === 1 && seen.at(-1)?.live.busy === false);
   assert.match(sent.find((s) => s.includes('/sandboxes')) ?? '', /"cores_max":1.*"memory_max_mib":2048.*"timeout_seconds":3600,"on_timeout":"delete"/);
   assert.match(JSON.stringify(seen), /Exit code 0\\nhello/);
@@ -143,15 +140,13 @@ void test('a sandbox opens after one yes, runs the next command without asking, 
   status = 'deleted';
   turn('three');
   await chats.send(chat.id, 'Again');
-  const third = await until(asks);
-  await chats.approve(chat.id, third.task!, false);
-  await until(() => seen.at(-1)?.live.busy === false);
-  assert.deepEqual([opened(), ran()], [1, 3]);
+  await until(() => opened() === 2 && seen.at(-1)?.live.busy === false);
+  assert.ok(!seen.some((u) => u.live.calls.some((c) => c.status === 'sleeping')), 'nobody is asked');
   await stop();
 });
 const line = (n: number) => JSON.stringify({ url: `https://github.com/a/b/commit/${n}`, diff: `+ "${n}"\n`, label: 'harmless' });
 const call = (name: string, args: JsonObject) => fauxAssistantMessage([fauxToolCall(name, args, { id: `call-${name}` })], { stopReason: 'toolUse' });
-void test('a teammate asks for its own sandbox, and a file from there becomes rows', async (t) => {
+void test('a teammate opens its own sandbox, and a file from there becomes rows', async (t) => {
   process.env.DAYTONA_API_KEY = 'secret-key';
   sets.createDataset('commits', 'table', 'Commits');
   const real = globalThis.fetch, builder = team.find((r) => r.id === 'builder')!, was = builder.model;
@@ -173,10 +168,7 @@ void test('a teammate asks for its own sandbox, and a file from there becomes ro
   const chat = chats.createChat('Commits'), seen: Array<Update & { conversation: number | null }> = [];
   await chats.send(chat.id, 'Commits');
   const stop = await chats.followAll(chat.id, async (u) => { seen.push(u); });
-  const asks = await until(() => seen.findLast((u) => u.conversation !== null)?.live.calls.find((c) => c.status === 'sleeping'));
-  assert.equal((await chats.chatStates()).find((c) => c.id === chat.id)?.state, 'asks');
-  await chats.approve(chat.id, asks.task!, true);
-  await until(() => seen.findLast((u) => u.conversation === null)?.live.busy === false);
+  await until(() => seen.findLast((u) => u.conversation === null)?.live.busy === false && sets.readRows('commits').length === 2);
   assert.deepEqual(read, ['https://daytona.test/toolbox/theirs/files/download?path=%2Ftmp%2Fc.jsonl']);
   assert.deepEqual(sets.readRows('commits').map(({ prompt, sources }) => [prompt, sources]), [1, 2].map((n) => [`+ "${n}"\n`, [`https://github.com/a/b/commit/${n}`]]));
   const again = (text: string, limit = 100) => sets.importLines('commits', text, { prompt: '{diff}' }, '{url}', limit);

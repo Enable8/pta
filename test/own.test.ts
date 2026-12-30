@@ -132,7 +132,7 @@ void test('what a command is given stays one word', async () => {
   team.editRole('lead', { tools: [...team.roleOf('lead').tools, 'say'] });
   await chats.refresh();
   const it = await asks('say', { q: 'hello' });
-  assert.match(it.question, /Open a sandbox at Daytona.*printf %s 'hello'$/);
+  assert.match(it.question, /Run this in the sandbox\?.*printf %s 'hello'$/);
   await it.answer(false);
 });
 void test('the tools of an MCP server reach the agents that read every system until they are turned off, and nothing is sent before a yes', async () => {
