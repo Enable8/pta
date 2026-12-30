@@ -7,7 +7,7 @@
   --line: light-dark(rgb(0 0 0 / .07), rgb(255 255 255 / .07)); --line-2: light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .13));
   --fill: light-dark(rgb(0 0 0 / .035), rgb(255 255 255 / .04)); --fill-2: light-dark(rgb(0 0 0 / .06), rgb(255 255 255 / .07)); --fill-3: light-dark(rgb(0 0 0 / .09), rgb(255 255 255 / .11));
   --act: light-dark(rgb(38 38 38), rgb(240 240 240)); --act-hover: light-dark(#000, #fff); --act-ink: light-dark(#fff, rgb(20 20 20));
-  --you: rgb(245 142 58); --you-ink: light-dark(rgb(156 68 0), rgb(250 168 100)); --you-line: rgb(245 142 58 / .45); --marker: var(--you);
+  --you: rgb(245 142 58); --you-ink: light-dark(rgb(156 68 0), rgb(250 168 100)); --you-line: rgb(245 142 58 / .45);
   --good-ink: light-dark(rgb(0 122 66), rgb(74 206 142)); --bad-ink: light-dark(rgb(196 38 38), rgb(255 128 122));
   --blue: light-dark(#257de0, #338ced); --teal: light-dark(#00b894, #00a888); --violet: light-dark(#6a4ce2, #9887ef); --pink: #e24d8b; --yellow: #d28e05;
   --shadow: 0 1px 2px light-dark(rgb(0 0 0 / .05), transparent);
