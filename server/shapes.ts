@@ -236,7 +236,7 @@ export const runShape = compile(runSchema), runsShape = compile(arr(runSchema)),
 // Chats
 
 /** `agent` and `trigger`: only in a chat that a trigger started. */
-const chat = { id: str(), title: str(), created: str(), model: opt(str()), agent: opt(str()), trigger: opt(str()) }, chatSchema = obj(chat, open), chatInfo = obj({ ...chat, state: oneOf(['asks', 'working', 'rests']), agents: num() }, open);
+const chat = { id: str(), title: str(), created: str(), model: opt(str()), agent: opt(str()), trigger: opt(str()) }, chatSchema = obj(chat, open), chatInfo = obj({ ...chat, state: oneOf(['asks', 'working', 'rests']), agents: num(), /** A training that was started here is running. */ training: opt(bool()) }, open);
 export type Chat = Static<typeof chatSchema>;
 export type ChatInfo = Static<typeof chatInfo>;
 /** A model that the lead of a new chat can use. */
@@ -252,6 +252,8 @@ const item = union([
   obj({ id: num(), type: lit('assistant'), blocks: arr(block), error: nullable(str()) }),
   obj({ id: num(), type: lit('result'), call: str(), text: str(), failed: bool(), details: json }),
 ]);
+/** What a training says that the person ended. */
+export const STOPPED = 'You stopped it.';
 const jobState = oneOf(['working', 'done', 'failed']);
 export type JobState = Static<typeof jobState>;
 const live = obj({ busy: bool(), /** The work that was handed out here, by the call that did it. */ jobs: map(jobState), blocks: arr(block), calls: arr(obj({ id: str(), task: nullable(num()), status: str(), details: json })), note: nullable(str()), cost: num() });

@@ -27,10 +27,10 @@ export const Link = ({ to, className, children, current }: { to: string; classNa
 );
 
 const TABS = [['datasets', 'Datasets', 'data'], ['graders', 'Graders', 'grade'], ['models', 'Models', 'model'], ['connectors', 'Connectors', 'plug'], ['providers', 'Training Providers', 'train'], ['search', 'Search Providers', 'search'], ['sandboxes', 'Sandboxes', 'shell'], ['agents', 'Agents', 'agent'], ['skills', 'Skills', 'sheet'], ['tools', 'Tools', 'tool']] as const;
-const says = ({ state, agents, created }: ChatInfo) => (state === 'asks' ? 'Waiting for you' : state === 'working' ? (agents ? `${count(agents, 'agent')} working` : 'The lead is working') : day(created));
+const says = ({ state, agents, created, training }: ChatInfo) => (state === 'asks' ? 'Waiting for you' : state === 'working' ? (agents ? `${count(agents, 'agent')} working` : 'The lead is working') : training ? 'Training' : day(created));
 const Project = ({ chat, current, onDeleted }: { chat: ChatInfo; current: boolean; onDeleted: () => void }) => (
   <Deletable name={chat.title} path={`/chats/${chat.id}`} question="Delete this project? Its datasets and models stay." onDeleted={onDeleted}>
-    <Link to={`/chats/${chat.id}`} className="chat-entry" current={current}><span className="chat-name">{chat.title}</span><span className={`chat-status is-${chat.state}`}>{chat.state !== 'rests' && <i className={chat.state === 'working' ? 'dot is-on' : 'dot'} />}{says(chat)}</span></Link>
+    <Link to={`/chats/${chat.id}`} className="chat-entry" current={current}><span className="chat-name">{chat.title}</span><span className={`chat-status is-${chat.state}`}>{(chat.state !== 'rests' || chat.training) && <i className={chat.state === 'asks' ? 'dot' : 'dot is-on'} />}{says(chat)}</span></Link>
   </Deletable>
 );
 const LOGINS = { google: 'Google', github: 'GitHub' };

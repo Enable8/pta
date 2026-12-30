@@ -40,6 +40,8 @@ def rows(file):
     return [json.loads(line)["messages"] for line in path.read_text().splitlines()] if path.exists() else []
 
 def stopped(*_):
+    # uv passes the signal on, so it comes twice, and the second would break off the closing of the session at the host.
+    signal.signal(signal.SIGTERM, lambda *_: None)
     raise SystemExit("You stopped it.")
 
 signal.signal(signal.SIGTERM, stopped)

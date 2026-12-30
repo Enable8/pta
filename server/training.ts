@@ -10,7 +10,7 @@ import type { Host } from './hosted.ts';
 import { keyOf } from './providers.ts';
 import { MODEL, MOST_TESTS, NEEDS as HERE, REVISION, alive, answers, ask as askMac, logOf, missing, progressOf, question as macQuestion, start as startMac, stop as stopMac, testsOf } from './mac.ts';
 import { run } from './run.ts';
-import { anObject, noteShape, open, pointShape, read, roundsShape, runShape, scoresShape, stringIn } from './shapes.ts';
+import { STOPPED, anObject, noteShape, open, pointShape, read, roundsShape, runShape, scoresShape, stringIn } from './shapes.ts';
 import type { Conversation } from './mac.ts';
 import type { Answer, Line, Made, Note, Point, Round, Row, Run, RunDetails, Settings } from './shapes.ts';
 import { everyone, mine } from './who.ts';
@@ -93,7 +93,7 @@ export function stop(id: string): void {
   if (it.where === 'prime' || it.status !== 'running') { throw new Error('This training cannot be stopped from here.'); }
   if (it.where !== 'mac' && !alive(file(id, ''), Number(it.provider_run))) { throw new Error('The connection to this training is being restored. Try again in a minute.'); }
   stopMac(file(id, ''), Number(it.provider_run));
-  save({ ...it, status: 'failed', finished: new Date().toISOString(), error: 'You stopped it.' });
+  save({ ...it, status: 'failed', finished: new Date().toISOString(), error: STOPPED });
 }
 function canBeAsked(id: string): void {
   const it = getRun(id);

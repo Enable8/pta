@@ -5,9 +5,9 @@ import type { ChatInfo } from '../../server/shapes.ts';
 import { Conversations, mainOf, send, useApi, useConversations } from './api.ts';
 import { DatasetBody } from './datasets.tsx';
 import { Icon } from './icons.tsx';
-import { sizeOf } from './map.tsx';
+import { Face, sizeOf } from './map.tsx';
 import { Training, TryIt } from './run.tsx';
-import { STEPS, currentOf, finishedOf } from './steps.ts';
+import { STEPS, finishedOf, jobsNow } from './steps.ts';
 import type { StepId } from './steps.ts';
 import { Board, JobRow, JobView, Talk, doing, jobsOf } from './work.tsx';
 
@@ -40,36 +40,41 @@ export function Composer({ onSend, onStop, busy = false, hint, big = false, text
   );
 }
 
+/** In the order they are shown. */
+const TABS: Array<StepId | 'team'> = ['goal', 'team', 'dataset', 'training', 'benchmark', 'try'], nameOf = (step: StepId) => STEPS.find(([id]) => id === step)?.[1];
 type Beside = { kind: 'team' } | { kind: 'job'; call: string } | { kind: 'step'; step: StepId } | { kind: 'dataset'; name: string; task?: string | undefined; scores?: boolean } | null;
 export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined }) {
   const all = useConversations(id), { items, live, ready } = mainOf(all), { data: agents } = useApi('/team', agentsShape);
   const [beside, show] = useState<Beside>({ kind: 'team' }), [error, fail] = useState<string | null>(null), [text, setText] = useState('');
-  const jobs = useMemo(() => jobsOf(items, live), [items, live]), agent = (which: string) => agents?.find((a) => a.id === which);
-  const job = beside?.kind === 'job' ? jobs.find((j) => j.call === beside.call) : undefined, working = jobs.filter((j) => j.state === 'working');
+  const given = useMemo(() => jobsOf(items, live), [items, live]), agent = (which: string) => agents?.find((a) => a.id === which);
   const act = (path: string, body: unknown = {}) => { fail(null); send(`/chats/${id}/${path}`, body).catch((error_: unknown) => fail(messageOf(error_))); };
   const dataset = (name: string) => show({ kind: 'dataset', name });
-  const told = useMemo(() => finishedOf(items, (call) => all.get(jobs.find((j) => j.call === call)?.conversation ?? Number.NaN)?.items ?? []), [items, jobs, all]), { data: run, error: gone } = useApi(told.run ? `/runs/${told.run}` : null, runDetailsShape, 3000);
-  const done = run?.status === 'trained' ? { ...told, training: { result: '', name: run.id } } : told, current = currentOf(done);
-  const openStep = (step: StepId) => { const name = done[step]?.name; if (step === 'benchmark' && name) { show({ kind: 'dataset', name, scores: true }); } else if (step === 'dataset' && name) { dataset(name); } else if (done[step] || step === 'try' || (step === 'training' && run)) { show({ kind: 'step', step }); } else { show({ kind: 'team' }); } };
+  const told = useMemo(() => finishedOf(items, (call) => all.get(given.find((j) => j.call === call)?.conversation ?? Number.NaN)?.items ?? []), [items, given, all]), { data: run, error: gone } = useApi(told.run ? `/runs/${told.run}` : null, runDetailsShape, 3000);
+  const jobs = useMemo(() => jobsNow(given, run, (conversation) => all.get(conversation)), [given, run, all]), job = beside?.kind === 'job' ? jobs.find((j) => j.call === beside.call) : undefined, working = jobs.filter((j) => j.state === 'working');
+  const done = run?.status === 'trained' ? { ...told, training: { result: '', name: run.id } } : told;
   const pane = useRef<HTMLDivElement>(null), where = JSON.stringify(beside);
   useEffect(() => { pane.current?.scrollTo(0, 0); }, [where]);
-  const questions = [{ who: null, calls: live.calls }, ...jobs.flatMap((j) => (j.conversation === null ? [] : [{ who: agent(j.agent)?.name ?? j.agent, calls: all.get(j.conversation)?.live.calls ?? [] }]))]
-    .flatMap(({ who, calls }) => calls.filter((c) => c.status === 'sleeping' && c.task !== null && stringIn(c.details, 'question')).map((c) => ({ ...c, who })));
+  const questions = [{ who: null, agent: undefined, calls: live.calls }, ...jobs.flatMap((j) => (j.conversation === null ? [] : [{ who: agent(j.agent)?.name ?? j.agent, agent: j.agent, calls: all.get(j.conversation)?.live.calls ?? [] }]))]
+    .flatMap(({ who, agent: from, calls }) => calls.filter((c) => c.status === 'sleeping' && c.task !== null && stringIn(c.details, 'question')).map((c) => ({ ...c, who, from })));
   const made = new Set(new Set(items.flatMap((i) => (i.type === 'assistant' ? i.blocks.flatMap((b) => (b.type === 'text' ? [...b.text.matchAll(/`([a-z0-9][a-z0-9-]+)`/g)].map((m) => m[1]) : [])) : []))));
   const { data: known } = useApi('/datasets', datasetsShape, 4000), ours = (known ?? []).filter((d) => made.has(d.name) || jobs.some((j) => j.task.includes(d.name)));
+  // Everything the project holds is a tab, once there is something in it.
+  const files = [...new Set([done.dataset?.name, run?.dataset, ...ours.map((d) => d.name), beside?.kind === 'dataset' && !beside.scores ? beside.name : null].filter((name) => typeof name === 'string'))], measured = done.benchmark?.name;
+  const holds: Record<StepId, boolean> = { goal: Boolean(done.goal), benchmark: Boolean(done.benchmark), dataset: files.length > 0 || Boolean(done.dataset), training: Boolean(told.run ?? done.training), try: run?.status === 'trained' || Boolean(done.try) };
+  const tab: StepId | 'team' = beside?.kind === 'step' ? beside.step : beside?.kind === 'dataset' ? (beside.scores ? 'benchmark' : 'dataset') : 'team';
+  const open = (step: StepId) => { if (step === 'dataset' && files.length) { dataset(files[0]); } else if (step === 'benchmark' && measured) { show({ kind: 'dataset', name: measured, scores: true }); } else { show({ kind: 'step', step }); } };
   const sizes = useMemo(() => new Map((known ?? []).map((d) => [d.name, sizeOf(d.kind, d.size)])), [known]);
   return (
     <Conversations value={all}><div className={beside ? 'project has-pane' : 'project'}>
       <header className="head">
         <h1>{info?.title}</h1>
-        <ol className="path">{STEPS.map(([step, name], n) => <li key={step} aria-current={step === current ? 'step' : undefined}>{n > 0 && <Icon name="right" size={12} />}<button type="button" disabled={!done[step] && step !== current} onClick={() => openStep(step)}>{done[step] ? <Icon name="tick" size={14} /> : step === current && <i className="dot" />}{name}</button></li>)}</ol>
         {!beside && <button type="button" className="tool" aria-label="Show the team" title="Show the team" onClick={() => show({ kind: 'team' })}><Icon name="side" /></button>}
       </header>
       <main className="conversation">
         <Scroll className="conversation-scroll" follow={[items, live]}>
           <div className="talk">
             <Talk items={items} live={live} who="Lead" onDataset={dataset} nameOf={(id) => agent(id)?.name ?? id} job={(call) => { const it = jobs.find((j) => j.call === call); return it && <JobRow card job={it} agent={agent(it.agent)} onOpen={() => show({ kind: 'job', call })} />; }} />
-            {questions.map((c) => <section className="card asks" key={c.task}>{c.who && <b className="who">{c.who}</b>}<p className="card-question">{stringIn(c.details, 'question')}</p><div className="buttons"><button type="button" className="btn is-main" onClick={() => act('approve', { task: c.task, yes: true })}>Yes, start it</button><button type="button" className="btn" onClick={() => act('approve', { task: c.task, yes: false })}>No</button></div></section>)}
+            {questions.map((c) => <section className="card asks" key={c.task} data-who={c.from}>{c.who && <b className="who"><Face />{c.who}</b>}<p className="card-question">{stringIn(c.details, 'question')}</p><div className="buttons"><button type="button" className="btn is-main" onClick={() => act('approve', { task: c.task, yes: true })}>Yes, start it</button><button type="button" className="btn" onClick={() => act('approve', { task: c.task, yes: false })}>No</button></div></section>)}
             {live.note && <p className="error">{live.note}</p>}{error && <p className="error" role="alert">{error}</p>}
           </div>
         </Scroll>
@@ -82,15 +87,15 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
       {beside && (
         <aside className="pane" aria-label="Beside the conversation">
           <header className="pane-bar">
-            <div className="tabs"><button type="button" aria-pressed={beside.kind === 'team' || beside.kind === 'job'} onClick={() => show({ kind: 'team' })}>Team{working.length > 0 && <i className="dot is-on" />}</button>
-              {ours.map((d) => <button type="button" key={d.name} aria-pressed={beside.kind === 'dataset' && beside.name === d.name} onClick={() => dataset(d.name)}>{d.name}</button>)}
-              {beside.kind === 'dataset' && !ours.some((d) => d.name === beside.name) && <button type="button" aria-pressed>{beside.name}</button>}</div>
+            <div className="tabs">{TABS.map((step) => step === 'team' ? <button type="button" key={step} aria-pressed={tab === 'team'} onClick={() => show({ kind: 'team' })}>Team{working.length > 0 && <i className="dot is-on" />}</button>
+                : holds[step] && <button type="button" key={step} aria-pressed={tab === step} onClick={() => open(step)}>{nameOf(step)}{step === 'training' && run?.status === 'running' && <i className="dot is-on" />}</button>)}</div>
             <button type="button" className="tool" aria-label="Close" title="Close" onClick={() => show(null)}><Icon name="cross" /></button>
           </header>
           <div className="pane-scroll" ref={pane}>
-            {beside.kind === 'step' ? <div className="pane-in"><header className="title"><h2>{STEPS.find(([s]) => s === beside.step)?.[1]}</h2></header>
+            {beside.kind === 'step' ? <div className="pane-in"><header className="title"><h2>{nameOf(beside.step)}</h2></header>
                 {run && beside.step === 'training' ? <Training run={run} /> : run && beside.step === 'try' ? <TryIt key={run.id} run={run} /> : <p className="text">{done[beside.step]?.result || gone}</p>}</div>
-              : beside.kind === 'dataset' ? <DatasetBody key={`${beside.name} ${beside.scores ?? false}`} name={beside.name} scores={beside.scores ?? false} task={beside.task} onTask={(task) => show({ kind: 'dataset', name: beside.name, task })} />
+              : beside.kind === 'dataset' ? <>{tab === 'dataset' && files.length > 1 && <div className="tabs is-files">{files.map((name) => <button type="button" key={name} aria-pressed={beside.name === name} onClick={() => dataset(name)}>{name}</button>)}</div>}
+                <DatasetBody key={`${beside.name} ${beside.scores ?? false}`} name={beside.name} scores={beside.scores ?? false} task={beside.task} onTask={(task) => show({ kind: 'dataset', name: beside.name, task })} /></>
               : job && job.conversation !== null ? <JobView key={job.call} job={job} agent={agent(job.agent)} onBack={() => show({ kind: 'team' })} onDataset={dataset} />
               : agents && <Board agents={agents} jobs={jobs} items={items} live={live} sizes={sizes} onOpen={(j) => show({ kind: 'job', call: j.call })} onDataset={dataset} />}
           </div>
