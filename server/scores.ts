@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import type { AssistantMessage, Context, Message } from '@earendil-works/pi-ai';
+import type { Message } from '@earendil-works/pi-ai';
 import { arr, compile, obj, oneOf, str } from '@earendil-works/pi-schema';
 import { answerColumns, datasetVersions, getDataset, listTasks, plain, readRows, scoresFile } from './datasets.ts';
 import { readJson, writeJson } from './files.ts';
-import { decider, deciders, grade, graderOf, markOf } from './graders.ts';
-import { modelOf, models } from './models.ts';
+import { LLM_TOKENS, LLM_TRIES, decider, deciders, gradeAll, gradedOf, graderOf, isCode, listGraders, markOf, together } from './graders.ts';
+import type { Grade, RunCode, Written } from './graders.ts';
+import { complete, known, modelOf, models, several, textOf } from './models.ts';
 import { solveTask } from './run.ts';
 import { messageOf, read, scoresShape } from './shapes.ts';
-import type { Grader, Place, Score, ScoreCase } from './shapes.ts';
+import type { Asking, Grader, Place, Row, Score, ScoreCase } from './shapes.ts';
 import { LEAD } from './team.ts';
 import { answersOf, testRows, trainedModels } from './training.ts';
 
@@ -16,11 +17,6 @@ import { answersOf, testRows, trainedModels } from './training.ts';
 const MOST_ROWS = 200, MOST_TOKENS = 2000, MOST_DOLLARS = 2;
 
 const local = (model: string): string | null => (model.startsWith('mac/') ? model.slice(4) : null);
-function known(id: string) {
-  const { provider, modelId } = modelOf(id), found = models.getModel(provider, modelId);
-  if (!found) { throw new Error(`There is no model "${id}".`); }
-  return found;
-}
 const about = (id: string) => decider(id) ?? known(id);
 export const candidates = (): Array<{ id: string; type: 'llm' | 'decision' | 'trained here'; input: number; output: number }> => [
   ...[...new Set([LEAD.model, ...LEAD.models])].map((id) => { const { cost } = known(id); return { id, type: 'llm' as const, input: cost.input, output: cost.output }; }),
@@ -28,14 +24,22 @@ export const candidates = (): Array<{ id: string; type: 'llm' | 'decision' | 'tr
   ...trainedModels().flatMap((r) => (r.where === 'mac' ? [{ id: `mac/${r.id}`, type: 'trained here' as const, input: 0, output: 0 }] : [])),
 ];
 
-export interface Order { dataset: string; models: ReadonlyArray<string>; instructions?: string | undefined; prompt_column?: string | undefined; answer_column?: string | undefined; grader?: string | undefined }
-interface Case { id: string; prompt: string; right: string }
+export interface Order { dataset: string; models: ReadonlyArray<string>; instructions?: string | undefined; prompt_column?: string | undefined; answer_column?: string | undefined; graders?: ReadonlyArray<string> | undefined }
+interface Case { id: string; prompt: string; right: string; row: Row }
 const text = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value) ?? '');
-interface Plan { dataset: string; models: ReadonlyArray<string>; version: string; question: string; table: { cases: Array<Case>; allowed: Array<string>; instructions: string } | null; /** Free text. */ texts: { cases: Array<Case>; instructions: string; grader: Grader } | null }
+interface Plan { dataset: string; models: ReadonlyArray<string>; version: string; question: string; table: { cases: Array<Case>; allowed: Array<string>; instructions: string } | null; /** Free text. */ texts: { cases: Array<Case>; instructions: string; graders: Array<Grader> } | null }
 
-const priced = (most: number, sent: string, to: ReadonlyArray<string>) => (to.length ? `It costs at most about $${Math.max(most, 0.01).toFixed(2)} at list prices, usually far less, and sends ${sent} to ${[...new Set(to.map((m) => modelOf(m).provider))].join(' and ')}.` : 'It costs nothing and no record leaves this computer.');
+const priced = (most: number, sent: string, to: ReadonlyArray<string>, sandboxed = false) => {
+  const places = [...new Set([...to.map((m) => modelOf(m).provider), ...(sandboxed ? ['Daytona'] : [])])].join(', ');
+  return places ? `${to.length ? `It costs at most about $${Math.max(most, 0.01).toFixed(2)} at list prices, usually far less, and` : 'No model is paid. It'} sends ${sent} to ${places}.` : 'It costs nothing and no record leaves this computer.';
+};
+/** In dollars. Each text goes along with the prompt and the questions of the grader. An LLM also writes, and may be asked twice. */
+function mostToGrade({ model, prompt, questions }: Asking, lengths: ReadonlyArray<number>): number {
+  const { cost } = about(model), own = prompt.length + JSON.stringify(questions).length + 1000;
+  return lengths.reduce((sum, length) => sum + ((own + length) / 3) * cost.input + (decider(model) ? 0 : LLM_TOKENS * cost.output), 0) * (decider(model) ? 1 : LLM_TRIES) / 1e6;
+}
 /** Works out what would be asked and what it costs at most. Nothing is sent. */
-export function prepareScores({ dataset, models: wanted, instructions = '', prompt_column, answer_column, grader: graded }: Order): Plan {
+export function prepareScores({ dataset, models: wanted, instructions = '', prompt_column, answer_column, graders: graded = [] }: Order): Plan {
   const { kind } = getDataset(dataset), able = new Set(candidates().map((c) => c.id)), unknown = wanted.find((m) => !able.has(m));
   if (!wanted.length || unknown !== undefined) { throw new Error(unknown === undefined ? 'Name at least one model.' : `"${unknown}" cannot be measured. See list_models.`); }
   const plan = { dataset, models: wanted, version: datasetVersions(dataset)[0].id, table: null, texts: null }, names = wanted.map(nameOf).join(', '), paid = wanted.filter((m) => local(m) === null);
@@ -47,43 +51,64 @@ export function prepareScores({ dataset, models: wanted, instructions = '', prom
     return { ...plan, question: `Measure ${names} on ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} of ${dataset}? Each model stops when a task has cost $${MOST_DOLLARS}, so it costs at most about $${(tasks.length * paid.length * MOST_DOLLARS).toFixed(2)} at list prices. It can take up to an hour.` };
   }
   const rows = readRows(dataset), fits = answerColumns(rows);
-  if (graded === undefined && (answer_column === undefined || !fits.includes(answer_column))) { throw new Error(fits.length ? `answer_column has to be one of: ${fits.join(', ')}. For free text, name a grader.` : 'No column of this dataset holds a short list of answers. Free text needs a grader.'); }
+  const short = !graded.length;
+  if (short && (answer_column === undefined || !fits.includes(answer_column))) { throw new Error(fits.length ? `answer_column has to be one of: ${fits.join(', ')}. For free text, name a grader.` : 'No column of this dataset holds a short list of answers. Free text needs a grader.'); }
   if (prompt_column === undefined || prompt_column === answer_column) { throw new Error('Name the prompt_column.'); }
-  const tests = testRows(dataset), cases = tests.slice(0, MOST_ROWS).map((r) => ({ id: r.id, prompt: text(r[prompt_column]), right: answer_column === undefined ? '' : text(r[answer_column]) })), short = graded === undefined;
+  const tests = testRows(dataset), cases = tests.slice(0, MOST_ROWS).map((r) => ({ id: r.id, prompt: text(r[prompt_column]), right: answer_column === undefined ? '' : text(r[answer_column]), row: r }));
   if (!cases.length || cases.some((c) => !c.prompt || (short && !c.right))) { throw new Error('There are no rows, or some have an empty prompt or answer.'); }
   const allowed = short && answer_column !== undefined ? [...new Set(rows.map((r) => text(r[answer_column])))].filter(Boolean).sort() : [], many = `${cases.length} ${tests.length < rows.length ? 'test rows' : 'rows'} of ${dataset}`;
   const most = paid.map(about).reduce((sum, { cost }) => sum + cases.reduce((all, c) => all + ((c.prompt.length + instructions.length + 2 * allowed.join('\n').length + 200) / 3) * cost.input + MOST_TOKENS * cost.output, 0) / 1e6, 0);
   if (short) { return { ...plan, table: { cases, allowed, instructions }, question: `Measure ${names} on ${many}? ${priced(most, 'the rows', paid)}` }; }
-  const grader = graderOf(graded), by = about(grader.model);
   if (wanted.some((m) => local(m) === null && decider(m))) { throw new Error('Decision models write no text, so a grader has nothing to read.'); }
-  const grading = (wanted.length * cases.reduce((all, c) => all + (grader.prompt.length + c.prompt.length + JSON.stringify(grader.questions).length + 300) / 3 + MOST_TOKENS, 0) * by.cost.input) / 1e6;
-  return { ...plan, texts: { cases, instructions, grader }, question: `Measure ${names} on ${many}? The grader ${grader.name} reads each text with ${by.name}. ${priced(most + grading, 'the rows, the prompt of the grader and what the models write', [...paid, grader.model])}` };
+  const graders = [...new Set(graded)].map(graderOf), asks = graders.flatMap((g) => (isCode(g) ? [] : [g]));
+  const grading = asks.reduce((sum, g) => sum + wanted.length * mostToGrade(g, cases.map((c) => c.prompt.length + 3 * MOST_TOKENS)), 0);
+  const by = graders.map((g) => `${g.name} (${isCode(g) ? 'code' : about(g.model).name})`).join(', ');
+  return { ...plan, texts: { cases, instructions, graders }, question: `Measure ${names} on ${many}? Graded by ${by}. ${priced(most + grading, `the rows and what the models write${asks.length ? ', and the prompts of the graders,' : ''}`, [...paid, ...asks.map((g) => g.model)], asks.length < graders.length)}` };
 }
 function nameOf(model: string): string { return local(model) ?? about(model).name; }
 
-const textOf = (message: AssistantMessage) => message.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('');
-async function complete(model: string, context: Context, maxTokens: number, signal?: AbortSignal): Promise<AssistantMessage> {
-  const message = await models.completeSimple(known(model), context, { maxTokens, maxRetries: 4, ...(signal ? { signal } : null) });
-  if (message.stopReason === 'error' || message.stopReason === 'aborted') { throw new Error(message.errorMessage ?? 'The model did not answer.'); }
-  return message;
+const MOST_TRIED = 60, MOST_TIMES = 5;
+export interface Trial { graders: ReadonlyArray<string>; times?: number | undefined; dataset: string; prompt_column: string; text_column?: string | undefined; texts: ReadonlyArray<{ row: string; text_of?: string | undefined; text?: string | undefined }> }
+/** Texts whose quality is known, to see whether graders can tell. A model is asked `times`, because it may not always say the same. `question` is null when no model is asked. */
+export function prepareTrial({ graders: names, times = 1, dataset, prompt_column, text_column, texts }: Trial): { graders: Array<Grader>; times: number; texts: Array<Written>; question: string | null } {
+  const graders = [...new Set(names)].map(graderOf), asks = graders.flatMap((g) => (isCode(g) ? [] : [g])), rows = new Map(readRows(dataset).map((r) => [r.id, r]));
+  if (!texts.length || texts.length > MOST_TRIED) { throw new Error(`Try 1 to ${MOST_TRIED} texts.`); }
+  if (!graders.length || !Number.isInteger(times) || times < 1 || times > MOST_TIMES) { throw new Error(`Name a grader, and ask 1 to ${MOST_TIMES} times.`); }
+  const rowOf = (id: string): Row => { const row = rows.get(id); if (!row) { throw new Error(`There is no row "${id}" in ${dataset}.`); } return row; };
+  const all = texts.map((t): Written => {
+    const row = rowOf(t.row), generated = t.text ?? (text_column === undefined ? '' : text(rowOf(t.text_of ?? t.row)[text_column])), prompt = text(row[prompt_column]);
+    if (!prompt || (!generated && t.text === undefined)) { throw new Error(`Row ${t.row} has no prompt or no text. Name the columns, or give a text.`); }
+    return { id: t.row, prompt, generated, row };
+  });
+  if (!asks.length) { return { graders, times, texts: all, question: null }; }
+  const by = asks.map((g) => `${g.name} (${about(g.model).name})`).join(', '), lengths = all.map((t) => t.prompt.length + t.generated.length), most = times * asks.reduce((sum, g) => sum + mostToGrade(g, lengths), 0);
+  return { graders, times, texts: all, question: `Try ${by} on ${all.length} ${all.length === 1 ? 'text' : 'texts'} of ${dataset}${times > 1 ? `, ${times} times` : ''}? ${priced(most, 'them and the prompts of the graders', asks.map((g) => g.model))}` };
 }
-/** Runs `work` on all items, a few at a time, and keeps their order. The first failure ends it. */
-async function several<A, B>(items: ReadonlyArray<A>, most: number, work: (item: A) => Promise<B>): Promise<Array<B>> {
-  const done: Array<B> = [], queue = [...items.entries()];
-  await Promise.all(Array.from({ length: most }, async () => { for (let next = queue.shift(); next; next = queue.shift()) { try { done[next[0]] = await work(next[1]); } catch (error) { queue.length = 0; throw error; } } }));
-  return done;
+/** For each text what every grader gave, once for each time it was asked. */
+export async function tryGraders({ graders, times, texts }: Pick<ReturnType<typeof prepareTrial>, 'graders' | 'times' | 'texts'>, run: RunCode, signal?: AbortSignal): Promise<Array<Record<string, Array<Grade>>>> {
+  const given: Array<Record<string, Array<Grade>>> = texts.map(() => ({}));
+  for (const it of graders) {
+    const asked = isCode(it) ? 1 : times, grades = await gradeAll(it, Array.from({ length: asked }, () => texts).flat(), run, signal);
+    given.forEach((by, n) => { by[it.name] = Array.from({ length: asked }, (_, time) => grades[time * texts.length + n]); });
+  }
+  return given;
 }
-
+const mean = (numbers: ReadonlyArray<number>) => numbers.reduce((a, b) => a + b, 0) / numbers.length;
 const compared = ({ id, right }: Case, said: string, cost: number, seconds: number): ScoreCase => ({ id, score: plain(said) === plain(right) ? 1 : 0, said: said.slice(0, 500), cost, seconds });
 const systemOf = (instructions: string) => `${instructions ? `${instructions}\n\n` : ''}Write only the answer itself, with nothing before or after it.`;
-/** Each model writes a text for every row, and the grader says how good it is. The grader is not told which model wrote. */
-async function onTexts(model: string, { cases, instructions, grader }: NonNullable<Plan['texts']>, signal?: AbortSignal): Promise<Array<ScoreCase>> {
-  const run = local(model), own = run === null ? null : await answersOf(run, cases.map((c) => [{ role: 'user', content: c.prompt }]));
-  const graded = async ({ id, prompt }: Case, said: string, cost: number, seconds: number): Promise<ScoreCase> => { const answers = await grade(grader, prompt, said, signal); return { id, said, cost, seconds, answers, score: mean(Object.values(answers)) }; };
-  return several(cases.map((c, n) => ({ c, mine: own?.[n] })), 6, async ({ c, mine }) => {
-    if (mine) { return graded(c, mine.said, 0, mine.seconds); }
+const written = ({ id, prompt, row }: Case, generated: string): Written => ({ id, prompt, generated, row });
+/** Each model writes a text for every row, then each grader reads them. A text gets the mean of all their answers, by weight. */
+async function onTexts(model: string, { cases, instructions, graders }: NonNullable<Plan['texts']>, run: RunCode, signal?: AbortSignal): Promise<Array<ScoreCase>> {
+  const mine = local(model), texts = mine !== null ? (await answersOf(mine, cases.map((c) => [{ role: 'user', content: c.prompt }]))).map(({ said, seconds }) => ({ said, cost: 0, seconds })) : await several(cases, 6, async (c) => {
     const start = performance.now(), message = await complete(model, { systemPrompt: systemOf(instructions), messages: [{ role: 'user', content: c.prompt, timestamp: Date.now() }] }, MOST_TOKENS, signal);
-    return graded(c, textOf(message), message.usage.cost.total, (performance.now() - start) / 1000);
+    return { said: textOf(message), cost: message.usage.cost.total, seconds: (performance.now() - start) / 1000 };
+  });
+  const all = cases.map((c, n) => written(c, texts[n].said)), given: Array<{ name: string; grades: Array<Grade> }> = [];
+  for (const it of graders) { given.push({ name: it.name, grades: await gradeAll(it, all, run, signal) }); }
+  return cases.map(({ id }, n) => {
+    const answers = Object.fromEntries(given.map(({ name, grades }) => [name, grades[n].answers]));
+    const reasons = given.flatMap(({ name, grades }) => { const { why } = grades[n]; return why ? [[name, why] as const] : []; });
+    return { id, ...texts[n], score: together(graders.map(gradedOf), answers), answers, ...(reasons.length ? { why: Object.fromEntries(reasons) } : null) };
   });
 }
 async function onTable(model: string, { cases, allowed, instructions }: NonNullable<Plan['table']>, signal?: AbortSignal): Promise<Array<ScoreCase>> {
@@ -141,35 +166,42 @@ const onTasks = (model: string, dataset: string, signal?: AbortSignal): Promise<
   return { id: name, score: result.reward, said: said.slice(0, 500), cost, seconds: result.seconds };
 });
 
-const mean = (numbers: ReadonlyArray<number>) => numbers.reduce((a, b) => a + b, 0) / numbers.length;
-function placeOf({ cases, ...score }: Score): Place {
-  const names = [...new Set(cases.flatMap((c) => Object.keys(c.answers ?? {})))];
-  return { ...score, cases: cases.length, success: mean(cases.map((c) => c.score)), cost: mean(cases.map((c) => c.cost)), seconds: mean(cases.map((c) => c.seconds)), ...(names.length ? { answers: Object.fromEntries(names.map((name) => [name, mean(cases.flatMap((c) => c.answers?.[name] ?? []))])) } : null) };
+/** With the weights of `by`, which can have changed since. */
+function placeOf({ cases, ...score }: Score, by = score.graders): Place {
+  const answers = Object.fromEntries((score.graders ?? []).map(({ name }) => { const all = cases.flatMap((c) => { const it = c.answers?.[name]; return it ? [it] : []; }), asked = [...new Set(all.flatMap((a) => Object.keys(a)))]; return [name, Object.fromEntries(asked.map((q) => [q, mean(all.flatMap((a) => a[q] ?? []))]))]; }));
+  return { ...score, cases: cases.length, success: mean(cases.map((c) => (by && c.answers ? together(by, c.answers) : c.score))), cost: mean(cases.map((c) => c.cost)), seconds: mean(cases.map((c) => c.seconds)), ...(score.graders ? { answers } : null) };
 }
+/** Scores can be compared when the same graders gave them. */
+const marksOf = ({ graders = [] }: Pick<Score, 'graders'>) => graders.map((g) => g.mark).sort().join(' ');
+/** The graders of the last measurement, none for the exact answer. Null when nothing was measured. */
+export const gradedBy = (dataset: string): Array<string> | null => scoresOf(dataset).at(-1)?.graders?.map((g) => g.name) ?? (scoresOf(dataset).length ? [] : null);
 const scoresOf = (dataset: string): Array<Score> => readJson(scoresFile(dataset), scoresShape) ?? [];
 
-type Result = (Place & { examples?: Array<Pick<ScoreCase, 'id' | 'said' | 'answers'>> }) | { model: string; failed: string };
+type Result = (Place & { examples?: Array<Pick<ScoreCase, 'id' | 'said' | 'answers' | 'why'>> }) | { model: string; failed: string };
 /** One model after the other, each saved when it is done. One that fails is reported and leaves no score. */
-export async function score({ dataset, models: wanted, version, table, texts }: Plan, signal?: AbortSignal): Promise<Array<Result>> {
+export async function score({ dataset, models: wanted, version, table, texts }: Plan, run: RunCode, signal?: AbortSignal): Promise<Array<Result>> {
+  // A script that is broken shows it here, before a model was paid.
+  if (texts) { for (const it of texts.graders.filter(isCode)) { await gradeAll(it, [written(texts.cases[0], 'A first try.')], run); } }
   const results: Array<Result> = [];
   for (const model of wanted) {
     signal?.throwIfAborted();
     try {
-      const cases = await (table ? onTable(model, table, signal) : texts ? onTexts(model, texts, signal) : onTasks(model, dataset, signal)), made = { model, name: nameOf(model), at: new Date().toISOString(), version, ...(texts ? { grader: { name: texts.grader.name, model: texts.grader.model, mark: markOf(texts.grader) } } : null), cases };
+      const cases = await (table ? onTable(model, table, signal) : texts ? onTexts(model, texts, run, signal) : onTasks(model, dataset, signal)), made = { model, name: nameOf(model), at: new Date().toISOString(), version, ...(texts ? { graders: texts.graders.map(gradedOf) } : null), cases };
       // It may have been deleted while the model answered.
       getDataset(dataset);
-      writeJson(scoresFile(dataset), [...scoresOf(dataset).filter((s) => s.model !== model || s.version !== version || s.grader?.mark !== made.grader?.mark), made]);
+      writeJson(scoresFile(dataset), [...scoresOf(dataset).filter((s) => s.model !== model || s.version !== version || marksOf(s) !== marksOf(made)), made]);
       // Whoever asked can see what the grader says about a few texts, because a grader can be wrong.
-      results.push({ ...placeOf(made), ...(texts ? { examples: cases.slice(0, 5).map(({ id, said, answers }) => ({ id, said, answers })) } : null) });
+      results.push({ ...placeOf(made), ...(texts ? { examples: cases.slice(0, 5).map(({ id, said, answers, why }) => ({ id, said, answers, ...(why ? { why } : null) })) } : null) });
     } catch (error) { results.push({ model, failed: messageOf(error).slice(-1500) }); }
   }
   return results;
 }
-/** The scores of each version that has any, the newest first. Those of another grader cannot be compared, so only the last one counts. The best model leads; of two equals the cheaper one. */
+/** The scores of each version that has any, the newest first. Those of other graders cannot be compared, so only the last ones count. The best model leads; of two equals the cheaper one. */
 export function scoreboard(dataset: string) {
-  const versions = datasetVersions(dataset), scores = scoresOf(dataset);
+  // A new weight needs no new measurement. A grader that is gone or asks something else now keeps the weights it had.
+  const versions = datasetVersions(dataset), scores = scoresOf(dataset), today = new Map(listGraders().map((g) => [markOf(g), gradedOf(g)]));
   return { newest: versions[0].number, versions: versions.flatMap(({ id, number }) => {
-    const all = scores.filter((s) => s.version === id), grader = all.at(-1)?.grader, places = all.filter((s) => s.grader?.mark === grader?.mark).map(placeOf).sort((a, b) => b.success - a.success || a.cost - b.cost);
-    return places.length ? [{ number, places, ...(grader ? { grader: { name: grader.name, model: decider(grader.model)?.name ?? grader.model } } : null) }] : [];
+    const all = scores.filter((s) => s.version === id), last = all.at(-1), by = last?.graders?.map((g) => ({ ...(today.get(g.mark) ?? g), name: g.name })), places = all.filter((s) => last && marksOf(s) === marksOf(last)).map((s) => placeOf(s, by)).sort((a, b) => b.success - a.success || a.cost - b.cost);
+    return places.length ? [{ number, places, graders: (by ?? []).map(({ model, ...g }) => ({ ...g, ...(model === undefined ? null : { model: decider(model)?.name ?? models.getModel(modelOf(model).provider, modelOf(model).modelId)?.name ?? model }) })) }] : [];
   }) };
 }

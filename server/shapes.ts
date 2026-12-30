@@ -121,14 +121,21 @@ export type Row = { id: string; sources: Array<string> } & JsonObject;
 const row = unsafe<Row>(obj({ id: str(), sources: arr(str()) }, open));
 export const rowShape = compile(row);
 /** The three kinds of questions of a decision model, as in the API of Jev. A noul is a yes or no, and yes is good. A score goes from the worst level to the best. A choice says which option is right. */
+/** How much it counts in the success of a model. 1 when nothing is said. */
+const weight = opt(num());
 export const question = union([
-  obj({ type: lit('noul'), instructions: str(), criteria: opt(obj({ true: str(), false: str() })) }),
-  obj({ type: lit('score'), instructions: str(), criteria: arr(str()) }),
-  obj({ type: lit('choice'), instructions: str(), criteria: map(str()), right: str() }),
+  obj({ type: lit('noul'), instructions: str(), weight, criteria: opt(obj({ true: str(), false: str() })) }),
+  obj({ type: lit('score'), instructions: str(), weight, criteria: arr(str()) }),
+  obj({ type: lit('choice'), instructions: str(), weight, criteria: map(str()), right: str() }),
 ]);
 export type Question = Static<typeof question>;
-/** In the prompt, {generated} stands for the text to grade, and {prompt} for the task it was written for. */
-export const grader = obj({ name: str(), description: str(), model: str(), prompt: str(), questions: map(question) });
+const titled = { name: str(), description: str() };
+/** Asks a decision model or an LLM. In the prompt, {generated} stands for the text to grade, and {prompt} for the task it was written for. */
+const asking = obj({ ...titled, model: str(), prompt: str(), questions: map(question) });
+/** Python with a function grade(prompt, generated, row). It runs in a sandbox, never on this computer. */
+const coded = obj({ ...titled, script: str(), weight });
+export const grader = union([asking, coded]);
+export type Asking = Static<typeof asking>;
 export type Grader = Static<typeof grader>;
 export const graderShape = compile(grader), gradersShape = compile(obj({ graders: arr(grader), models: arr(obj({ id: str(), name: str() }, open)) }, open));
 
@@ -140,7 +147,7 @@ export const checksShape = compile(map(check));
 const spread = obj({ column: str(), values: arr(tuple([str(), num()])) }, open);
 export type Spread = Static<typeof spread>;
 const datasetPage = union([
-  obj({ ...dataset, kind: lit('table'), scorable: bool(), columns: arr(str()), total: num(), spread: arr(spread), rows: arr(row) }, open),
+  obj({ ...dataset, kind: lit('table'), scorable: bool(), /** The graders of the last measurement. None: the exact answer. */ graded: nullable(arr(str())), columns: arr(str()), total: num(), spread: arr(spread), rows: arr(row) }, open),
   obj({ ...dataset, kind: lit('harbor'), scorable: bool(), tasks: arr(task) }, open),
 ]);
 export type DatasetPage = Static<typeof datasetPage>;
@@ -173,16 +180,19 @@ export type Changes = Static<typeof changes>;
 export const changesShape = compile(changes);
 
 /** How one model did on one version of a dataset. A case is a row or a task, and its score is between 0 and 1. */
-const scoreCase = obj({ id: str(), score: num(), said: str(), cost: num(), seconds: num(), /** With a grader: how good the answer to each of its questions was, from 0 to 1. */ answers: opt(map(num())) }, open);
-const score = { model: str(), name: str(), at: str(), version: str(), /** The mark changes when the grader does. */ grader: opt(obj({ name: str(), model: str(), mark: str() }, open)) }, scoreSchema = obj({ ...score, cases: arr(scoreCase) }, open);
+const scoreCase = obj({ id: str(), score: num(), said: str(), cost: num(), seconds: num(), /** By grader, then by question: how good it was, from 0 to 1. */ answers: opt(map(map(num()))), /** What an LLM gave as its reason. */ why: opt(map(map(str()))) }, open);
+/** `weights`: by question. The scores of a script share its one `weight`. */
+const graded = obj({ name: str(), model: opt(str()), mark: str(), weight, weights: opt(map(num())) }, open);
+export type Graded = Static<typeof graded>;
+const score = { model: str(), name: str(), at: str(), version: str(), /** The mark changes when the grader does. One without a model is code. */ graders: opt(arr(graded)) }, scoreSchema = obj({ ...score, cases: arr(scoreCase) }, open);
 export type ScoreCase = Static<typeof scoreCase>;
 export type Score = Static<typeof scoreSchema>;
 export const scoresShape = compile(arr(scoreSchema));
 /** `success` is the mean of the scores, `cost` in dollars and `seconds` are those of one case. */
-/** `answers`: the mean for each question, by its name. */
-const place = obj({ ...score, cases: num(), success: num(), cost: num(), seconds: num(), answers: opt(map(num())) }, open);
+/** `answers`: the mean of each question, by grader. */
+const place = obj({ ...score, cases: num(), success: num(), cost: num(), seconds: num(), answers: opt(map(map(num()))) }, open);
 export type Place = Static<typeof place>;
-export const scoreboardShape = compile(obj({ newest: num(), versions: arr(obj({ number: num(), places: arr(place), grader: opt(obj({ name: str(), model: str() }, open)) }, open)) }, open));
+export const scoreboardShape = compile(obj({ newest: num(), versions: arr(obj({ number: num(), places: arr(place), graders: arr(graded) }, open)) }, open));
 
 // Training
 

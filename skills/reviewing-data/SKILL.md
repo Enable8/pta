@@ -25,3 +25,14 @@ Read at least 30 rows in full, or all if there are fewer. Take them from every a
 - Read the instruction as somebody who knows nothing else. Is there exactly one right answer?
 - Can the reward be earned without doing the work, by guessing or by finding a file?
 - Does the grader refuse a right answer in a slightly different form that the instruction allows?
+
+## Graders
+
+A grader gives a free text points. It is only of use when good texts get more than bad ones, so try it on texts whose quality you know, about 5 of each kind:
+
+- **Real answers** from the benchmark, each to its own prompt. They have to do well.
+- **Real answers to something else.** They keep the style, but have to fail on the facts.
+- **Bland ones** that you write: right in the facts, but in the words of an assistant. They have to fail on the style.
+- **Almost right ones** that you write: one wrong date, name or number.
+
+Look at each question on its own. One that gives every text the same says nothing: have it made sharper or taken out. One that fails real answers is wrong, whatever else it does well. Then read the prompt of the grader: does it hold personal details, or texts that are also in the benchmark or the training? Does it ask two things in one question? Does it ask a model for something that code can count?

@@ -70,7 +70,7 @@ function besides(id: string): Array<Line> {
   const it = readJson(file(id, 'tested.json'), testedShape);
   if (!it?.ids.length) { return []; }
   const right = rightOnes(id), of = right.length;
-  return (readJson(scoresFile(it.dataset), scoresShape) ?? []).filter((s) => s.version === it.version && !s.grader && s.model !== `mac/${id}`).flatMap(({ name, cases }) => {
+  return (readJson(scoresFile(it.dataset), scoresShape) ?? []).filter((s) => s.version === it.version && !s.graders && s.model !== `mac/${id}`).flatMap(({ name, cases }) => {
     const known = new Map(cases.map((c) => [c.id, c])), mine = it.ids.map((row, n) => { const c = known.get(row); return c && (plain(c.said) === right[n]) === (c.score === 1) ? c.score : null; });
     return mine.includes(null) ? [] : [{ name, right: mine.filter((score) => score === 1).length, of }];
   });

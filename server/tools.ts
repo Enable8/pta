@@ -9,7 +9,7 @@ import { searchDatasets } from './find.ts';
 import { checkTask } from './run.ts';
 import { NEVER, happened, noteCall, tally } from './calls.ts';
 import { askThere, commandOf, customTools, requestOf } from './custom.ts';
-import { listGraders, saveGrader } from './graders.ts';
+import { codeIn, listGraders, saveGrader } from './graders.ts';
 import { resultOf, servers, toolNames } from './mcp.ts';
 import { NOT_OPEN, keepRecords, keepShape, openWithRecords, recordsOf, withKeep } from './records.ts';
 import { LEAD, instructions, library, originOfRole, roles, roster } from './team.ts';
@@ -17,7 +17,7 @@ import type { Role } from './team.ts';
 import { modelOf } from './models.ts';
 import { isHost, modelsAt } from './hosted.ts';
 import { IDS, about } from './providers.ts';
-import { candidates, prepareScores, score, scoreboard } from './scores.ts';
+import { candidates, prepareScores, prepareTrial, score, scoreboard, tryGraders } from './scores.ts';
 import { fileIn, isOpen, putFile, runIn } from './sandbox.ts';
 import type { Sandbox } from './sandbox.ts';
 import { ENGINE_IDS, chosen, searchWeb } from './search.ts';
@@ -292,8 +292,8 @@ const importFileTool = defineTool({
 // Scores
 
 const scoreModels = defineTool({
-  name: 'score_models', callers, description: 'Measure how models do on a dataset: success, cost and time. The person sees the price and two buttons first, and the result under Scoreboard of the dataset. Models answer the test rows of a table, or work on every Harbor task in Docker. In the result, success is a share, and cost (dollars) and seconds are averages for one row or task. For free text name a `grader`: each model writes a text for every row, the grader answers its questions about it, and success is the mean of the answers. Takes minutes.',
-  parameters: obj({ dataset, models: arr(str(), { description: 'Ids from list_models' }), instructions: opt(str({ description: 'Table only: what to decide and what each answer means. Every model that was not trained here gets the same. The list of answers is added by itself' })), prompt_column: opt(str({ description: 'Table only: what the model reads' })), answer_column: opt(str({ description: 'Table only: the right answer, from a short list' })), grader: opt(str({ description: 'Table only: the name of a grader, for free text. Then answer_column is not needed' })) }),
+  name: 'score_models', callers, description: 'Measure how models do on a dataset: success, cost and time. The person sees the price and two buttons first, and the result under Scoreboard of the dataset. Models answer the test rows of a table, or work on every Harbor task in Docker. In the result, success is a share, and cost (dollars) and seconds are averages for one row or task. Harbor tasks bring their own tests. For free text in a table name `graders`: each model writes a text for every row, every grader gives it points, and success is the mean of all their answers, by weight. Takes minutes.',
+  parameters: obj({ dataset, models: arr(str(), { description: 'Ids from list_models' }), instructions: opt(str({ description: 'Table only: what to decide and what each answer means. Every model that was not trained here gets the same. The list of answers is added by itself' })), prompt_column: opt(str({ description: 'Table only: what the model reads' })), answer_column: opt(str({ description: 'Table only: the right answer, from a short list' })), graders: opt(arr(str(), { description: 'Table only: names from list_graders, for free text. Then answer_column is not needed' })) }),
   async execute(order, api, context) {
     await ready(order.dataset);
     const plan = prepareScores(order), answer = await api.readSignal(Approval, 'answer', context);
@@ -302,16 +302,36 @@ const scoreModels = defineTool({
       return { kind: 'sleep' as const, signals: [Approval.key('answer')] };
     }
     if (answer.kind !== 'value' || !answer.value.yes) { return say('The person said no. Nothing was measured.'); }
-    return { ...show(await score(plan, context.abortSignal)), details: { dataset: order.dataset } };
+    return { ...show(await score(plan, codeIn(async () => await sandboxOf(api, context) ?? await newSandbox(api, context)), context.abortSignal)), details: { dataset: order.dataset } };
   },
 });
-const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or answer the questions of a grader. Those that start with "mac/" were trained here.', parameters: obj({}), replay: 'safe', async execute() { return show(candidates()); } });
+const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or be asked by a grader. Those that start with "mac/" were trained here.', parameters: obj({}), replay: 'safe', async execute() { return show(candidates()); } });
 
-const listGradersTool = defineTool({ name: 'list_graders', description: 'The graders in Groundwork, each with its prompt, its decision model and its questions.', parameters: obj({}), replay: 'safe', async execute() { return show(listGraders()); } });
+const listGradersTool = defineTool({ name: 'list_graders', description: 'The graders in Groundwork: each asks a model questions, or is a script.', parameters: obj({}), replay: 'safe', async execute() { return show(listGraders()); } });
 const saveGraderTool = defineTool({
-  name: 'save_grader', description: 'Make a grader for free text, or replace the one with this name. A decision model reads the prompt and answers the questions. In the prompt, {generated} stands for the text to grade and {prompt} for the task it was written for. Everything else it has to know stands in the prompt. A noul is a yes or no, and yes has to be the good answer. A score goes through its levels from the worst to the best. A choice names the `right` option. The person sees and changes it under Graders. Nothing is asked yet, so it costs nothing.',
-  parameters: obj({ name: str({ description: 'Lowercase letters, digits and hyphens' }), description: str({ description: 'What it is for, in one plain sentence' }), model: str({ description: 'A decision model from list_models' }), prompt: str(), questions: map(question, { description: 'By a short name, such as same_writer. At most 10' }) }),
-  async execute(it) { saveGrader(it.name, it); return say(`Saved ${it.name}.`); },
+  name: 'save_grader', description: 'Make a grader for free text, or replace the one with this name. Give either `script`, or `model`, `prompt` and `questions`. A script is Python with a function grade(prompt, generated, row) that gives a number from 0 to 1, or several by name such as {"short": True, "language": 0.5}. It runs in the sandbox. Take it for all that code can tell: length, language, a word that must or must not be there. A model reads the prompt and answers the questions: a decision model answers fast and cheaply, an LLM also says why. In the prompt, {generated} stands for the text to grade and {prompt} for the task it was written for. Everything else it has to know stands in the prompt. A question, or a whole script, with `weight` 3 counts three times as much as one with 1, which is what it gets when you give none. A new weight needs no new measurement. A noul is a yes or no, and yes has to be the good answer. A score goes through its levels from the worst to the best. A choice names the `right` option. The person sees and changes it under Graders. Nothing is asked yet, so it costs nothing.',
+  parameters: obj({ name: str({ description: 'Lowercase letters, digits and hyphens' }), description: str({ description: 'What it is for, in one plain sentence' }), script: opt(str()), weight: opt(num({ description: 'Of a script' })), model: opt(str({ description: 'A decision model or an LLM from list_models' })), prompt: opt(str()), questions: opt(map(question, { description: 'By a short name, such as same_writer. At most 10' })) }),
+  async execute(it) {
+    if ((it.script === undefined) === (it.model === undefined)) { throw new Error('Give either a script, or a model with a prompt and questions.'); }
+    if (it.script === undefined && it.weight !== undefined) { throw new Error('Give each question its own weight.'); }
+    saveGrader(it.name, it);
+    return say(`Saved ${it.name}.`);
+  },
+});
+const tryGradersTool = defineTool({
+  name: 'try_graders', callers, description: 'See what graders say about at most 60 texts whose quality is known, before models are measured with them. Put all graders and texts into one call, because the person is asked for each call. `times`, at most 5, shows whether a model gives the same points again. Each text belongs to a row of a table. It is what stands in `text_column` of that row, for example a real answer that has to do well. With `text_of` it is the one of another row, so a real answer to something else. Or write one in `text`. Gives the points of each text by grader, and the reasons of an LLM. When a grader asks a model, the person sees the price and two buttons first.',
+  parameters: obj({ graders: arr(str()), times: opt(num()), dataset, prompt_column: str(), text_column: opt(str()), texts: arr(obj({ row: str({ description: 'Its id, such as r12' }), text_of: opt(str({ description: 'Id of another row' })), text: opt(str()) })) }),
+  async execute(order, api, context) {
+    await ready(order.dataset);
+    const plan = prepareTrial(order), asks = plan.question, answer = asks === null ? null : await api.readSignal(Approval, 'answer', context);
+    if (asks !== null && !answer) {
+      await api.details({ question: asks }, context);
+      return { kind: 'sleep' as const, signals: [Approval.key('answer')] };
+    }
+    if (answer && (answer.kind !== 'value' || !answer.value.yes)) { return say('The person said no. Nothing was graded.'); }
+    const grades = await tryGraders(plan, codeIn(async () => await sandboxOf(api, context) ?? await newSandbox(api, context)), context.abortSignal);
+    return show(grades.map((by, n) => ({ ...order.texts[n], grades: by })));
+  },
 });
 
 const MOST_ASKED = 50;
@@ -325,7 +345,7 @@ const askTrained = defineTool({
 });
 
 /** These work in the one sandbox of the agent, so each runs alone. */
-const alone = (name: string): boolean => [shell, mountTool, commitTool].some((t) => t.name === name) || customTools().some(({ tool }) => tool.kind !== 'http' && tool.name === name);
+const alone = (name: string): boolean => [shell, mountTool, commitTool, tryGradersTool].some((t) => t.name === name) || customTools().some(({ tool }) => tool.kind !== 'http' && tool.name === name);
 /** The calls of one step run together. One that runs alone waits for those before it, and those after it wait for it. The harness itself would run the whole step one by one. */
 export const inTurn = (tool: ToolRegistration): ToolRegistration => ({ ...tool, async execute(args, api, context) {
   if (api.caller === 'model') {
@@ -342,7 +362,7 @@ export const Codemode = { ...made, tools: scripts };
 const all: ReadonlyArray<ToolRegistration> = [
   ...scripts, ...[
     delegate, readSkill, finishStep, listDatasetsTool, createDatasetTool, mountTool, commitTool, splitRows, profileDataset, findDatasetsTool, importDatasetTool,
-    readTasks, checkTasks, readProvider, ...trainingTools, webSearch, shell, importFileTool, listModels, listGradersTool, saveGraderTool, scoreModels, askTrained,
+    readTasks, checkTasks, readProvider, ...trainingTools, webSearch, shell, importFileTool, listModels, listGradersTool, saveGraderTool, tryGradersTool, scoreModels, askTrained,
   ].map(inTurn),
 ];
 export const Tools = defineExtension({ name: 'groundwork', tasks: [Job], tools: all.filter((t) => !scripts.includes(t)) });

@@ -191,4 +191,4 @@ a { color: inherit; text-decoration: none; } b, h1, h2, h3 { font-weight: 500; }
   .is-think .bars rect { animation-name: glow; } .is-read .bars rect { animation-name: sweep; animation-duration: 1.2s; } .is-write .bars rect { animation-name: grow; } .is-test .bars rect { animation-name: blink; animation-duration: 1s; animation-timing-function: steps(1); } .is-test .bars rect:nth-child(even) { animation-delay: -.5s; } :is(.is-waits .bars rect:nth-child(5), .is-asks .bars rect:last-child) { animation-name: breathe; }
 }
 @keyframes flow { to { stroke-dashoffset: -8; } } @keyframes glow { 50% { opacity: .95; } } @keyframes sweep { 0%, 40%, 100% { opacity: .2; } 15% { opacity: 1; } } @keyframes grow { 0%, 100% { transform: scaleY(.12); } 35%, 80% { transform: none; } } @keyframes blink { 0% { opacity: .95; } 50% { opacity: .2; } }
-.ask { border: 0; }
+.ask { border: 0; } .is-part { color: var(--ink-2); } .is-scores .is-part td:first-child { padding-left: 28px; }

@@ -1,11 +1,16 @@
 import { useState } from 'react';
 import { scoreboardShape } from '../../server/shapes.ts';
-import type { Kind, Place } from '../../server/shapes.ts';
+import type { Graded, Kind, Place } from '../../server/shapes.ts';
 import { useApi } from './api.ts';
 import { Back, Failed } from './bits.tsx';
 import { Icon } from './icons.tsx';
 import { Link } from './main.tsx';
 
+const gradeOf = ({ name, weights = {} }: Graded, place: Place) => {
+  const all = Object.entries(place.answers?.[name] ?? {}).map(([asked, good]) => ({ good, counts: weights[asked] ?? 1 }));
+  return all.reduce((sum, a) => sum + a.good * a.counts, 0) / (all.reduce((sum, a) => sum + a.counts, 0) || 1);
+};
+const Weight = ({ of = 1 }: { of?: number | undefined }) => (of === 1 ? null : <span className="soft"> × {of}</span>);
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const time = (seconds: number) => (seconds < 10 ? `${seconds.toFixed(1)} s` : seconds < 90 ? `${Math.round(seconds)} s` : `${(seconds / 60).toFixed(1)} min`);
 const money = (usd: number) => (usd > 0 && usd < 0.01 ? `$${usd.toPrecision(2)}` : `$${usd.toFixed(2)}`);
@@ -32,11 +37,13 @@ export function Scoreboard({ dataset, kind, onBack }: { dataset: string; kind: K
           <thead><tr><th>Model</th><th>Success</th><th>{costName}</th><th>{timeName}</th><th>{kind === 'table' ? 'Rows' : 'Tasks'}</th></tr></thead>
           <tbody>{places.map((p) => <tr key={p.model} className={over === p.model ? 'is-over' : ''} onPointerEnter={() => point(p.model)} onPointerLeave={() => point(null)}><td>{p.name}</td><td>{percent(p.success)}</td><td>{money(p.cost * many)}</td><td>{time(p.seconds)}</td><td>{p.cases}</td></tr>)}</tbody>
         </table></div>
-        {shown.grader && <div className="table is-scores"><table>
-          <thead><tr><th>Question</th>{places.map((p) => <th key={p.model}>{p.name}</th>)}</tr></thead>
-          <tbody>{[...new Set(places.flatMap((p) => Object.keys(p.answers ?? {})))].map((q) => <tr key={q}><td>{q}</td>{places.map((p) => <td key={p.model}>{percent(p.answers?.[q] ?? 0)}</td>)}</tr>)}</tbody>
+        {shown.graders.length > 0 && <div className="table is-scores"><table>
+          <thead><tr><th>Grader</th>{places.map((p) => <th key={p.model}>{p.name}</th>)}</tr></thead>
+          {shown.graders.map((g) => { const asked = [...new Set(places.flatMap((p) => Object.keys(p.answers?.[g.name] ?? {})))]; return <tbody key={g.name}>
+            <tr><td><Link className="link" to={`/graders/${g.name}`}>{g.name}</Link> <span className="soft">{g.model ?? 'Code'}</span><Weight of={g.weight ?? (asked.length === 1 ? g.weights?.[asked[0]] : 1)} /></td>{places.map((p) => <td key={p.model}>{percent(gradeOf(g, p))}</td>)}</tr>
+            {asked.length > 1 && asked.map((q) => <tr key={q} className="is-part"><td>{q}<Weight of={g.weights?.[q]} /></td>{places.map((p) => <td key={p.model}>{percent(p.answers?.[g.name]?.[q] ?? 0)}</td>)}</tr>)}</tbody>; })}
         </table></div>}
-        <p className="soft">{shown.grader ? <>Graded by <Link className="link" to={`/graders/${shown.grader.name}`}>{shown.grader.name}</Link> with {shown.grader.model}. Success is the mean of its answers. Its own cost is not included.</> : kind === 'table' ? 'Success is the share of rows with the same answer as the record.' : 'Success is the mean score the tests gave.'} Cost is at list prices; a model trained here costs nothing to ask.</p>
+        <p className="soft">{shown.graders.length ? 'Success is the mean of all questions, and × 3 counts three times. A script counts as one question. What grading costs is not included.' : kind === 'table' ? 'Success is the share of rows with the same answer as the record.' : 'Success is the mean score the tests gave.'} Cost is at list prices; a model trained here costs nothing to ask.</p>
       </>}
     </div>
   );

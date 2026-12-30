@@ -72,7 +72,7 @@ export function Sure({ name, question, onYes, busy = false }: { name: string; qu
 }
 export const Tabs = <T extends string>({ all, now, onOpen }: { all: ReadonlyArray<readonly [T, string]>; now: T; onOpen: (id: T) => void }) => <div className="tabs is-page">{all.map(([id, name]) => <button key={id} type="button" aria-pressed={id === now} onClick={() => onOpen(id)}>{name}</button>)}</div>;
 
-export function Field({ name, value, onChange, hint, example, area = false, code = false, ...rest }: { name: string; value: string; onChange: (value: string) => void; hint?: ReactNode; example?: string; area?: boolean; code?: boolean; type?: 'text' | 'password' | 'number' | 'url'; min?: number; max?: number; autoFocus?: boolean; readOnly?: boolean; required?: boolean }) {
+export function Field({ name, value, onChange, hint, example, area = false, code = false, ...rest }: { name: string; value: string; onChange: (value: string) => void; hint?: ReactNode; example?: string; area?: boolean; code?: boolean; type?: 'text' | 'password' | 'number' | 'url'; min?: number; max?: number; step?: 'any'; autoFocus?: boolean; readOnly?: boolean; required?: boolean }) {
   const id = useId(), shared = { ...rest, id, value, placeholder: example, spellCheck: !code, autoComplete: 'off', className: code ? 'is-code' : undefined, 'aria-describedby': hint ? `${id}-hint` : undefined };
   return <div className="field"><label htmlFor={id}>{name}</label>{area ? <textarea {...shared} onChange={(e) => onChange(e.target.value)} /> : <input {...shared} onChange={(e) => onChange(e.target.value)} />}{hint && <small id={`${id}-hint`}>{hint}</small>}</div>;
 }

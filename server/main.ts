@@ -65,7 +65,7 @@ for (const [part, history] of [['team', team.roleHistory], ['skills', team.skill
 app.get('/api/tools', (c) => c.json(tools.listTools()));
 app.post('/api/tools/:name', async (c) => { await custom.saveTool(c.req.param('name'), await c.req.json(), tools.isBuiltIn); return c.json({}); });
 app.delete('/api/tools/:name', (c) => { custom.removeTool(c.req.param('name')); return c.json({}); });
-app.get('/api/graders', (c) => c.json({ graders: graders.listGraders(), models: graders.deciders() }));
+app.get('/api/graders', (c) => c.json({ graders: graders.listGraders(), models: graders.askable() }));
 app.post('/api/graders/:name', async (c) => c.json(graders.saveGrader(c.req.param('name'), await c.req.json())));
 app.delete('/api/graders/:name', (c) => { graders.removeGrader(c.req.param('name')); return c.json({}); });
 app.get('/api/mcp', (c) => c.json(mcp.listMcp()));
@@ -107,7 +107,7 @@ app.get('/api/datasets/:name', (c) => {
   const dataset = sets.getDataset(c.req.param('name'));
   if (dataset.kind === 'harbor') { return c.json({ ...dataset, scorable: true, tasks: sets.listTasks(dataset.name) }); }
   const rows = sets.readRows(dataset.name), offset = Number(c.req.query('offset') ?? 0);
-  return c.json({ ...dataset, scorable: sets.answerColumns(rows).length > 0 || scores.scoreboard(dataset.name).versions.length > 0, columns: sets.columnsOf(rows), total: rows.length, spread: sets.spreadOf(rows), rows: rows.slice(offset, offset + 100) });
+  return c.json({ ...dataset, scorable: sets.answerColumns(rows).length > 0 || scores.scoreboard(dataset.name).versions.length > 0, graded: scores.gradedBy(dataset.name), columns: sets.columnsOf(rows), total: rows.length, spread: sets.spreadOf(rows), rows: rows.slice(offset, offset + 100) });
 });
 app.get('/api/datasets/:name/versions', (c) => c.json(sets.datasetVersions(c.req.param('name'))));
 app.get('/api/datasets/:name/versions/:id', (c) => c.json(sets.datasetChanges(c.req.param('name'), c.req.param('id'))));
