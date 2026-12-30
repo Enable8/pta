@@ -3,16 +3,16 @@ import { join } from 'node:path';
 import { arr, bool, compile, nullable, num, obj, opt, str } from '@earendil-works/pi-schema';
 import type { Validator } from '@earendil-works/pi-schema';
 import { happened } from './calls.ts';
-import { answerColumns, datasetVersions, getDataset, listTasks, plain, readRows, readTask, scoresFile, sourcesBehind, taskHome } from './datasets.ts';
+import { answerColumns, datasetVersions, getDataset, listDatasets, listTasks, plain, readRows, readTask, scoresFile, sourcesBehind, taskHome } from './datasets.ts';
 import { folders, readJson, readJsonl, readJsonlText, safeName, toJsonl, write, writeJson } from './files.ts';
-import { HOSTS, goesOn, isHost, missing as missingThere, modelOf as modelThere, plan, question as hostedQuestion, start as startThere, tested } from './hosted.ts';
+import { HOSTS, NEEDS as THERE, goesOn, isHost, missing as missingThere, modelOf as modelThere, plan, question as hostedQuestion, start as startThere, tested } from './hosted.ts';
 import type { Host } from './hosted.ts';
 import { keyOf } from './providers.ts';
-import { MODEL, MOST_TESTS, REVISION, alive, answers, ask as askMac, logOf, missing, progressOf, question as macQuestion, start as startMac, stop as stopMac, testsOf } from './mac.ts';
+import { MODEL, MOST_TESTS, NEEDS as HERE, REVISION, alive, answers, ask as askMac, logOf, missing, progressOf, question as macQuestion, start as startMac, stop as stopMac, testsOf } from './mac.ts';
 import { run } from './run.ts';
-import { anObject, noteShape, open, pointShape, read, roundsShape, runShape, scoresShape, stringIn } from './shapes.ts';
+import { STOPPED, anObject, noteShape, open, pointShape, read, roundsShape, runShape, scoresShape, stringIn } from './shapes.ts';
 import type { Conversation } from './mac.ts';
-import type { Answer, Line, Note, Point, Round, Row, Run, RunDetails, Settings } from './shapes.ts';
+import type { Answer, Line, Made, Note, Point, Round, Row, Run, RunDetails, Settings } from './shapes.ts';
 import { everyone, mine } from './who.ts';
 
 /** On this Mac (mac.ts), at Prime Intellect, or at one of the others (hosted.ts). */
@@ -48,11 +48,11 @@ export const getRun = (id: string): Run => {
   const lives = alive(file(id, ''), Number(found.provider_run)), finished = new Date().toISOString();
   if (lives) { return found; }
   if (found.where !== 'mac') {
-    const provider_run = modelThere(file(id, ''));
-    if (provider_run !== null) { return save({ ...found, status: 'trained', finished, provider_run }); }
+    const there = modelThere(file(id, ''));
+    if (there !== null) { return trained({ ...found, finished, provider_run: there.model }); }
     return goesOn(file(id, '')) ? found : save({ ...found, status: 'failed', finished, error: logOf(file(id, '')) || 'It ended without a word.' });
   }
-  return save(testsOf(file(id, '')) ? { ...found, status: 'trained', finished } : { ...found, status: 'failed', finished, error: logOf(file(id, '')) || 'It ended without a word.' });
+  return testsOf(file(id, '')) ? trained({ ...found, finished }) : save({ ...found, status: 'failed', finished, error: logOf(file(id, '')) || 'It ended without a word.' });
 };
 /** Only whole lines: the last one may be written at this moment. */
 const linesOf = <T>(path: string, shape: Validator<T>): Array<T> => { const text = existsSync(path) ? readFileSync(path, 'utf8') : ''; return readJsonlText(text.slice(0, text.lastIndexOf('\n') + 1), shape, path); };
@@ -84,7 +84,7 @@ export function reading(id: string, from = 0, to = Infinity) {
     const least = values.reduce<(typeof values)[number] | undefined>((a, b) => (a && a.value <= b.value ? a : b), undefined), most = values.reduce<(typeof values)[number] | undefined>((a, b) => (a && a.value >= b.value ? a : b), undefined);
     return [name, { first: values[0], last: values.at(-1), min: least, max: most, not_a_number_at: some.filter((p) => numbers(p).get(name) === null).map((p) => p.step).slice(0, MOST_POINTS), points: Array.from({ length: Math.min(values.length, MOST_POINTS) }, (_, n) => values[Math.round(n * thin)]).map(({ step, value }) => [step, value]) }];
   }));
-  return { run: id, status: it.status, ...(it.error === null ? null : { error: it.error }), technique: it.settings.technique ?? 'sft', step: last?.step ?? 0, of: it.settings.max_steps, ...(last?.at !== undefined && it.status === 'running' ? { seconds_since_last_step: Math.round(Date.now() / 1000 - last.at) } : null), test_rounds: roundsOf(id), notes: notesOf(id).map(({ step, text }) => ({ step, text })), metrics };
+  return { run: id, status: it.status, where: it.where, ...(it.error === null ? null : { error: it.error }), ...(it.made ? { model: it.made } : null), technique: it.settings.technique ?? 'sft', step: last?.step ?? 0, of: it.settings.max_steps, ...(last?.at !== undefined && it.status === 'running' ? { seconds_since_last_step: Math.round(Date.now() / 1000 - last.at) } : null), test_rounds: roundsOf(id), notes: notesOf(id).map(({ step, text }) => ({ step, text })), metrics };
 }
 /** For the page: how far a run is, and what came out. */
 export const detailsOf = (id: string): RunDetails => { const it = getRun(id); return { ...it, ...(it.where !== 'prime' ? { progress: progressOf(file(id, '')), tests: testsOf(file(id, '')) } : { progress: null, tests: null }), points: pointsOf(id).map(({ step, loss, reward }) => ({ step, ...(loss === undefined ? null : { loss }), ...(reward === undefined ? null : { reward }) })), rounds: roundsOf(id), notes: notesOf(id).map(({ step, text }) => ({ step, text })), lines: besides(id) }; };
@@ -93,7 +93,7 @@ export function stop(id: string): void {
   if (it.where === 'prime' || it.status !== 'running') { throw new Error('This training cannot be stopped from here.'); }
   if (it.where !== 'mac' && !alive(file(id, ''), Number(it.provider_run))) { throw new Error('The connection to this training is being restored. Try again in a minute.'); }
   stopMac(file(id, ''), Number(it.provider_run));
-  save({ ...it, status: 'failed', finished: new Date().toISOString(), error: 'You stopped it.' });
+  save({ ...it, status: 'failed', finished: new Date().toISOString(), error: STOPPED });
 }
 function canBeAsked(id: string): void {
   const it = getRun(id);
@@ -125,6 +125,30 @@ const save = (next: Run): Run => {
   if (next.status === 'trained' || next.status === 'failed') { happened({ on: 'training', note: `The training ${next.id} on the dataset ${next.dataset} ${next.status === 'trained' ? 'is finished' : `failed: ${next.error}`}.` }); }
   return next;
 };
+
+const macShape = compile(obj({ model: str(), revision: str() }, open)), hostedShape = compile(obj({ model: str() }, open));
+const addOnShape = compile(obj({ num_layers: num(), lora_parameters: obj({ rank: num(), scale: num() }, open) }, open));
+/** Read from the files of the run while they are all there. The dataset can change or go later. */
+function madeOf(it: Run, programs?: ReadonlyArray<string>): Made {
+  const { id, where, dataset, examples, settings, created, finished, provider_run } = it, system = readJsonl(file(id, 'dataset/train.jsonl'), exampleShape)[0]?.messages.find((m) => m.role === 'system')?.content;
+  const version = listDatasets().some((d) => d.name === dataset) ? datasetVersions(dataset).find((v) => Date.parse(v.at) <= Date.parse(created)) : undefined;
+  const there = isHost(where) ? modelThere(file(id, '')) : null, job = where === 'prime' ? provider_run : there?.job;
+  // Every training from here starts from an untrained model, so there is one.
+  const trainings = [{ run: id, where, ...(job ? { job } : null), dataset, ...(version ? { version: { id: version.id, number: version.number } } : null), examples, settings, finished, ...(programs ? { programs: [...programs] } : null) }];
+  const learned = { ...(system === undefined ? null : { system }), trainings };
+  if (where === 'mac') {
+    const used = readJson(file(id, 'settings.json'), macShape), addOn = readJson(file(id, 'adapters/adapter_config.json'), addOnShape);
+    return { folder: file(id, 'adapters'), base: used?.model ?? it.base_model, ...(used ? { revision: used.revision } : null), ...(addOn ? { lora: { ...addOn.lora_parameters, layers: addOn.num_layers } } : null), ...learned };
+  }
+  if (where === 'prime') { return { base: it.base_model, ...learned }; }
+  return {
+    ...(provider_run === null ? null : { name: provider_run }), base: readJson(file(id, 'settings.json'), hostedShape)?.model ?? it.base_model,
+    ...(there?.rank === undefined ? null : { lora: { rank: there.rank } }), ...(there?.format === undefined ? null : { format: there.format }), ...learned,
+  };
+}
+const trained = (it: Run): Run => save({ ...it, status: 'trained', made: madeOf(it, it.where === 'prime' ? undefined : it.where === 'mac' ? HERE : THERE[it.where]) });
+// Models from before this was kept. Which programs trained them is not known for sure, so that is left out.
+everyone(() => { for (const id of folders(HOME())) { const it = readJson(file(id, 'run.json'), runShape); if (it?.status === 'trained' && !it.made) { writeJson(file(id, 'run.json'), { ...it, made: madeOf(it) }); } } });
 
 const textIn = (row: Row, column: string): string => {
   const value = row[column];
@@ -279,7 +303,7 @@ export async function refresh(): Promise<void> {
   if (!connected('prime')) { return; }
   for (const it of listRuns().filter((r) => r.where === 'prime' && r.status === 'running')) {
     const { status } = answerOf(state, await must('train', 'get', it.provider_run ?? '', '-o', 'json')).run;
-    if (status === 'COMPLETED') { save({ ...it, status: 'trained', finished: new Date().toISOString() }); }
+    if (status === 'COMPLETED') { trained({ ...it, finished: new Date().toISOString() }); }
     else if (status === 'FAILED' || status === 'STOPPED') { save({ ...it, status: 'failed', finished: new Date().toISOString(), error: `Prime Intellect says ${status.toLowerCase()}.` }); }
   }
 }

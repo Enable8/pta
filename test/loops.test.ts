@@ -28,7 +28,9 @@ class Renderer:
 get_renderer = lambda name, tokenizer: Renderer()
 get_text_content = lambda message: message
 `);
-fake('tinker.py', `from types import SimpleNamespace as It
+fake('tinker.py', `import os, pathlib, signal, sys
+from types import SimpleNamespace as It
+stop = lambda: sys.argv[1].endswith("stopped") and os.kill(os.getpid(), signal.SIGTERM)
 done = lambda value: It(result=lambda: value)
 class ModelInput:
     from_ints = staticmethod(lambda tokens: tokens)
@@ -42,11 +44,15 @@ class Client:
         return done(It(sequences=[It(tokens=says(n), logprobs=[-1.0] * len(says(n))) for n in range(num_samples)]))
     def forward_backward(self, data, loss):
         self.step += 1
+        stop()
         return done(It(metrics={"loss:sum": float("nan") if self.step == 2 else 1.0}))
     def optim_step(self, params): return done(None)
 class ServiceClient:
     def create_lora_training_client(self, **given): return done(Client())
-    def close(self, status): return done(None)
+    def close(self, status):
+        stop()
+        (pathlib.Path(sys.argv[1]) / "closed").write_text(status)
+        return done(None)
 `);
 const lines = (...rows: Array<[string, string]>) => rows.map(([q, a]) => `${JSON.stringify({ messages: [{ role: 'user', content: q }, { role: 'assistant', content: a }] })}\n`).join('');
 function loop(name: string, more: object) {
@@ -64,6 +70,11 @@ void test('every step is kept, a number that broke is null, and the test rows ar
   assert.equal(it.status, 0, it.stderr);
   assert.deepEqual(steps(), [1, 2, 3, 4, 5].map((step) => ({ step, loss: step === 2 ? null : 1 / 3 })));
   assert.deepEqual(told('rounds.json'), said(0, 1, 2, 3, 4, 5));
+});
+void test('a stop comes twice, and the session is still closed', { skip }, () => {
+  const { it, has } = loop('stopped', {});
+  assert.match(it.stderr, /You stopped it\./);
+  assert.deepEqual([it.status, has('closed'), has('metrics.jsonl')], [1, true, false]);
 });
 void test('rl also keeps how the prompts went, and free text has no rounds', { skip }, () => {
   const { it, has, steps } = loop('rl', { technique: 'rl', samples: 2, max_tokens: 3, temperature: 1 });

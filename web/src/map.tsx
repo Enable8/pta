@@ -20,7 +20,8 @@ function nowOf({ items, live }: Pick<Conversation, 'items' | 'live'>): Now {
   return last ? { state: kindOf(last), things: calls.flatMap(touchedBy) } : { state: 'think', things: [] };
 }
 /** The mark as an agent: its six bars move by what the agent does. */
-const Bars = () => <svg className="bars" width="22" height="20" viewBox="0 0 22 20" aria-hidden="true" focusable="false">{[0, 1, 2, 3, 4, 5].map((n) => <rect key={n} x={1 + (n % 3) * 7.5} y={n < 3 ? 1 : 11} width="5" height="8" rx="1" />)}</svg>;
+export const Bars = () => <svg className="bars" width="22" height="20" viewBox="0 0 22 20" aria-hidden="true" focusable="false">{[0, 1, 2, 3, 4, 5].map((n) => <rect key={n} x={1 + (n % 3) * 7.5} y={n < 3 ? 1 : 11} width="5" height="8" rx="1" />)}</svg>;
+export const Face = () => <span className="face"><Bars /></span>;
 
 const ROW = 58, THING = 52;
 /** Drawn 100 wide and stretched to its column. */
@@ -30,7 +31,7 @@ const Lines = ({ height, children }: { height: number; children: ReactNode }) =>
 export function TeamMap({ agents, jobs, items, live, sizes, onOpen, onDataset }: { agents: Array<Agent>; jobs: Array<Job>; items: Array<Item>; live: Live; sizes: ReadonlyMap<string, string>; onOpen: (job: Job) => void; onDataset: (name: string) => void }) {
   const all = useContext(Conversations), lead: Now = live.busy ? nowOf({ items, live }) : { state: jobs.some((j) => j.state === 'working') ? 'waits' : 'rests', things: [] };
   const work = jobs.map((job) => {
-    const it = job.conversation === null ? undefined : all.get(job.conversation), rest: Now = { state: job.state === 'working' ? 'think' : job.state, things: [] };
+    const it = job.conversation === null ? undefined : all.get(job.conversation), rest: Now = { state: job.state === 'working' ? 'think' : job.state === 'watching' ? 'waits' : job.state, things: [] };
     return { job, touched: it ? touchedIn(it.items) : [], now: it && job.state === 'working' ? nowOf(it) : rest };
   });
   const from = work.length ? work : [{ touched: touchedIn(items), now: lead }];
@@ -40,9 +41,9 @@ export function TeamMap({ agents, jobs, items, live, sizes, onOpen, onDataset }:
   return (
     <div className={work.length ? 'map' : 'map is-lead'} style={{ height }}>
       <div className={`node is-lead is-${lead.state}`}><Bars /><b>{agents.find((a) => a.id === 'lead')?.name ?? 'Lead'}</b></div>
-      {work.length > 0 && <Lines height={height}>{work.map(({ job }, n) => <path key={job.call} d={line(height / 2, at(n, work.length))} />)}</Lines>}
+      {work.length > 0 && <Lines height={height}>{work.map(({ job }, n) => <path key={job.call} data-who={job.agent} d={line(height / 2, at(n, work.length))} />)}</Lines>}
       {work.length > 0 && <div className="nodes">{work.map(({ job, now }) => <Node key={job.call} job={job} state={now.state} agent={agents.find((a) => a.id === job.agent)?.name ?? job.agent} onOpen={() => onOpen(job)} />)}</div>}
-      <Lines height={height}>{from.flatMap((w, n) => things.map((t, m) => (uses(w, t) || w.touched.some((x) => x.name === t.name)) && <path key={`${n} ${t.name}`} className={!uses(w, t) ? '' : w.now.state === 'write' ? 'is-on' : 'is-on is-back'} d={line(at(n, from.length), at(m, things.length))} />))}</Lines>
+      <Lines height={height}>{from.flatMap((w, n) => things.map((t, m) => (uses(w, t) || w.touched.some((x) => x.name === t.name)) && <path key={`${n} ${t.name}`} data-who={'job' in w ? w.job.agent : undefined} className={!uses(w, t) ? '' : w.now.state === 'write' ? 'is-on' : 'is-on is-back'} d={line(at(n, from.length), at(m, things.length))} />))}</Lines>
       <div className="things">{things.map((t) => {
         const on = from.some((w) => uses(w, t)) ? 'thing is-on' : 'thing', size = sizes.get(t.name);
         return t.dataset && size !== undefined ? <button type="button" key={t.name} className={on} title={t.name} onClick={() => onDataset(t.name)}><b>{t.name}</b><small>{size}</small></button> : <div key={t.name} className={on} title={t.name}><b>{t.name}</b></div>;
@@ -52,7 +53,7 @@ export function TeamMap({ agents, jobs, items, live, sizes, onOpen, onDataset }:
 }
 function Node({ job, state, agent, onOpen }: { job: Job; state: State; agent: string; onOpen: () => void }) {
   const { items, live, ready } = useConversation(job.conversation);
-  const says = { asks: 'Asks you', done: `${agent}, done`, failed: `${agent}, stopped` }[state as string] ?? (ready ? doing(items, live) : 'Starting');
-  return <button type="button" className={`node is-${state}`} title={`${agent}: ${job.title}`} onClick={onOpen} disabled={job.conversation === null}><Bars /><span><b>{job.title || agent}</b><small>{says}</small></span></button>;
+  const says = job.at ? `Watching, ${job.at.toLowerCase()}` : { asks: 'Asks you', done: `${agent}, done`, failed: `${agent}, stopped` }[state as string] ?? (ready ? doing(items, live) : 'Starting');
+  return <button type="button" data-who={job.agent} className={`node is-${state}`} title={`${agent}: ${job.title}`} onClick={onOpen} disabled={job.conversation === null}><Bars /><span><b>{job.title || agent}</b><small>{says}</small></span></button>;
 }
 export const sizeOf = (kind: 'table' | 'harbor', size: number) => count(size, kind === 'harbor' ? 'task' : 'row');

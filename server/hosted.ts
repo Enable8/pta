@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, openSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
-import { arr, compile, obj, str } from '@earendil-works/pi-schema';
+import { arr, compile, nullable, num, obj, opt, str } from '@earendil-works/pi-schema';
 import { ROOT, readJson } from './files.ts';
 import { open, read } from './shapes.ts';
 import type { Run, Settings } from './shapes.ts';
@@ -80,7 +80,7 @@ export function question(where: Host, { most, epochs, max_steps, model, techniqu
 
 const onPath = (program: string): boolean => (process.env.PATH ?? '').split(delimiter).some((p) => existsSync(join(p, program)));
 export const missing = (): string | null => (onPath('uv') ? null : 'Training there needs uv: docs.astral.sh/uv');
-const NEEDS: Readonly<Record<Host, ReadonlyArray<string>>> = {
+export const NEEDS: Readonly<Record<Host, ReadonlyArray<string>>> = {
   fireworks: ['fireworks-ai[training]==1.2.49', 'tinker-cookbook==0.8.5', 'tinker==0.43.0'], tinker: ['tinker-cookbook==0.8.5', 'tinker==0.43.0'], together: ['together==3.7.0'],
 };
 export function start(where: Host, folder: string, key: string): number {
@@ -94,8 +94,9 @@ export function start(where: Host, folder: string, key: string): number {
   if (!child.pid) { throw new Error('uv is not installed. It runs the training: https://docs.astral.sh/uv'); }
   return child.pid;
 }
-const made = compile(obj({ model: str() }, open));
-/** The name of the trained model there, once it is done. */
-export const modelOf = (folder: string): string | null => readJson(join(folder, 'model.json'), made)?.model ?? null;
+/** `job` is the training as the provider calls it, `format` how tinker-cookbook writes a chat down for it. */
+const made = compile(obj({ model: str(), job: opt(nullable(str())), rank: opt(num()), format: opt(str()) }, open));
+/** The trained model there, once it is done. */
+export const modelOf = (folder: string) => readJson(join(folder, 'model.json'), made);
 /** A job at Together goes on when our process ends. */
 export const goesOn = (folder: string): boolean => existsSync(join(folder, 'job.json'));

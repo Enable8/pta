@@ -29,7 +29,7 @@ function Row({ it, path = 'providers', label, reload, whole = false }: { it: Omi
   return (
     <div className={whole ? 'provider is-whole' : 'provider'}>
       <div className="provider-line">
-        <span className="tile"><img src={`/logos/${it.logo}`} alt="" /></span>{label}
+        <span className="tile is-logo"><img src={`/logos/${it.logo}`} alt="" /></span>{label}
         {it.connected ? <span className="status"><Icon name="tick" size={14} />{full && it.connected === 'env' ? `Connected by ${it.env}` : 'Connected'}</span>
           : !open && <button type="button" className="btn" aria-label={`Connect ${it.name}`} onClick={() => show(true)}>Connect</button>}
         {it.connected === 'key' && <button type="button" className="btn" aria-label={`Disconnect ${it.name}`} disabled={busy} onClick={() => void act(() => send(`/${path}/${it.id}`, undefined, 'DELETE'))}>Disconnect</button>}
@@ -46,7 +46,7 @@ function Row({ it, path = 'providers', label, reload, whole = false }: { it: Omi
   );
 }
 function Local({ missing, about, whole = false }: { missing: string | null; about: About; whole?: boolean }) {
-  return <div className={whole ? 'provider is-whole' : 'provider'}><div className="provider-line"><span className="tile is-local"><Icon name="train" /></span>{whole ? <h1 className="provider-name">Local</h1> : <Name id="local" name="Local" about={about} />}<span className={missing ? 'status is-failed' : 'status'}><Icon name={missing ? 'cross' : 'tick'} size={14} />{missing ?? 'Ready on this Mac'}</span></div></div>;
+  return <div className={whole ? 'provider is-whole' : 'provider'}><div className="provider-line"><span className="tile"><Icon name="train" /></span>{whole ? <h1 className="provider-name">Local</h1> : <Name id="local" name="Local" about={about} />}<span className={missing ? 'status is-failed' : 'status'}><Icon name={missing ? 'cross' : 'tick'} size={14} />{missing ?? 'Ready on this Mac'}</span></div></div>;
 }
 export function Providers({ id }: { id: string | undefined }) {
   const { data, error, reload } = useApi('/providers', providersShape), one = data?.hosted.find((it) => it.id === id);

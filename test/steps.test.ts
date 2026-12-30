@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Item } from '../server/shapes.ts';
-import { currentOf, finishedOf } from '../web/src/steps.ts';
+import { STEPS, finishedOf, jobsNow } from '../web/src/steps.ts';
+import type { Finished } from '../web/src/steps.ts';
+
+/** The step after the last finished one. */
+const currentOf = (done: Finished) => STEPS[STEPS.findLastIndex(([id]) => done[id]) + 1]?.[0] ?? 'try';
 
 let n = 0;
 const finish = (step: string, result: string, failed = false, name?: string, model?: string, reopen?: string): Array<Item> => {
@@ -29,4 +33,14 @@ void test('steps follow from the conversation', () => {
   const more = finishedOf([...goal, ...bench, ...data, ...start, ...finish('benchmark', '150 rows', false, 'messages-benchmark')]);
   assert.deepEqual([more.benchmark?.result, more.dataset?.result, more.run], ['150 rows', '500 rows', 'one'], 'a larger benchmark keeps the rest');
   assert.equal(currentOf(finishedOf([...goal, ...data, ...finish('goal', 'Sort emails', false, undefined, 'decision', 'benchmark')])), 'benchmark', 'a new goal can open the later steps again');
+});
+void test('whoever started a training watches it until it ends', () => {
+  const items: Array<Item> = [{ id: 1, type: 'assistant', error: null, blocks: [{ type: 'call', id: 's', name: 'mcp__training__sft', args: { name: 'one' } }] }, { id: 2, type: 'result', call: 's', text: '', failed: false, details: null }];
+  const job = { call: 'd', agent: 'trainer', title: '', task: '', conversation: 7, state: 'done' as const }, run = { id: 'one', status: 'running' as const, settings: { max_steps: 63, learning_rate: 1, batch_size: 1, seq_len: 1 }, progress: { step: 5, phase: 'training' as const } };
+  const now = (it: typeof run | { status: 'trained' | 'failed' }, busy = false) => { const [{ state, at }] = jobsNow([job], { ...run, ...it }, () => ({ items, live: { busy } })); return [state, at]; };
+  assert.deepEqual(now(run), ['watching', 'Step 5 of 63']);
+  assert.deepEqual(now(run, true), ['working', undefined], 'woken for a note');
+  assert.deepEqual(now({ status: 'trained' }, true), ['working', undefined], 'writing the report');
+  assert.deepEqual([now({ status: 'trained' }), now({ status: 'failed' })], [['done', undefined], ['done', undefined]]);
+  assert.equal(jobsNow([job], { ...run, id: 'other' }, () => ({ items, live: { busy: false } }))[0].state, 'done', 'the training of somebody else');
 });
