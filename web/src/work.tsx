@@ -1,9 +1,11 @@
-import { useMemo } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { numberIn, stringIn } from '../../server/shapes.ts';
 import type { Agent, Block, Item, Live } from '../../server/shapes.ts';
-import { useConversation } from './api.ts';
+import { Conversations, useConversation } from './api.ts';
 import { Back, Fold, Text, count } from './bits.tsx';
 import { Icon } from './icons.tsx';
+import { TeamMap } from './map.tsx';
+import { SYSTEMS } from './touched.ts';
 
 type Call = Extract<Block, { type: 'call' }>;
 type Result = Extract<Item, { type: 'result' }>;
@@ -15,7 +17,6 @@ const WORDS: Record<string, [doing: string, done: string]> = {
   split_rows: ['Splitting', 'Split'], profile_dataset: ['Counting what is in', 'Counted what is in'], list_tasks: ['Looking at the tasks of', 'Looked at the tasks of'],
   check_task: ['Testing the task', 'Tested the task'], list_models: ['Looking at the models', 'Looked at the models'], score_models: ['Scoring models on', 'Scored models on'], ask_trained_model: ['Asking', 'Asked'],
 };
-const SYSTEMS: Record<string, string> = { gmail: 'Gmail', outlook: 'Outlook', slack: 'Slack', salesforce: 'Salesforce', zendesk: 'Zendesk', sap: 'SAP', workday: 'Workday', github: 'GitHub', confluence: 'Confluence', notion: 'Notion', linear: 'Linear', servicenow: 'ServiceNow' };
 export function phrase({ name, args }: Call, done: boolean): string {
   // A tool of an MCP server (`toolNames` in server/mcp.ts).
   const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
@@ -115,16 +116,22 @@ export function JobRow({ job, agent, onOpen, card = false }: { job: Job; agent: 
     </button>
   );
 }
-export function Board({ agents, jobs, items, live, onOpen }: { agents: Array<Agent>; jobs: Array<Job>; items: Array<Item>; live: Live; onOpen: (job: Job) => void }) {
-  const agent = (id: string) => agents.find((a) => a.id === id), lead = agent('lead');
-  const now = jobs.filter((j) => j.state === 'working'), before = jobs.filter((j) => j.state !== 'working').reverse(), free = agents.filter((a) => a.id !== 'lead' && !jobs.some((j) => j.agent === a.id));
+/** The map holds this many pieces of work. Older ones are a list below it. */
+const ON_MAP = 8, VIEW = 'team-view';
+export function Board({ agents, jobs, items, live, sizes, onOpen, onDataset }: { agents: Array<Agent>; jobs: Array<Job>; items: Array<Item>; live: Live; sizes: ReadonlyMap<string, string>; onOpen: (job: Job) => void; onDataset: (name: string) => void }) {
+  const [view, see] = useState(() => (localStorage.getItem(VIEW) === 'list' ? 'list' : 'map')), map = view === 'map';
+  const all = useContext(Conversations), agent = (id: string) => agents.find((a) => a.id === id);
+  const now = jobs.filter((j) => j.state === 'working'), recent = new Set(map ? [...now, ...jobs.filter((j) => j.state !== 'working').reverse()].slice(0, Math.max(ON_MAP, now.length)) : now);
+  const before = jobs.filter((j) => !recent.has(j)).reverse(), free = agents.filter((a) => a.id !== 'lead' && !jobs.some((j) => j.agent === a.id));
+  const talks = [{ items, live }, ...jobs.flatMap((j) => all.get(j.conversation ?? Number.NaN) ?? [])], steps = talks.reduce((n, t) => n + stepsIn(t.items), 0);
   return (
     <div className="pane-in">
-      <header className="title"><h2>{now.length ? `${count(now.length, 'agent')} at work` : live.busy ? 'The lead is at work' : jobs.length ? 'Nobody is working right now' : 'The team is ready'}</h2></header>
-      <div className="rows">
-        <div className="job"><span className="job-main"><b>{lead?.name}</b><span>The conversation with you</span>{live.busy && <span className="shimmer">{now.length ? `Waiting for ${now.map((j) => agent(j.agent)?.name.toLowerCase()).join(' and ')}` : doing(items, live)}</span>}<small>{count(stepsIn(items), 'step')}, {spent(live.cost)} at list prices</small></span><Status state={live.busy ? 'working' : 'rests'} /></div>
+      <header className="title with-status"><div><h2>{now.length ? `${count(now.length, 'agent')} at work` : live.busy ? 'The lead is at work' : jobs.length ? 'Nobody is working right now' : 'The team is ready'}</h2>{map && steps > 0 && <p>{count(steps, 'step')}, {spent(talks.reduce((usd, t) => usd + t.live.cost, 0))} at list prices</p>}</div>
+        <div className="tabs">{([['map', 'Map'], ['list', 'List']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => { localStorage.setItem(VIEW, id); see(id); }}>{name}</button>)}</div></header>
+      {map ? <TeamMap agents={agents} jobs={jobs.filter((j) => recent.has(j))} items={items} live={live} sizes={sizes} onOpen={onOpen} onDataset={onDataset} /> : <div className="rows">
+        <div className="job"><span className="job-main"><b>{agent('lead')?.name}</b><span>The conversation with you</span>{live.busy && <span className="shimmer">{now.length ? `Waiting for ${now.map((j) => agent(j.agent)?.name.toLowerCase()).join(' and ')}` : doing(items, live)}</span>}<small>{count(stepsIn(items), 'step')}, {spent(live.cost)} at list prices</small></span><Status state={live.busy ? 'working' : 'rests'} /></div>
         {now.map((j) => <JobRow key={j.call} job={j} agent={agent(j.agent)} onOpen={() => onOpen(j)} />)}
-      </div>
+      </div>}
       {before.length > 0 && <section><h3>Earlier work</h3><div className="rows">{before.map((j) => <JobRow key={j.call} job={j} agent={agent(j.agent)} onOpen={() => onOpen(j)} />)}</div></section>}
       {free.length > 0 && <section><h3>{jobs.length ? 'Not needed so far' : 'Who can help'}</h3><div className="rows">{free.map((a) => <div className="job" key={a.id}><span className="job-main"><b>{a.name}</b><span className="soft">{a.description}</span></span></div>)}</div></section>}
     </div>

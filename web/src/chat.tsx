@@ -5,6 +5,7 @@ import type { ChatInfo } from '../../server/shapes.ts';
 import { Conversations, mainOf, send, useApi, useConversations } from './api.ts';
 import { DatasetBody } from './datasets.tsx';
 import { Icon } from './icons.tsx';
+import { sizeOf } from './map.tsx';
 import { Training, TryIt } from './run.tsx';
 import { STEPS, currentOf, finishedOf } from './steps.ts';
 import type { StepId } from './steps.ts';
@@ -56,6 +57,7 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
     .flatMap(({ who, calls }) => calls.filter((c) => c.status === 'sleeping' && c.task !== null && stringIn(c.details, 'question')).map((c) => ({ ...c, who })));
   const made = new Set(new Set(items.flatMap((i) => (i.type === 'assistant' ? i.blocks.flatMap((b) => (b.type === 'text' ? [...b.text.matchAll(/`([a-z0-9][a-z0-9-]+)`/g)].map((m) => m[1]) : [])) : []))));
   const { data: known } = useApi('/datasets', datasetsShape, 4000), ours = (known ?? []).filter((d) => made.has(d.name) || jobs.some((j) => j.task.includes(d.name)));
+  const sizes = useMemo(() => new Map((known ?? []).map((d) => [d.name, sizeOf(d.kind, d.size)])), [known]);
   return (
     <Conversations value={all}><div className={beside ? 'project has-pane' : 'project'}>
       <header className="head">
@@ -90,7 +92,7 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
                 {run && beside.step === 'training' ? <Training run={run} /> : run && beside.step === 'try' ? <TryIt key={run.id} run={run} /> : <p className="text">{done[beside.step]?.result || gone}</p>}</div>
               : beside.kind === 'dataset' ? <DatasetBody key={`${beside.name} ${beside.scores ?? false}`} name={beside.name} scores={beside.scores ?? false} task={beside.task} onTask={(task) => show({ kind: 'dataset', name: beside.name, task })} />
               : job && job.conversation !== null ? <JobView key={job.call} job={job} agent={agent(job.agent)} onBack={() => show({ kind: 'team' })} onDataset={dataset} />
-              : agents && <Board agents={agents} jobs={jobs} items={items} live={live} onOpen={(j) => show({ kind: 'job', call: j.call })} />}
+              : agents && <Board agents={agents} jobs={jobs} items={items} live={live} sizes={sizes} onOpen={(j) => show({ kind: 'job', call: j.call })} onDataset={dataset} />}
           </div>
         </aside>
       )}
