@@ -1,6 +1,6 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { datasetPageShape, datasetsShape, taskFileShape, taskPageShape } from '../../server/shapes.ts';
-import type { From } from '../../server/shapes.ts';
+import type { From, Hub } from '../../server/shapes.ts';
 import { useApi } from './api.ts';
 import { Back, Failed, Fold, Text, cell, count, day } from './bits.tsx';
 import { Deletable } from './deletable.tsx';
@@ -9,6 +9,7 @@ import { Icon } from './icons.tsx';
 import { History } from './history.tsx';
 import { Link } from './main.tsx';
 import { Scoreboard } from './scoreboard.tsx';
+import { Suggested } from './suggested.tsx';
 
 const Checked = ({ check }: { check: { passed: boolean } | null }) => (check ? <span className={`status ${check.passed ? 'is-good' : 'is-failed'}`}><Icon name={check.passed ? 'tick' : 'cross'} size={14} />{check.passed ? 'Check passed' : 'Check failed'}</span> : <span className="status">Not checked yet</span>);
 
@@ -17,13 +18,20 @@ const pageOf = ({ hub, id, version }: From) => (hub === 'harbor' ? `https://hub.
 const TYPES = [['all', 'All'], ['table', 'Tables'], ['harbor', 'Tasks']] as const;
 export function Datasets() {
   const { data, error, reload } = useApi('/datasets', datasetsShape, 4000), [type, turn] = useState<typeof TYPES[number][0]>('all');
-  const of = (id: typeof type) => data?.filter((d) => id === 'all' || d.kind === id) ?? [], shown = of(type);
+  const [text, set] = useState(''), [query, ask] = useState(''), [only, filter] = useState<Hub | null>(null), wanted = text.trim();
+  useEffect(() => { const timer = setTimeout(() => ask(wanted), 300); return () => clearTimeout(timer); }, [wanted]);
+  const of = (id: typeof type) => data?.filter((d) => id === 'all' || d.kind === id) ?? [], words = wanted.toLowerCase().split(/\s+/);
+  // An imported dataset is also found by its name on the hub, and by the link to it.
+  const fits = ({ name, description, from }: { name: string; description: string; from?: From }) => { const about = `${name} ${description} ${from?.id ?? ''}`.toLowerCase(); return words.every((w) => about.includes(w)) || (from !== undefined && wanted.startsWith('http') && `${wanted}/`.includes(`/${from.id}/`)); };
+  const shown = wanted ? of('all').filter(fits) : of(type);
   return (
-    <div className="plain"><div className="plain-in"><header className="title"><div className="title-line"><h1>Datasets</h1><Link className="btn" to="/import">Import</Link></div></header><Failed error={error} />
-      {data?.length === 0 && <p className="soft">No datasets yet. Ask for one in a chat, or import one.</p>}
-      {data && data.length > 0 && <Tabs all={TYPES.map(([id, label]) => [id, `${label} ${of(id).length}`] as const)} now={type} onOpen={turn} />}
-      {data && data.length > 0 && !shown.length && <p className="soft">None yet.</p>}
-      <div className="rows">{shown.map((d) => <Deletable key={d.name} name={d.name} path={`/datasets/${d.name}`} question="Delete this dataset, with its history and scores? Models trained on it stay." onDeleted={reload}><Link className="row" to={`/datasets/${d.name}`}><span className="tile"><Icon name={d.kind === 'table' ? 'data' : 'model'} /></span><span className="row-main"><span className="badges"><b>{d.name}</b><Badge>{d.kind === 'table' ? 'Table' : 'Tasks'}</Badge></span><span className="soft">{d.description}</span></span><span className="row-end">{count(d.size, d.kind === 'table' ? 'row' : 'task')}<small>{day(d.created)}</small></span><Icon name="right" /></Link></Deletable>)}</div>
+    <div className="plain"><div className="plain-in"><header className="title"><h1>Datasets</h1></header>
+      <div className="find"><input type="search" autoFocus spellCheck={false} aria-label="Search datasets" placeholder="Search, or paste a link" value={text} onChange={(e) => set(e.target.value)} /></div><Failed error={error} />
+      {!wanted && data?.length === 0 && <p className="soft">No datasets yet. Search for one, or ask in a chat.</p>}
+      {!wanted && data && data.length > 0 && <Tabs all={TYPES.map(([id, label]) => [id, `${label} ${of(id).length}`] as const)} now={type} onOpen={turn} />}
+      {!wanted && data && data.length > 0 && !shown.length && <p className="soft">None yet.</p>}
+      {shown.length > 0 && <div className="rows">{shown.map((d) => <Deletable key={d.name} name={d.name} path={`/datasets/${d.name}`} question="Delete this dataset, with its history and scores? Models trained on it stay." onDeleted={reload}><Link className="row" to={`/datasets/${d.name}`}><span className="tile"><Icon name={d.kind === 'table' ? 'data' : 'model'} /></span><span className="row-main"><span className="badges"><b>{d.name}</b><Badge>{d.kind === 'table' ? 'Table' : 'Tasks'}</Badge></span><span className="soft">{d.description}</span></span><span className="row-end">{count(d.size, d.kind === 'table' ? 'row' : 'task')}<small>{day(d.created)}</small></span><Icon name="right" /></Link></Deletable>)}</div>}
+      {wanted && query && <Suggested key={query} query={query} only={only} onOnly={filter} />}
     </div></div>
   );
 }

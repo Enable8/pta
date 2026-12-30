@@ -29,7 +29,7 @@ function named(hub: Hub, text: string): { hub: Hub; id: string } {
 export const isNamed = (text: string): boolean => /^(https?:\/\/\S+|[\w.-]+\/[\w.-]+)$/.test(text);
 export async function findDatasets(hub: Hub, text: string): Promise<Array<HubDataset>> {
   const wanted = named(hub, text);
-  // The import page opens on Hugging Face, so the slow list of Harbor Hub is on its way before anyone asks for it.
+  // The list of Harbor Hub is slow, so it is on its way with the first look at any hub.
   void tasksListed().catch(() => null);
   return wanted.hub === 'harbor' ? findTasks(wanted.id) : (await (wanted.hub === 'kaggle' ? findKaggle : findTables)(wanted.id)).map(({ it }) => it);
 }

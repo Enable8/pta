@@ -53,7 +53,7 @@ void test('a search finds by words with their spelling corrected, by meaning, an
 void test('a name or a link is not searched for, and stays as it is', async (t) => {
   const asked: Array<string> = [];
   t.mock.method(globalThis, 'fetch', async (url: string | URL | Request) => { asked.push(new URL(String(url)).search); return face(url); });
-  assert.deepEqual(await searchDatasets('huggingface', 'post/SpamMail_3'), { searched: [], found: [{ hub: 'huggingface', id: 'post/SpamMail_3', description: 'Spam and phishing mail', facts: ['License mit'] }], fits: [1] });
+  assert.deepEqual(await searchDatasets('huggingface', 'post/SpamMail_3'), { searched: [], found: [{ hub: 'huggingface', id: 'post/SpamMail_3', description: 'Spam and phishing mail', facts: ['License mit'] }], fits: [2], least: 0 });
   assert.equal(asked.length, 1); assert.match(asked[0], /search=post%2FSpamMail_3/);
 });
 void test('Harbor Hub is searched in its READMEs too, without asking anybody', async (t) => {
@@ -70,6 +70,7 @@ void test('Kaggle is read through its program: the most voted for the index, and
   // Only a title is known, so that is the description. No dataset has the word "junk".
   const junk = await searchDatasets('kaggle', 'junk');
   assert.deepEqual(junk.searched, []); assert.deepEqual(junk.found, [{ hub: 'kaggle', id: 'post/letters', description: 'Spam mail', facts: ['1 KB', '1 download'] }, { hub: 'kaggle', id: 'games/kings', description: 'Chess openings', facts: ['2 MB', '1,200 downloads'] }]);
+  assert.equal(junk.least, 0.8); assert.equal((await searchDatasets('kaggle', 'find me the junk mail about chess games')).least, 0.6);
   // The numbers are comparable between hubs: here closeness of meaning alone.
   assert.ok(junk.fits[0] > 0.5 && junk.fits[1] < 0.1);
   const { found } = await searchDatasets('kaggle', 'rare chess');

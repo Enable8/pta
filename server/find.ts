@@ -176,12 +176,17 @@ async function look(hub: Hub, text: string, wanted: ReadonlyArray<string>, embed
 }
 
 let harbor = { changes: -1, indexed: Promise.resolve() };
+/**
+ * A match that fits less than this is weak. Measured on 30 December 2026 with 14 searches on all three hubs: of two or three words, what fitted was mostly above 0.8 and noise below.
+ * A dataset rarely has most words of a longer search, so there what fits begins at 0.6.
+ */
+const leastFor = (words: ReadonlyArray<string>): number => (words.length > 3 ? 0.6 : 0.8);
 /** `searched` says what was looked for when that differs from what was typed. */
 export async function searchDatasets(hub: Hub, text: string): Promise<HubSearch> {
   const wanted = text.trim(), typed = (wanted.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !STOP.has(word));
-  // Kaggle is read only once somebody searches it, because that starts its program 500 times. The import page asks it for the first text that is typed.
+  // Kaggle is read only once somebody searches it, because that starts its program 500 times. The page Datasets asks it for the first text that is typed.
   for (const top of hub === 'kaggle' ? ['huggingface', 'kaggle'] as const : ['huggingface'] as const) { void listTop(top).catch((error: unknown) => console.error('[find]', messageOf(error))); }
-  if (!typed.length || isNamed(wanted)) { const found = await findDatasets(hub, wanted); return { searched: [], found, fits: found.map((d) => Number(d.id.toLowerCase() === wanted.toLowerCase())) }; }
+  if (!typed.length || isNamed(wanted)) { const found = await findDatasets(hub, wanted); return { searched: [], found, fits: found.map((d) => (d.id.toLowerCase() === wanted.toLowerCase() ? 2 : 1)), least: 0 }; }
   const embed = await embedder();
   if (hub === 'harbor') {
     const { changes, sets } = await harborSets(), start = Date.now(), words = new Map<string, number>();
@@ -196,5 +201,5 @@ export async function searchDatasets(hub: Hub, text: string): Promise<HubSearch>
     if (others.length) { await put(hub, others, embed); }
   }
   // What was typed is looked for as well: it may be a name.
-  return { searched: searched === wanted.toLowerCase() ? [] : [searched], ...await look(hub, [...new Set([...words, ...typed])].join(' '), words, embed) };
+  return { searched: searched === wanted.toLowerCase() ? [] : [searched], ...await look(hub, [...new Set([...words, ...typed])].join(' '), words, embed), least: leastFor(words) };
 }

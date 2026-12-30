@@ -152,8 +152,8 @@ export const taskPageShape = compile(taskPage), taskFileShape = compile(obj({ te
 
 /** A public dataset that a search found. A part is a subset with columns of its own. */
 const hubDataset = obj({ hub, id: str(), description: str(), facts: arr(str()) }, open), part = obj({ name: str(), rows: num() }, open);
-/** `fits` says of each found one how well it fits, in a number that can be compared between hubs. */
-const hubSearch = obj({ searched: arr(str()), found: arr(hubDataset), fits: arr(num()) }, open);
+/** `fits` says of each found one how well it fits, in a number that can be compared between hubs. Below `least` a match is weak. */
+const hubSearch = obj({ searched: arr(str()), found: arr(hubDataset), fits: arr(num()), least: num() }, open);
 export type Hub = Static<typeof hub>;
 export type HubSearch = Static<typeof hubSearch>;
 export type HubDataset = Static<typeof hubDataset>;
