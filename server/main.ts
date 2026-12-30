@@ -10,7 +10,7 @@ import { messageOf } from './shapes.ts';
 if (existsSync(join(ROOT, '.env'))) { process.loadEnvFile(join(ROOT, '.env')); }
 const [chats, sets, team, tools, custom, mcp, triggers, training, providers, scores, hubs, find, search, sandboxes, logins, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./team.ts'), import('./tools.ts'), import('./custom.ts'), import('./mcp.ts'), import('./triggers.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./find.ts'), import('./search.ts'), import('./sandbox.ts'), import('./mcp-login.ts'), import('./shapes.ts')]);
 
-const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'), { headersOf, signInFor } = await import('./app.ts');
+const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'), { headersOf, signInFor } = await import('./app.ts'), trainingServer = (await import('./training-mcp.ts')).handler, { tellEnded, tellOnTheWay } = await import('./listening.ts');
 const PORT = Number(process.env.PORT || 4320), HOME = `http://127.0.0.1:${PORT}`, BACK = `${HOME}/signed-in/mcp`;
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const app = new Hono();
@@ -77,6 +77,8 @@ app.get('/api/connectors', (c) => c.json(mcp.connectors));
 app.get('/api/models', (c) => c.json(training.trainedModels()));
 app.delete('/api/models/:id', (c) => { training.deleteModel(c.req.param('id')); return c.json({}); });
 
+// Training for any MCP client: a tool for each technique, and events that tell how far a training is.
+app.all('/api/training', (c) => trainingServer.fetch(c.req.raw));
 app.get('/api/runs/:id', (c) => c.json(training.detailsOf(c.req.param('id'))));
 app.post('/api/runs/:id/stop', (c) => { training.stop(c.req.param('id')); return c.json({}); });
 app.post('/api/runs/:id/ask', async (c) => c.json(await training.ask(c.req.param('id'), String((await c.req.json<{ text: string }>()).text ?? ''))));
@@ -140,6 +142,8 @@ app.get('/*', serveStatic({ path: join(ROOT, 'web/dist/index.html') }));
 // Work that a restart interrupted goes on by itself.
 everyone(() => { for (const chat of chats.listChats()) { chats.openChat(chat.id).catch((error: unknown) => console.error(`Chat "${chat.title}" cannot be opened:`, error)); } });
 setInterval(() => everyone(() => void training.refresh().catch((error: unknown) => console.error('Training:', messageOf(error)))), 60_000);
+setInterval(() => everyone(() => void tellEnded().catch((error: unknown) => console.error('Training:', messageOf(error)))), 10_000);
+setInterval(() => everyone(() => void tellOnTheWay().catch((error: unknown) => console.error('Training:', messageOf(error)))), 10_000);
 setInterval(() => everyone(() => void triggers.tick().catch((error: unknown) => console.error('Triggers:', messageOf(error)))), 60_000);
 
 const server = serve({ fetch: app.fetch, port: PORT, hostname: '127.0.0.1' }, () => console.log(HOME));

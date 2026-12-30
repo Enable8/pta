@@ -1,10 +1,10 @@
 """Trains a small open model on this Mac with mlx-lm, and answers with it.
 
-  mac.py train <run folder>    reads settings.json, dataset/train.jsonl and test.jsonl; writes progress.json, adapters and, last, tests.json
+  mac.py train <run folder>    reads settings.json, dataset/train.jsonl and test.jsonl; writes progress.json, metrics.jsonl, rounds.json, adapters and, last, tests.json
   mac.py ask <run folder>      reads a prompt from stdin, prints what the model says before and after the training
-  mac.py score <run folder>    reads a list of prompts from stdin, prints what the trained model says to each and how long it took
+  mac.py score <run folder>    reads a list of conversations from stdin, prints what the trained model says next in each and how long it took
 """
-import json, os, sys, time
+import json, math, os, random, sys, time
 from pathlib import Path
 
 import mlx.core as mx, mlx.optimizers as optim, numpy as np
@@ -21,10 +21,24 @@ settings = json.loads((folder / "settings.json").read_text())
 model, tokenizer = load(snapshot_download(settings["model"], revision=settings["revision"]))
 
 
+def whole(value):
+    """A number that broke, such as NaN, is no JSON. It is written as null."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: whole(v) for k, v in value.items()}
+    return [whole(v) for v in value] if isinstance(value, (list, tuple)) else value
+
 def put(name, value):
     """Renamed into place, so the server never reads half a file."""
-    (folder / f"{name}.tmp").write_text(json.dumps(value))
+    (folder / f"{name}.tmp").write_text(json.dumps(whole(value)))
     os.replace(folder / f"{name}.tmp", folder / name)
+
+def keep(step, **seen):
+    """Every step stays in metrics.jsonl. progress.json tells only the last one."""
+    with open(folder / "metrics.jsonl", "a") as file:
+        file.write(json.dumps(whole({"step": step, "at": time.time(), **seen})) + "\n")
+
 
 def rows(name):
     path = folder / name
@@ -50,9 +64,9 @@ if sys.argv[1] == "ask":
 if sys.argv[1] == "score":
     adapters(), model.eval()
     said = []
-    for prompt in json.loads(sys.stdin.read()):
+    for messages in json.loads(sys.stdin.read()):
         start = time.monotonic()
-        said.append({"said": answer([*settings["system"], {"role": "user", "content": prompt}]), "seconds": time.monotonic() - start})
+        said.append({"said": answer([*settings["system"], *messages]), "seconds": time.monotonic() - start})
     print("\n" + json.dumps(said))
     sys.exit()
 
@@ -66,13 +80,43 @@ for n, messages in enumerate(rows("dataset/train.jsonl"), 1):
         sys.exit(f"Row {n} has {len(tokens)} tokens, more than the limit of {longest}. Raise seq_len or leave the row out.")
     data.append((tokens, len(start)))
 
-tests = rows("test.jsonl")
+tests, at, rounds = rows("test.jsonl"), settings.get("test_at"), []
+
+def test(step):
+    """Answers the test rows as the model is now. Without test_at the answers are free text, which cannot be counted, so no round is kept."""
+    said = []
+    rounds.append({"step": step, "said": said})
+    for messages in tests:
+        said.append(answer(messages[:-1]))
+        if at is not None:
+            put("rounds.json", rounds)
+    return said
+
+def batches(dataset, batch_size, max_seq_length, loop=False, comm_group=None):
+    """Rows of like length together, as mlx-lm does it. But that leaves out the longest ones when the last batch is not full. Here a few rows come twice instead."""
+    luck = random.Random(0)
+    while True:
+        every = range(len(dataset))
+        order = sorted([*every, *luck.sample(every, -len(dataset) % batch_size)], key=lambda n: (len(dataset[n][0]), luck.random()))
+        some = [order[n:n + batch_size] for n in range(0, len(order), batch_size)]
+        luck.shuffle(some)
+        for picked in some:
+            yield from trainer.iterate_batches([dataset[n] for n in picked], batch_size, max_seq_length)
+        if not loop:
+            break
+
 put("progress.json", {"step": 0, "phase": "before"})
-before = [answer(m[:-1]) for m in tests]
+before = test(0)
 
 class Progress(TrainingCallback):
     def on_train_loss_report(self, info):
         put("progress.json", {"step": info["iteration"], "phase": "training", "loss": info["train_loss"], "memory_gb": info["peak_memory"]})
+        keep(info["iteration"], loss=info["train_loss"])
+        if info["iteration"] in (at or []):
+            model.eval()
+            test(info["iteration"])
+            model.train()
+            mx.clear_cache()
 
 mx.random.seed(0), np.random.seed(0)
 model.freeze()
@@ -82,10 +126,10 @@ schedule = utils.build_schedule({"name": "cosine_decay", "arguments": [rate, ste
 (folder / "adapters").mkdir(exist_ok=True)
 (folder / "adapters/adapter_config.json").write_text(json.dumps({"fine_tune_type": "lora", "num_layers": LAYERS, "lora_parameters": LORA}))
 put("progress.json", {"step": 0, "phase": "training"})
-trainer.train(model=model, optimizer=optim.Adam(learning_rate=schedule), train_dataset=data, training_callback=Progress(), args=trainer.TrainingArgs(
+trainer.train(model=model, optimizer=optim.Adam(learning_rate=schedule), train_dataset=data, iterate_batches=batches, training_callback=Progress(), args=trainer.TrainingArgs(
     # Without grad_checkpoint a Mac with 24 GB runs out of memory within seconds.
     batch_size=min(batch, len(data)), iters=steps, steps_per_report=1, steps_per_save=10**9, max_seq_length=longest + 33, grad_checkpoint=True, adapter_file=str(folder / "adapters/adapters.safetensors")))
 
 put("progress.json", {"step": steps, "phase": "after"})
 model.eval()
-put("tests.json", [{"prompt": m[-2]["content"], "right": m[-1]["content"], "before": b, "after": answer(m[:-1])} for m, b in zip(tests, before)])
+put("tests.json", [{"prompt": m[-2]["content"], "right": m[-1]["content"], "before": b, "after": a} for m, b, a in zip(tests, before, test(steps))])

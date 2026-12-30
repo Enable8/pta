@@ -1,10 +1,10 @@
 ---
 name: Training on this Mac
-description: What training on this Mac can do, how to choose settings for prepare_training, and what was measured here
+description: What training on this Mac can do, how to choose settings for mcp__training__sft, and what was measured here
 ---
 Free, and the training sends nothing away. It teaches one model, Qwen3 4B, a small add-on (LoRA) from a table dataset. Harbor tasks cannot be trained here.
 
-## Settings for prepare_training, with where "mac"
+## Settings for mcp__training__sft, with where "mac"
 
 - **learning_rate**: 5e-5. It worked here in the one task that was tried. Rates from other tools do not carry over: this one multiplies the add-on by 20.
 - **batch_size**: 4.

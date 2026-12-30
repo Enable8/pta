@@ -40,24 +40,46 @@ export async function modelsAt(where: Host): Promise<ReadonlyArray<Model>> {
 
 /** The longest answer to a test row, in tokens. */
 const ANSWER = 1000;
-export interface Size { examples: number; characters: number; tests: number; testCharacters: number; settings: Settings }
+export interface Size { examples: number; characters: number; tests: number; testCharacters: number; /** After which steps the test rows are answered on the way. Without it there is nothing to count, and they are answered before and after only. */ testAt?: ReadonlyArray<number> | undefined; settings: Settings }
 /** What hosted.py gets, with the most it may cost. It counts the tokens exactly and does not start above that. */
-export async function plan(where: Host, name: string, base: string, { examples, characters, tests, testCharacters, settings }: Size) {
+export async function plan(where: Host, name: string, base: string, { examples, characters, tests, testCharacters, testAt, settings }: Size) {
   const all = await modelsAt(where), it = all.find((m) => m.model === base);
   if (!it) { throw new Error(`${HOSTS[where].name} cannot train "${base}" from here. It can train: ${all.map((m) => m.model).join(', ')}.`); }
-  const { max_steps, batch_size, seq_len } = settings, epochs = Math.max(1, Math.round((max_steps * batch_size) / examples));
+  const { max_steps, batch_size, seq_len, technique = 'sft', samples = 4, max_tokens = 256, max_turns = 10, temperature = 1, teacher_model, teacher_prompt } = settings, epochs = Math.max(1, Math.round((max_steps * batch_size) / examples));
+  if (technique !== 'sft' && where === 'together') { throw new Error('Together AI trains from here only on rows with their answers (sft).'); }
+  const agent = technique === 'agent_rl', lacks = agent ? ['Harbor', 'Docker'].filter((program) => !onPath(program.toLowerCase())) : [];
+  if (lacks.length) { throw new Error(`The model works on the tasks with Harbor in Docker on this computer, and ${lacks.join(' and ')} ${lacks.length > 1 ? 'are' : 'is'} not installed here.`); }
+  // The untrained model is its own teacher when no other is named, and then only the instructions differ.
+  const other = technique === 'opd' && teacher_model && teacher_model !== base ? all.find((m) => m.model === teacher_model) : undefined;
+  if (technique === 'opd' && teacher_model && teacher_model !== base && !other) { throw new Error(`${HOSTS[where].name} has no "${teacher_model}" to be the teacher. It has: ${all.map((m) => m.model).join(', ')}.`); }
+  if (other && where === 'fireworks' && other.prefill === 0) { throw new Error(`At Fireworks ${other.model} is free only while it is the model being trained. As a teacher it costs, and that price is not known here.`); }
+  if (technique === 'opd' && !other && !teacher_prompt) { throw new Error('On-policy distillation needs a teacher: another model (teacher_model), or instructions that only the teacher reads (teacher_prompt).'); }
   // Together counts every row as long as the longest allowed. Elsewhere 3 characters per token, and room for what a chat adds, is on the safe side.
-  const tokens = where === 'together' ? examples * epochs * seq_len : (characters / 3 / examples + 60) * (Math.ceil((max_steps * batch_size) / examples) * examples);
-  const asked = 2 * ((testCharacters / 3 + 60 * tests) * it.prefill + tests * ANSWER * it.sample);
-  const most = Math.max(it.least ?? 0, Math.ceil((tokens * it.train + asked) / 10_000) / 100);
-  return { where, name, model: it.id ?? it.model, chat: base, epochs, answer: ANSWER, price: { train: it.train, prefill: it.prefill, sample: it.sample }, free: it.train === 0, most, ...settings };
+  const row = characters / 3 / examples + 60, tokens = where === 'together' ? examples * epochs * seq_len : row * (Math.ceil((max_steps * batch_size) / examples) * examples);
+  // In rl and opd every answer is asked for and trained on, and in opd the teacher reads it too.
+  const read = technique === 'opd' ? (row + (teacher_prompt?.length ?? 0) / 3 + max_tokens) * (other ?? it).prefill : 0;
+  // Nobody knows how long a try at a task gets. It is counted as the longest that hosted.py lets through: every turn reads seq_len tokens and writes max_tokens.
+  const tried = max_steps * batch_size * samples, turn = seq_len * it.prefill + max_tokens * it.sample;
+  const learned = technique === 'sft' ? tokens * it.train : agent ? tried * max_turns * (turn + seq_len * it.train) : tried * (row * it.prefill + max_tokens * it.sample + (row + max_tokens) * it.train + read);
+  const asked = agent ? 2 * tests * samples * max_turns * turn : (2 + (testAt?.length ?? 0)) * ((testCharacters / 3 + 60 * tests) * it.prefill + tests * ANSWER * it.sample);
+  const most = Math.max(it.least ?? 0, Math.ceil((learned + asked) / 10_000) / 100);
+  return {
+    where, name, model: it.id ?? it.model, chat: base, epochs, answer: ANSWER, price: { train: it.train, prefill: it.prefill, sample: it.sample }, free: it.train === 0, most, ...settings, ...(testAt ? { test_at: testAt } : null),
+    ...(technique === 'sft' ? null : { samples, max_tokens, temperature }), ...(agent ? { max_turns } : null), ...(other ? { teacher: { model: other.id ?? other.model, chat: other.model, price: { prefill: other.prefill } } } : null),
+  };
 }
-export function question(where: Host, { most, free, epochs, max_steps, model }: Awaited<ReturnType<typeof plan>>): string {
+/** Said before a yes, because each test on the way takes time and may cost. */
+export const tested = (at: ReadonlyArray<number> | undefined): string => (at?.length ? `. It answers the test rows before, ${at.length === 1 ? 'once' : `${at.length} times`} on the way, and after` : '');
+export function question(where: Host, { most, epochs, max_steps, model, technique = 'sft', batch_size, samples, max_tokens, max_turns, teacher, test_at }: Awaited<ReturnType<typeof plan>>): string {
   const long = where === 'together' ? `${epochs} ${epochs === 1 ? 'pass' : 'passes'}` : `${max_steps} steps`;
-  return `trains ${model} for ${long} and costs ${free ? 'nothing: this model is free there' : `at most $${most.toFixed(2)}`}.${where === 'together' ? '' : ' This computer has to stay awake until it is done.'}`;
+  const each = `. In each step it answers ${batch_size} prompts ${samples} times with at most ${max_tokens} tokens, and learns from `;
+  const tries = `. In each step it works on ${batch_size} tasks ${samples} times each, with at most ${max_turns} answers of ${max_tokens} tokens for a try, and learns from the tries that went better than the others`;
+  const how = { sft: '', rl: `${each}the answers that equal the one in the row`, opd: `${each}how ${teacher ? teacher.chat : 'the untrained model with the teacher\'s instructions'} grades them`, agent_rl: tries }[technique];
+  return `trains ${model} for ${long}${how}${tested(test_at)}${how || test_at?.length ? '. It' : ' and'} costs ${most > 0 ? `at most $${most.toFixed(2)}` : 'nothing: this model is free there'}.${where === 'together' ? '' : ' This computer has to stay awake until it is done.'}`;
 }
 
-export const missing = (): string | null => ((process.env.PATH ?? '').split(delimiter).some((p) => existsSync(join(p, 'uv'))) ? null : 'Training there needs uv: docs.astral.sh/uv');
+const onPath = (program: string): boolean => (process.env.PATH ?? '').split(delimiter).some((p) => existsSync(join(p, program)));
+export const missing = (): string | null => (onPath('uv') ? null : 'Training there needs uv: docs.astral.sh/uv');
 const NEEDS: Readonly<Record<Host, ReadonlyArray<string>>> = {
   fireworks: ['fireworks-ai[training]==1.2.49', 'tinker-cookbook==0.8.5', 'tinker==0.43.0'], tinker: ['tinker-cookbook==0.8.5', 'tinker==0.43.0'], together: ['together==3.7.0'],
 };

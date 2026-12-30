@@ -47,12 +47,12 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
   const job = beside?.kind === 'job' ? jobs.find((j) => j.call === beside.call) : undefined, working = jobs.filter((j) => j.state === 'working');
   const act = (path: string, body: unknown = {}) => { fail(null); send(`/chats/${id}/${path}`, body).catch((error_: unknown) => fail(messageOf(error_))); };
   const dataset = (name: string) => show({ kind: 'dataset', name });
-  const told = useMemo(() => finishedOf(items), [items]), { data: run, error: gone } = useApi(told.run ? `/runs/${told.run}` : null, runDetailsShape, 3000);
+  const told = useMemo(() => finishedOf(items, (call) => all.get(jobs.find((j) => j.call === call)?.conversation ?? Number.NaN)?.items ?? []), [items, jobs, all]), { data: run, error: gone } = useApi(told.run ? `/runs/${told.run}` : null, runDetailsShape, 3000);
   const done = run?.status === 'trained' ? { ...told, training: { result: '', name: run.id } } : told, current = currentOf(done);
   const openStep = (step: StepId) => { const name = done[step]?.name; if (step === 'benchmark' && name) { show({ kind: 'dataset', name, scores: true }); } else if (step === 'dataset' && name) { dataset(name); } else if (done[step] || step === 'try' || (step === 'training' && run)) { show({ kind: 'step', step }); } else { show({ kind: 'team' }); } };
   const pane = useRef<HTMLDivElement>(null), where = JSON.stringify(beside);
   useEffect(() => { pane.current?.scrollTo(0, 0); }, [where]);
-  const questions = [{ who: null, calls: live.calls }, ...working.flatMap((j) => (j.conversation === null ? [] : [{ who: agent(j.agent)?.name ?? j.agent, calls: all.get(j.conversation)?.live.calls ?? [] }]))]
+  const questions = [{ who: null, calls: live.calls }, ...jobs.flatMap((j) => (j.conversation === null ? [] : [{ who: agent(j.agent)?.name ?? j.agent, calls: all.get(j.conversation)?.live.calls ?? [] }]))]
     .flatMap(({ who, calls }) => calls.filter((c) => c.status === 'sleeping' && c.task !== null && stringIn(c.details, 'question')).map((c) => ({ ...c, who })));
   const made = new Set(new Set(items.flatMap((i) => (i.type === 'assistant' ? i.blocks.flatMap((b) => (b.type === 'text' ? [...b.text.matchAll(/`([a-z0-9][a-z0-9-]+)`/g)].map((m) => m[1]) : [])) : []))));
   const { data: known } = useApi('/datasets', datasetsShape, 4000), ours = (known ?? []).filter((d) => made.has(d.name) || jobs.some((j) => j.task.includes(d.name)));
@@ -66,7 +66,7 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
       <main className="conversation">
         <Scroll className="conversation-scroll" follow={[items, live]}>
           <div className="talk">
-            <Talk items={items} live={live} who="Lead" onDataset={dataset} job={(call) => { const it = jobs.find((j) => j.call === call); return it && <JobRow card job={it} agent={agent(it.agent)} onOpen={() => show({ kind: 'job', call })} />; }} />
+            <Talk items={items} live={live} who="Lead" onDataset={dataset} nameOf={(id) => agent(id)?.name ?? id} job={(call) => { const it = jobs.find((j) => j.call === call); return it && <JobRow card job={it} agent={agent(it.agent)} onOpen={() => show({ kind: 'job', call })} />; }} />
             {questions.map((c) => <section className="card asks" key={c.task}>{c.who && <b className="who">{c.who}</b>}<p className="card-question">{stringIn(c.details, 'question')}</p><div className="buttons"><button type="button" className="btn is-main" onClick={() => act('approve', { task: c.task, yes: true })}>Yes, start it</button><button type="button" className="btn" onClick={() => act('approve', { task: c.task, yes: false })}>No</button></div></section>)}
             {live.note && <p className="error">{live.note}</p>}{error && <p className="error" role="alert">{error}</p>}
           </div>

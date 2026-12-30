@@ -17,7 +17,7 @@ esac
 `);
 chmodSync(join(DATA, 'uv'), 0o755);
 Object.assign(process.env, { DATA_DIR: DATA, PATH: `${DATA}:${process.env.PATH}`, FIREWORKS_API_KEY: 'key-f', TOGETHER_API_KEY: 'key-t', TINKER_API_KEY: '' });
-const sets = await import('../server/datasets.ts'), training = await import('../server/training.ts');
+const sets = await import('../server/datasets.ts'), training = await import('../server/training.ts'), hosted = await import('../server/hosted.ts');
 after(() => rmSync(DATA, { recursive: true, force: true }));
 async function until(look: () => boolean) { for (let i = 0; i < 200; i++) { if (look()) { return; } await new Promise((r) => { setTimeout(r, 25); }); } throw new Error('It never happened.'); }
 
@@ -56,4 +56,46 @@ void test('a wrong model or a missing key is said, and a broken training says wh
   await training.start('bad');
   await until(() => training.getRun('bad').status === 'failed');
   assert.match(training.getRun('bad').error!, /could cost more/);
+});
+/** 40 rows of 160 tokens each as the plan counts them, and 10 test rows. */
+async function told(where: 'fireworks' | 'together', base: string, more: object, testAt?: Array<number>) {
+  const todo = await hosted.plan(where, 'x', base, { examples: 40, characters: 12_000, tests: 10, testCharacters: 3000, testAt, settings: { max_steps: 10, learning_rate: 1e-5, batch_size: 8, seq_len: 512, ...more } });
+  return { todo, says: hosted.question(where, todo) };
+}
+void test('rl and opd say what a step does, and every answer counts in the most it can cost', async () => {
+  const free = await told('fireworks', 'thinkingmachines/Inkling-2-Small', { technique: 'rl' });
+  assert.match(free.says, /for 10 steps\. In each step it answers 8 prompts 4 times with at most 256 tokens, and learns from the answers that equal the one in the row\. It costs nothing/);
+  assert.deepEqual([free.todo.samples, free.todo.max_tokens, free.todo.temperature], [4, 256, 1]);
+  // 640 answers, each (160 × $0.12 + 100 × $0.96 + 260 × $0.65) a million, and the test rows twice: $0.2015.
+  assert.equal((await told('fireworks', 'Qwen/Qwen4-35B-A3B', { technique: 'rl', samples: 8, max_tokens: 100 })).todo.most, 0.21);
+  // The teacher reads each answer after its own 10 tokens of instructions, at $1.86 a million: $0.3214 more.
+  const taught = await told('fireworks', 'Qwen/Qwen4-35B-A3B', { technique: 'opd', samples: 8, max_tokens: 100, teacher_model: 'Qwen/Qwen3.8-27B', teacher_prompt: 'x'.repeat(30) });
+  assert.match(taught.says, /learns from how Qwen\/Qwen3\.8-27B grades them\. It costs at most \$0\.53/);
+  assert.equal(taught.todo.teacher?.model, 'accounts/fireworks/models/qwen3p8-27b');
+  const alone = await told('fireworks', 'thinkingmachines/Inkling-2-Small', { technique: 'opd', teacher_prompt: 'Answer in one word.' });
+  assert.match(alone.says, /how the untrained model with the teacher's instructions grades them\. It costs nothing/);
+  assert.equal(alone.todo.teacher, undefined);
+  await assert.rejects(told('fireworks', 'thinkingmachines/Inkling-2-Small', { technique: 'opd' }), /needs a teacher/);
+  await assert.rejects(told('fireworks', 'thinkingmachines/Inkling-2-Small', { technique: 'opd', teacher_model: 'a/b' }), /has no "a\/b" to be the teacher/);
+  await assert.rejects(told('fireworks', 'zai-org/GLM-5.3-Flash', { technique: 'opd', teacher_model: 'thinkingmachines/Inkling-2-Small' }), /free only while it is the model being trained/);
+  await assert.rejects(told('together', 'Qwen/Qwen3.5-4B', { technique: 'rl' }), /only on rows with their answers/);
+});
+void test('each test on the way is in the question and in the price', async () => {
+  const twice = await told('fireworks', 'Qwen/Qwen4-35B-A3B', {}), six = await told('fireworks', 'Qwen/Qwen4-35B-A3B', {}, [2, 4, 6, 8]);
+  // One round: 1600 tokens read at $0.12 and 10 answers of at most 1000 at $0.96 a million, $0.0098. Before and after it is $0.0282 with the training, with four more $0.0674.
+  assert.deepEqual([twice.todo.most, six.todo.most, six.todo.test_at], [0.03, 0.07, [2, 4, 6, 8]]);
+  assert.match(six.says, /for 10 steps\. It answers the test rows before, 4 times on the way, and after\. It costs at most \$0\.07/);
+  assert.doesNotMatch(twice.says, /on the way/);
+});
+void test('agent_rl says what a step does, counts every try as the longest it may get, and needs Harbor and Docker here', async () => {
+  for (const program of ['harbor', 'docker']) { writeFileSync(join(DATA, program), ''); }
+  const free = await told('fireworks', 'thinkingmachines/Inkling-2-Small', { technique: 'agent_rl', batch_size: 2 });
+  assert.match(free.says, /for 10 steps\. In each step it works on 2 tasks 4 times each, with at most 10 answers of 256 tokens for a try, and learns from the tries that went better than the others\. It costs nothing/);
+  assert.deepEqual([free.todo.samples, free.todo.max_turns], [4, 10]);
+  // 12 tries of at most 5 turns. A turn reads 2000 tokens at $0.12 and writes 100 at $0.96 a million, and is trained on at $0.65: $0.0982. The 10 test tasks are tried 2 times before and after: $0.0672 more.
+  assert.equal((await told('fireworks', 'Qwen/Qwen4-35B-A3B', { technique: 'agent_rl', max_steps: 3, batch_size: 2, samples: 2, max_turns: 5, max_tokens: 100, seq_len: 2000 })).todo.most, 0.17);
+  await assert.rejects(told('together', 'Qwen/Qwen3.5-4B', { technique: 'agent_rl' }), /only on rows with their answers/);
+  const path = process.env.PATH;
+  process.env.PATH = join(DATA, 'nowhere');
+  try { await assert.rejects(told('fireworks', 'thinkingmachines/Inkling-2-Small', { technique: 'agent_rl' }), /Harbor and Docker are not installed here/); } finally { process.env.PATH = path; }
 });

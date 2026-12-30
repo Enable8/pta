@@ -28,6 +28,8 @@ const sets = await import('../server/datasets.ts'), training = await import('../
 const faux = fauxProvider();
 models.setProvider(faux.provider);
 LEAD.model = 'faux/faux-1';
+// The trainer starts trainings. Here the lead does, so that the question is in its chat.
+LEAD.tools.push('mcp__training__sft');
 after(async () => { await chats.closeAll(); rmSync(DATA, { recursive: true }); });
 
 const asked = () => (existsSync(LOG) ? readFileSync(LOG, 'utf8') : '');
@@ -36,8 +38,7 @@ async function until<T>(look: () => T | undefined | false): Promise<T> {
   throw new Error('It never happened.');
 }
 async function ask(name: string) {
-  training.prepare({ name, where: 'prime', dataset: 'rows', base_model: 'Qwen/Qwen3-4B', prompt_column: 'q', answer_column: 'a', settings: { max_steps: 5, learning_rate: 2e-5, batch_size: 8, seq_len: 512 } });
-  faux.setResponses([fauxAssistantMessage([fauxToolCall('start_training', { training: name }, { id: 'call-1' })], { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('Done.')])]);
+  faux.setResponses([fauxAssistantMessage([fauxToolCall('mcp__training__sft', { name, where: 'prime', dataset: 'rows', base_model: 'Qwen/Qwen3-4B', prompt_column: 'q', answer_column: 'a', max_steps: 5, learning_rate: 2e-5, batch_size: 8, seq_len: 512 }, { id: 'call-1' })], { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('Done.')])]);
   const chat = chats.createChat('Start it'), seen: Array<Update> = [];
   await chats.send(chat.id, 'Start it');
   const stop = await chats.follow(chat.id, null, async (u) => { seen.push(u); });
@@ -51,8 +52,10 @@ void test('nothing is sent before a yes, and the question names price and size',
   const { chat, call, seen, stop } = await ask('yes');
   assert.match(stringIn(call.details, 'question') ?? '', /1 examples.*\$2\.50 per GPU hour/);
   assert.doesNotMatch(asked(), /volumes|--volume/);
+  assert.equal(training.getRun('yes').status, 'prepared');
   assert.equal(await chats.approve(chat.id, call.task!, true), 'delivered');
   await until(() => seen.at(-1)?.live.busy === false);
+  assert.match(JSON.stringify(seen), /Started \\"yes\\" at Prime Intellect, which calls the run run-1\..*under the step Training/);
   assert.match(asked(), /volumes create groundwork-yes[\s\S]*volumes put groundwork-yes[\s\S]*train validate[\s\S]*--volume groundwork-yes --yes/);
   assert.equal(training.getRun('yes').status, 'running');
   assert.deepEqual(training.trainedModels(), []);
@@ -83,6 +86,7 @@ void test('a goal names its kind of model, and a benchmark is finished only when
   sets.createDataset('bench', 'table', 'Bench');
   await sets.addRows('bench', [{ data: { q: 'one', a: '1' }, sources: [] }]);
   assert.match(await finish({ step: 'goal' }), /which kind of model/);
+  assert.match(await finish({ step: 'dataset', name: 'bench', reopen: 'benchmark' }), /after dataset/);
   assert.match(await finish({ step: 'goal', model: 'decision' }), /Recorded/);
   assert.match(await finish({ step: 'benchmark', name: 'bench' }), /No model was measured/);
   sets.deleteDataset('bench');
@@ -92,6 +96,7 @@ void test('a no starts nothing', async () => {
   await chats.approve(chat.id, call.task!, false);
   await until(() => seen.at(-1)?.live.busy === false);
   assert.doesNotMatch(asked(), /groundwork-no/);
+  assert.match(JSON.stringify(seen), /The person said no\. Nothing was started\./);
   assert.equal(training.getRun('no').status, 'prepared');
   await stop();
 });

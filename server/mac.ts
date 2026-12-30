@@ -61,5 +61,6 @@ function talk<T>(what: 'ask' | 'score', folder: string, text: string, shape: Val
   return answer;
 }
 export const ask = (folder: string, text: string): Promise<Answer> => talk('ask', folder, text, answerShape, 3);
-/** Answers to many prompts, each with the time it took. */
-export const answers = (folder: string, prompts: ReadonlyArray<string>) => talk('score', folder, JSON.stringify(prompts), timedShape, 60);
+export type Conversation = ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>;
+/** What the model says next in each conversation, with the time it took. */
+export const answers = (folder: string, conversations: ReadonlyArray<Conversation>) => talk('score', folder, JSON.stringify(conversations), timedShape, 60);

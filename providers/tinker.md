@@ -5,7 +5,7 @@ models: 21 models
 data: Chat examples, preference pairs, or an environment in code. Harbor tasks through its cookbook
 price: Per token. Inkling 2 Mini has a free version
 result: Can be downloaded. Some models can be put online there
-agents: SFT with table datasets. Never tried on a real account
+agents: SFT, RL and on-policy distillation with table datasets, and agent RL on Harbor tasks that run in Docker on this computer. Tried on the free Inkling 2 Mini
 ---
 | Model | Longest text | Can be online there |
 | --- | --- | --- |
@@ -32,5 +32,7 @@ agents: SFT with table datasets. Never tried on a real account
 | DeepSeek-V4.1-Flash-1214 | 256K tokens | Yes |
 
 The techniques are recipes on top of the same few calls, so they are not tied to a model. A program of ours has to run during the whole training: there is no job to hand over.
+
+Tried from here on 29 December 2026 on the free Inkling 2 Mini, with 40 public rows: sft, rl and on-policy distillation each ran to the end, in 3 to 13 minutes. Agent RL ran to the end on six small tasks in 11 minutes. Its price list names $0 for this model. The bill was not looked at. The numbers are in the skill fireworks-tinker-together.
 
 Read in its documentation on 27 December 2026: [models](https://tinker-docs.thinkingmachines.ai/tinker/models/models_and_pricing/index.md), [recipes](https://tinker-docs.thinkingmachines.ai/cookbook/recipes/harbor-rl/index.md), [online](https://tinker-docs.thinkingmachines.ai/tinker/serving/core-concepts/checkpoint-eligibility/index.md).

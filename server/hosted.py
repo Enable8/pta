@@ -1,10 +1,13 @@
 """Trains a model at Fireworks, Tinker or Together from this computer. The key comes in the environment.
 
-  hosted.py <run folder>    reads settings.json, dataset/train.jsonl and test.jsonl; writes progress.json, tests.json and, last, model.json
+  hosted.py <run folder>    reads settings.json, dataset/train.jsonl and test.jsonl; writes progress.json, metrics.jsonl, rounds.json, tests.json and, last, model.json
 
-Fireworks and Tinker lend the GPUs, and the training loop runs here. Together takes the whole job, so a second start only goes on watching it.
+Fireworks and Tinker lend the GPUs, and the training loop runs here: sft on the rows' answers, or rl and opd on answers the model writes itself.
+agent_rl has tasks.json in place of the rows: the model works on Harbor tasks in Docker on this computer, and learns from the tries that went better.
+Together takes the whole job, so a second start only goes on watching it.
 """
-import json, os, random, signal, sys, time
+import json, math, os, random, signal, subprocess, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 folder = Path(sys.argv[1])
@@ -12,10 +15,24 @@ settings = json.loads((folder / "settings.json").read_text())
 where, name, steps, batch, longest = settings["where"], settings["model"], settings["max_steps"], settings["batch_size"], settings["seq_len"]
 
 
+def whole(value):
+    """A number that broke, such as NaN, is no JSON. It is written as null."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: whole(v) for k, v in value.items()}
+    return [whole(v) for v in value] if isinstance(value, (list, tuple)) else value
+
 def put(file, value):
     """Renamed into place, so the server never reads half a file."""
-    (folder / f"{file}.tmp").write_text(json.dumps(value))
+    (folder / f"{file}.tmp").write_text(json.dumps(whole(value)))
     os.replace(folder / f"{file}.tmp", folder / file)
+
+def keep(step, **seen):
+    """Every step stays in metrics.jsonl. progress.json tells only the last one."""
+    with open(folder / "metrics.jsonl", "a") as file:
+        file.write(json.dumps(whole({"step": step, "at": time.time(), **seen})) + "\n")
+
 
 def rows(file):
     path = folder / file
@@ -74,52 +91,190 @@ def loop():
     from tinker_cookbook import model_info, renderers
     from tinker_cookbook.tokenizer_utils import get_tokenizer
     chat = settings["chat"]  # The name at Hugging Face, which decides how a chat is written down.
-    names = model_info.get_recommended_renderer_names(chat)
-    # The records hold answers without thoughts, so the model answers without thinking where it can.
-    renderer = renderers.get_renderer(next((n for n in names if "disable" in n), next((n for n in names if "low" in n), names[0])), get_tokenizer(chat))
-    data, tests = [], rows("test.jsonl")
+
+    def writer(of):
+        """The records hold answers without thoughts, so the model answers without thinking where it can."""
+        names = model_info.get_recommended_renderer_names(of)
+        return renderers.get_renderer(next((n for n in names if "disable" in n), next((n for n in names if "low" in n), names[0])), get_tokenizer(of))
+
+    renderer = writer(chat)
+    technique, many, room, other = settings.get("technique") or "sft", settings.get("samples", 1), settings.get("max_tokens", 0), settings.get("teacher")
+    tasks = json.loads((folder / "tasks.json").read_text()) if technique == "agent_rl" else None
+    ask = lambda messages: renderer.build_generation_prompt(messages).to_ints()
+    read = lambda tokens: renderers.get_text_content(renderer.parse_response(list(tokens))[0]).strip()
+
+    def taught(messages):
+        """What the teacher reads: its own instructions in place of the model's."""
+        own = settings.get("teacher_prompt")
+        return [{"role": "system", "content": own}] + [m for m in messages if m["role"] != "system"] if own else messages
+
+    data, tests = (tasks["train"], tasks["test"]) if tasks else ([], rows("test.jsonl"))
     for n, messages in enumerate(rows("dataset/train.jsonl"), 1):
-        tokens, weights = renderer.build_supervised_example(messages)
-        tokens, weights = tokens.to_ints(), [float(w) for w in weights]
-        if len(tokens) > longest:  # Cutting would remove the end, and that is the answer.
-            sys.exit(f"Row {n} has {len(tokens)} tokens, more than the limit of {longest}. Raise seq_len or leave the row out.")
-        data.append((tokens, weights))
+        if technique == "sft":
+            tokens, weights = renderer.build_supervised_example(messages)
+            row = tokens.to_ints(), [float(w) for w in weights]
+            size = len(row[0])
+        else:  # The model writes the answer itself. rl compares it with the one in the row, and opd asks the teacher.
+            row = ask(messages[:-1]), messages[-1]["content"].strip(), ask(taught(messages[:-1]))
+            size = max(len(row[0]), len(row[2])) + room
+        if size > longest:  # Cutting would remove the end, and that is the answer.
+            sys.exit(f"Row {n} has {size} tokens{' with the longest answer' if room else ''}, more than the limit of {longest}. Raise seq_len or leave the row out.")
+        data.append(row)
+    if other and writer(other["chat"]).build_generation_prompt(rows("dataset/train.jsonl")[0][:-1]).to_ints() != data[0][0]:
+        sys.exit(f"{other['chat']} writes a chat down in other tokens than {chat}, so it cannot grade this model's answers token by token. Choose a teacher of the same family.")
+    if not data:
+        sys.exit("There is nothing to learn from.")
     order, shuffle = [], random.Random(0)
     while len(order) < steps * batch:
         order += shuffle.sample(range(len(data)), len(data))
     batches = [order[n * batch:(n + 1) * batch] for n in range(steps)]
-    prompts = [renderer.build_generation_prompt(m[:-1]).to_ints() for m in tests]
-    price, said = settings["price"], settings["answer"]
-    cost = (sum(len(data[n][0]) for b in batches for n in b) * price["train"] + 2 * sum(len(p) * price["prefill"] + said * price["sample"] for p in prompts)) / 1e6
-    if cost > settings["most"]:
-        sys.exit(f"It could cost ${cost:.2f}, more than the ${settings['most']:.2f} you agreed to. Nothing was started.")
+    prompts = [] if tasks else [ask(m[:-1]) for m in tests]
+    price, said, at, rounds = settings["price"], settings["answer"], settings.get("test_at"), []
+    cost = (2 + len(at or [])) * sum(len(p) * price["prefill"] + said * price["sample"] for p in prompts)
+    for n in [] if tasks else [n for b in batches for n in b]:
+        if technique == "sft":
+            cost += len(data[n][0]) * price["train"]
+        else:  # Every answer is asked for, trained on and, for opd, read by the teacher.
+            cost += many * (len(data[n][0]) * price["prefill"] + room * price["sample"] + (len(data[n][0]) + room) * price["train"])
+            cost += many * (len(data[n][2]) + room) * (other or settings)["price"]["prefill"] * (technique == "opd")
+    if tasks:  # Nobody knows how long a try gets, so it is counted as the longest that the door below lets through.
+        most, tried = settings["max_turns"] * (longest * price["prefill"] + room * price["sample"]), steps * batch * many
+        cost = (tried + 2 * len(tests) * many) * most + tried * settings["max_turns"] * longest * price["train"]
+    if cost / 1e6 > settings["most"]:
+        sys.exit(f"It could cost ${cost / 1e6:.2f}, more than the ${settings['most']:.2f} you agreed to. Nothing was started.")
 
     if where == "fireworks":
         from fireworks.training import sdk as kit
-        service = kit.FiretitanServiceClient(api_key=os.environ["FIREWORKS_API_KEY"], base_url="https://api.fireworks.ai/training/v1/serverless")
+        connect = lambda: kit.FiretitanServiceClient(api_key=os.environ["FIREWORKS_API_KEY"], base_url="https://api.fireworks.ai/training/v1/serverless")
     else:
         import tinker as kit
-        service = kit.ServiceClient()
+        connect = kit.ServiceClient
+    service, aside = connect(), None
+    tensor = lambda values, kind: kit.TensorData(data=values, dtype=kind, shape=[len(values)])
 
     def datum(n):
         tokens, weights = data[n]
         weights, total = weights[1:], sum(weights[1:])
-        return kit.Datum(model_input=kit.ModelInput.from_ints(tokens[:-1]), loss_fn_inputs={
-            "target_tokens": kit.TensorData(data=tokens[1:], dtype="int64", shape=[len(tokens) - 1]),
-            "weights": kit.TensorData(data=[w / total for w in weights], dtype="float32", shape=[len(weights)])})
+        return kit.Datum(model_input=kit.ModelInput.from_ints(tokens[:-1]), loss_fn_inputs={"target_tokens": tensor(tokens[1:], "int64"), "weights": tensor([w / total for w in weights], "float32")})
 
-    def answers(label):
-        """Before the first step the add-on does nothing, so this is the untrained model too."""
-        path = client.save_weights_for_sampler(label).result().path
-        if not prompts:
-            return []
-        if where == "fireworks":
-            sampler = service.create_sampling_client(model_path=path, tokenizer=renderer.tokenizer)
-        else:
-            sampler = service.create_sampling_client(model_path=path).result()
+    def now(label):
+        """The model as it is at this moment, to be asked. Before the first step the add-on does nothing, so this is the untrained model too."""
+        if where == "tinker":  # Nothing is kept there under a name.
+            return client.save_weights_and_get_sampling_client().result()
+        return service.create_sampling_client(model_path=client.save_weights_for_sampler(label).result().path, tokenizer=renderer.tokenizer)
+
+    def scored(prompt, tokens, logprobs, marks):
+        """What the model wrote after a prompt, and for each of its tokens how much likelier it should become."""
+        pad, whole = [0.0] * (len(prompt) - 1), prompt + tokens
+        return kit.Datum(model_input=kit.ModelInput.from_ints(whole[:-1]), loss_fn_inputs={"target_tokens": tensor(whole[1:], "int64"), "logprobs": tensor(pad + logprobs, "float32"), "advantages": tensor(pad + marks, "float32")})
+
+    desk, key = {"turns": {}}, os.urandom(16).hex()
+
+    class Door(BaseHTTPRequestHandler):
+        """Where solver.py asks the model while it works on a task. Every answer is kept by its tokens, under the try it belongs to."""
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("content-length", 0)))
+            try:
+                status, text = (200, self.turn(json.loads(body))) if self.headers.get("authorization") == f"Bearer {key}" else (401, "Not allowed.")
+            except Exception as error:
+                status, text = 500, str(error)
+            text = json.dumps(text).encode()
+            self.send_response(status)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(text)))
+            self.end_headers()
+            self.wfile.write(text)
+
+        def turn(self, messages):
+            prompt, turns = ask(messages), desk["turns"].setdefault(self.headers.get("x-trial"), [])
+            if len(turns) >= settings["max_turns"] or len(prompt) + room > longest:
+                return "There is no room left."  # An answer without a script ends the try, and the task is judged as it stands.
+            how = kit.SamplingParams(max_tokens=room, temperature=desk["heat"], stop=renderer.get_stop_sequences())
+            it = desk["model"].sample(prompt=kit.ModelInput.from_ints(prompt), num_samples=1, sampling_params=how).result().sequences[0]
+            turns.append((prompt, list(it.tokens), list(it.logprobs or [])))
+            return read(it.tokens)
+
+    if tasks:
+        door = ThreadingHTTPServer(("127.0.0.1", 0), Door)
+        threading.Thread(target=door.serve_forever, daemon=True).start()
+
+    def tries(some, model, times, heat, label):
+        """Harbor lets solver.py work on each task several times, in Docker on this computer. No key enters Harbor or a container.
+        Gives for each task the reward and the turns of every try that was judged."""
+        desk.update(model=model, heat=heat, turns={})
+        put("harbor.json", {
+            "job_name": label, "jobs_dir": str(folder / "jobs"), "n_attempts": times, "n_concurrent_trials": 4, "quiet": True,
+            "agents": [{"import_path": "solver:Solver", "kwargs": {"max_turns": settings["max_turns"]}}], "tasks": [{"path": path} for path in dict.fromkeys(t["folder"] for t in some)],
+        })
+        env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "HARBOR_TELEMETRY": "0", "MODEL_URL": f"http://127.0.0.1:{door.server_port}/", "MODEL_KEY": key, "PYTHONPATH": str(Path(__file__).parent), "PYTHONDONTWRITEBYTECODE": "1"}
+        with open(folder / "harbor.txt", "a") as said_there:
+            harbor = subprocess.Popen(["harbor", "run", "-y", "-c", str(folder / "harbor.json")], env=env, stdout=said_there, stderr=said_there, start_new_session=True)
+            try:
+                harbor.wait()
+            finally:
+                if harbor.poll() is None:  # A stop is passed on once, and Harbor removes its containers before it ends.
+                    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                    harbor.terminate()
+                    harbor.wait()
+        found, broken = {}, "Harbor wrote no result."
+        for file in sorted((folder / "jobs" / label).glob("*/result.json")):
+            it = json.loads(file.read_text())
+            reward, broke = ((it.get("verifier_result") or {}).get("rewards") or {}).get("reward"), it.get("exception_info") or {}
+            # A try that ran out of time is still judged by what it left behind. One that broke otherwise says nothing about the model.
+            if reward is not None and broke.get("exception_type") in (None, "AgentTimeoutError"):
+                found.setdefault(os.path.realpath(it["task_id"]["path"]), []).append((reward, desk["turns"].get(it["trial_name"], [])))
+            else:
+                broken = str(broke.get("exception_message") or "The tests gave no reward.").strip().split("\n")[-1]
+        if not found:
+            sys.exit(f"No try was judged, so there is nothing to learn from. {broken[:300]}")
+        return found
+
+    def answers(model, label, step):
+        if tasks:  # Each test task is tried as often as a task in a step, and the mean of the rewards is its answer.
+            got = tries(tests, model, many, settings.get("temperature", 1.0), label) if tests else {}
+            mine = [got.get(os.path.realpath(t["folder"])) for t in tests]
+            return [f"{sum(r for r, _ in tried) / len(tried):g}" if tried else "no result" for tried in mine]
         how = kit.SamplingParams(max_tokens=said, temperature=0.0, stop=renderer.get_stop_sequences())
-        asked = [sampler.sample(prompt=kit.ModelInput.from_ints(p), num_samples=1, sampling_params=how) for p in prompts]
-        return [renderers.get_text_content(renderer.parse_response(list(a.result().sequences[0].tokens))[0]).strip() for a in asked]
+        asked = [model.sample(prompt=kit.ModelInput.from_ints(p), num_samples=1, sampling_params=how) for p in prompts]
+        got = []
+        rounds.append({"step": step, "said": got})
+        for a in asked:
+            got.append(read(a.result().sequences[0].tokens))
+            if at is not None:  # Without test_at the answers are free text, which cannot be counted.
+                put("rounds.json", rounds)
+        return got
+
+    def attempts(some, model, label):
+        """The model answers each prompt several times. In rl an answer counts by how much better it did than the others to the same prompt.
+        In opd each token counts by how much likelier the teacher finds it than the model did. In agent_rl a try at a task counts as an answer in rl does."""
+        if tasks:
+            groups = tries([data[n] for n in some], model, many, settings.get("temperature", 1.0), label).values()
+            rewards = [reward for group in groups for reward, _ in group]
+            made = [scored(p, t, l, [reward - sum(r for r, _ in group) / len(group)] * len(t)) for group in groups for reward, turns in group for p, t, l in turns if t and len({r for r, _ in group}) > 1]
+            print(f"{label}: rewards {' '.join(f'{r:g}' for r in rewards)}, and {len(made)} answers to learn from", flush=True)
+            return made, {"reward": sum(rewards) / len(rewards)}
+        how = kit.SamplingParams(max_tokens=room, temperature=settings.get("temperature", 1.0), stop=renderer.get_stop_sequences())
+        asked = [model.sample(prompt=kit.ModelInput.from_ints(data[n][0]), num_samples=many, sampling_params=how) for n in some]
+        made, rewards, gap, count, lengths, groups = [], [], 0.0, 0, [], []
+        for n, answer in zip(some, asked):
+            prompt, right, lesson = data[n]
+            group = [(list(a.tokens), list(a.logprobs)) for a in answer.result().sequences]
+            lengths += [len(tokens) for tokens, _ in group]
+            if technique == "rl":
+                got = [float(read(tokens) == right) for tokens, _ in group]
+                rewards += got
+                groups.append(sum(got) / len(got))
+                marks = [[g - sum(got) / len(got)] * len(tokens) for g, (tokens, _) in zip(got, group)]
+            else:
+                graded = [teacher.compute_logprobs(kit.ModelInput.from_ints(lesson + tokens)) for tokens, _ in group]
+                marks = [[t - s for t, s in zip(g.result()[len(lesson):], logprobs)] for g, (_, logprobs) in zip(graded, group)]
+                gap, count = gap - sum(sum(m) for m in marks), count + sum(len(m) for m in marks)
+            made += [scored(prompt, tokens, logprobs, mark) for (tokens, logprobs), mark in zip(group, marks) if any(mark)]  # Answers that all did the same teach nothing.
+        seen = {"reward": sum(rewards) / len(rewards), "all_right": groups.count(1.0) / len(groups), "all_wrong": groups.count(0.0) / len(groups)} if rewards else {"loss": gap / count} if count else {}
+        return made, {**seen, "tokens": sum(lengths) / len(lengths), "cut_off": sum(n >= room for n in lengths) / len(lengths)}
 
     try:
         if where == "fireworks":
@@ -127,31 +282,48 @@ def loop():
         else:
             client = service.create_lora_training_client(base_model=name, rank=16, seed=0).result()
         put("progress.json", {"step": 0, "phase": "before"})
-        before = answers("before")
+        model = teacher = now("before")
+        if other and where == "fireworks":  # A model that is not being trained is asked over a connection of its own there.
+            aside = connect()
+            teacher = aside.create_sampling_client(base_model=other["model"], tokenizer=renderer.tokenizer)
+        elif other:
+            teacher = service.create_sampling_client(base_model=other["model"]).result()
+        before = answers(model, "before", 0)
         put("progress.json", {"step": 0, "phase": "training"})
+        seen = {}
         for step, some in enumerate(batches):
             rate = settings["learning_rate"] * (1 - step / steps)
-            passed, moved = client.forward_backward([datum(n) for n in some], "cross_entropy"), client.optim_step(kit.AdamParams(learning_rate=rate, beta1=0.9, beta2=0.95, eps=1e-8))
-            loss = passed.result().metrics.get("loss:sum")
-            moved.result()
-            put("progress.json", {"step": step + 1, "phase": "training", "loss": None if loss is None else loss / len(some)})
-        put("progress.json", {"step": steps, "phase": "after"})
-        after = answers("after")
+            learn, seen = ([datum(n) for n in some], {}) if technique == "sft" else attempts(some, model, f"step-{step + 1}")
+            if learn:
+                passed, moved = client.forward_backward(learn, "cross_entropy" if technique == "sft" else "importance_sampling"), client.optim_step(kit.AdamParams(learning_rate=rate, beta1=0.9, beta2=0.95, eps=1e-8))
+                loss = passed.result().metrics.get("loss:sum")
+                moved.result()
+                if technique == "sft":
+                    seen = {} if loss is None else {"loss": loss / len(learn)}
+                elif step + 1 < steps:
+                    model = now(f"step-{step + 1}")
+            put("progress.json", {"step": step + 1, "phase": "training", **seen})
+            keep(step + 1, **seen)
+            if step + 1 in (at or []):  # In rl and opd the model as it is now was fetched already.
+                answers(now(f"test-{step + 1}") if technique == "sft" else model, "", step + 1)
+        put("progress.json", {"step": steps, "phase": "after", **seen})  # The last step's numbers stay to be read.
+        after = answers(now("after"), "after", steps)
         if where == "tinker":
             made = client.save_weights_for_sampler("final").result().path
         else:
             with kit.FireworksClient(api_key=os.environ["FIREWORKS_API_KEY"]) as account:
                 last = max((c for c in account.list_training_session_checkpoints(service.training_session_name) if c.get("promotable")), key=lambda c: c["createTime"])
-                model = account.promote_session_checkpoint(name=last["name"], output_model_id=settings["name"], base_model=name)
-                made = model.get("name", settings["name"])
+                made = account.promote_session_checkpoint(name=last["name"], output_model_id=settings["name"], base_model=name).get("name", settings["name"])
     finally:
         # An open session keeps a place there, and a free model allows only one.
         if where == "fireworks":
             service.delete_training_session()
             service.close()
+            if aside:
+                aside.close()
         else:
             service.close("errored" if sys.exc_info()[0] else "success").result()
-    put("tests.json", [{"prompt": m[-2]["content"], "right": m[-1]["content"], "before": b, "after": a} for m, b, a in zip(tests, before, after)])
+    put("tests.json", [{"prompt": m["name"] if tasks else m[-2]["content"], "right": "1" if tasks else m[-1]["content"], "before": b, "after": a} for m, b, a in zip(tests, before, after)])
     return made
 
 

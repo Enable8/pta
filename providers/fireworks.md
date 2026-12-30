@@ -5,7 +5,7 @@ models: 36 models
 data: Chat examples, preference pairs, or a reward function in code. Harbor tasks through its cookbook
 price: Per token on shared machines, per GPU-hour on your own
 result: Can be put online there, or downloaded
-agents: SFT with table datasets, on 5 of these models. Never tried on a real account
+agents: SFT, RL and on-policy distillation with table datasets, and agent RL on Harbor tasks that run in Docker on this computer, on 5 of these models. Tried on the free Inkling 2 Small
 ---
 | Model | Weights | Weights with RL | Per token |
 | --- | --- | --- | --- |
@@ -47,5 +47,9 @@ agents: SFT with table datasets, on 5 of these models. Never tried on a real acc
 | Qwen 4 35B A3B | LoRA | LoRA | Yes |
 
 Which models take DPO is shown only in the catalog on its website. A program of ours has to run during the whole training: there is no job to hand over.
+
+Inkling 2 Small and GLM 5.3 Flash train for free on shared machines, one training of each at a time, behind paying work. Free is the training, and asking the model while its training is open. Asking a model that is not being trained is billed, also a free one ([free training](https://docs.fireworks.ai/fine-tuning/training-api/free-training.md), read on 29 December 2026).
+
+Tried from here on 29 December 2026 on the free Inkling 2 Small, with 24 to 40 public rows: sft, rl and on-policy distillation each ran to the end, in 10 to 33 minutes, most of it waiting in the queue. Agent RL ran to the end on six small tasks in 17 minutes. GLM 5.3 Flash had no free place that night. The numbers are in the skill fireworks-tinker-together.
 
 Read in its documentation on 27 December 2026: [models](https://docs.fireworks.ai/fine-tuning/models.md), [shared machines](https://docs.fireworks.ai/fine-tuning/training-api/serverless.md), [own machines](https://docs.fireworks.ai/fine-tuning/training-api/dedicated.md).

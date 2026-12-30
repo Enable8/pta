@@ -174,20 +174,37 @@ export const scoreboardShape = compile(obj({ newest: num(), versions: arr(obj({ 
 
 // Training
 
-const settings = obj({ max_steps: num(), learning_rate: num(), batch_size: num(), seq_len: num() }, open);
+/**
+ * Without a technique it is sft. `batch_size`: rows in a step for sft, prompts in a step for rl and opd, each answered `samples` times with at most `max_tokens`.
+ * agent_rl: `batch_size` tasks in a step, each tried `samples` times in a container. A try takes at most `max_turns` answers of `max_tokens`, and its whole conversation at most `seq_len`.
+ */
+const settings = obj({
+  max_steps: num(), learning_rate: num(), batch_size: num(), seq_len: num(), technique: opt(oneOf(['sft', 'rl', 'opd', 'agent_rl'])),
+  samples: opt(num()), max_tokens: opt(num()), max_turns: opt(num()), temperature: opt(num()), teacher_model: opt(str()), teacher_prompt: opt(str()),
+}, open);
 const run = {
   id: str(), where: oneOf(['mac', 'prime', 'fireworks', 'together', 'tinker']), dataset: str(), base_model: str(), examples: num(), settings, created: str(),
   status: oneOf(['prepared', 'running', 'trained', 'failed']), provider_run: nullable(str()), finished: nullable(str()), error: nullable(str()),
 };
-const progress = obj({ step: num(), phase: oneOf(['before', 'training', 'after']), loss: opt(nullable(num())) }, open);
+const progress = obj({ step: num(), phase: oneOf(['before', 'training', 'after']), loss: opt(nullable(num())), reward: opt(nullable(num())) }, open);
 const tests = arr(obj({ prompt: str(), right: str(), before: str(), after: str() }, open));
-const runSchema = obj(run, open), runDetails = obj({ ...run, progress: nullable(progress), tests: nullable(tests) }, open), answer = obj({ before: str(), after: str() }, open);
+/** What came out of one step. Null is a number that broke. */
+const point = obj({ step: num(), /** When, in seconds. */ at: opt(num()), loss: opt(nullable(num())), reward: opt(nullable(num())) }, open);
+/** One test on the way: `right` of the `done` rows that are answered so far, out of `of`. Step 0 is before the training. */
+const round = obj({ step: num(), right: num(), of: num(), done: num() }, open), note = obj({ step: num(), text: str() }, open);
+/** How an existing model did on the rows this training is tested with. */
+const line = obj({ name: str(), right: num(), of: num() }, open);
+const runSchema = obj(run, open), runDetails = obj({ ...run, progress: nullable(progress), tests: nullable(tests), points: arr(point), rounds: arr(round), notes: arr(note), lines: arr(line) }, open), answer = obj({ before: str(), after: str() }, open);
 export type Settings = Static<typeof settings>;
 export type Run = Static<typeof runSchema>;
 export type RunDetails = Static<typeof runDetails>;
+export type Point = Static<typeof point>;
+export type Round = Static<typeof round>;
+export type Note = Static<typeof note>;
+export type Line = Static<typeof line>;
 /** What a model says before and after its training. */
 export type Answer = Static<typeof answer>;
-export const runShape = compile(runSchema), runsShape = compile(arr(runSchema)), runDetailsShape = compile(runDetails), progressShape = compile(progress), testsShape = compile(tests), answerShape = compile(answer), timedShape = compile(arr(obj({ said: str(), seconds: num() }, open)));
+export const runShape = compile(runSchema), runsShape = compile(arr(runSchema)), runDetailsShape = compile(runDetails), progressShape = compile(progress), testsShape = compile(tests), pointShape = compile(point), roundsShape = compile(arr(obj({ step: num(), said: arr(str()) }, open))), noteShape = compile(note), answerShape = compile(answer), timedShape = compile(arr(obj({ said: str(), seconds: num() }, open)));
 
 // Chats
 
@@ -203,6 +220,8 @@ export const chatShape = compile(chatSchema), chatsShape = compile(arr(chatInfo)
 const block = union([obj({ type: lit('text'), text: str() }), obj({ type: lit('thinking'), text: str() }), obj({ type: lit('call'), id: str(), name: str(), args: map(json) })]);
 const item = union([
   obj({ id: num(), type: lit('user'), text: str() }),
+  /** What a teammate found out later, after its work was handed in. */
+  obj({ id: num(), type: lit('report'), agent: nullable(str()), text: str() }),
   obj({ id: num(), type: lit('assistant'), blocks: arr(block), error: nullable(str()) }),
   obj({ id: num(), type: lit('result'), call: str(), text: str(), failed: bool(), details: json }),
 ]);

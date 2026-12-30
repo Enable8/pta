@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AssistantMessage, ClassifierApi, ClassifierModel, Context, Message } from '@earendil-works/pi-ai';
 import { arr, compile, obj, oneOf, str } from '@earendil-works/pi-schema';
-import { answerColumns, datasetVersions, getDataset, listTasks, readRows, scoresFile } from './datasets.ts';
+import { answerColumns, datasetVersions, getDataset, listTasks, plain, readRows, scoresFile } from './datasets.ts';
 import { readJson, writeJson } from './files.ts';
 import { modelOf, models } from './models.ts';
 import { solveTask } from './run.ts';
@@ -60,7 +60,6 @@ export function prepareScores({ dataset, models: wanted, instructions = '', prom
 }
 function nameOf(model: string): string { return local(model) ?? about(model).name; }
 
-const plain = (text: string) => text.trim().toLowerCase().replaceAll(/^["'`*\s]+|["'`*.\s]+$/g, '');
 const textOf = (message: AssistantMessage) => message.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('');
 async function complete(model: string, context: Context, maxTokens: number, signal?: AbortSignal): Promise<AssistantMessage> {
   const message = await models.completeSimple(known(model), context, { maxTokens, maxRetries: 4, ...(signal ? { signal } : null) });
@@ -77,7 +76,7 @@ async function several<A, B>(items: ReadonlyArray<A>, most: number, work: (item:
 const judged = ({ id, right }: Case, said: string, cost: number, seconds: number): ScoreCase => ({ id, score: plain(said) === plain(right) ? 1 : 0, said: said.slice(0, 500), cost, seconds });
 async function onTable(model: string, { cases, allowed, instructions }: NonNullable<Plan['table']>, signal?: AbortSignal): Promise<Array<ScoreCase>> {
   const run = local(model);
-  if (run !== null) { const said = await answersOf(run, cases.map((c) => c.prompt)); return cases.map((c, n) => judged(c, said[n].said, 0, said[n].seconds)); }
+  if (run !== null) { const said = await answersOf(run, cases.map((c) => [{ role: 'user', content: c.prompt }])); return cases.map((c, n) => judged(c, said[n].said, 0, said[n].seconds)); }
   // A model that was not trained on the answers has to be told which there are.
   const decides = decider(model);
   if (decides) {

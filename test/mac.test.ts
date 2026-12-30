@@ -8,6 +8,7 @@ import { after, test } from 'node:test';
 const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
 writeFileSync(join(DATA, 'uv'), `#!/bin/bash
 folder="\${@: -1}"
+if [[ "$*" == *"mac.py score"* ]]; then cat > "$folder/asked.json"; echo '[{"said":"hello","seconds":1}]'; exit; fi
 case "$folder" in
   *slow*) sleep 30;;
   *bad*) echo "Row 3 is too long" >&2; exit 1;;
@@ -33,6 +34,15 @@ void test('a training on this Mac ends as a model, with the test rows kept out o
   await until(() => training.getRun('good').status === 'trained');
   assert.equal(training.detailsOf('good').tests?.length, 1);
 });
+void test('a trained model goes on with a conversation, but not with one it learned from', async () => {
+  const talk = [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello' }, { role: 'user', content: 'And now?' }] as const;
+  assert.equal((await training.answersOf('good', [talk]))[0].said, 'hello');
+  assert.deepEqual(JSON.parse(readFileSync(join(DATA, 'runs/good/asked.json'), 'utf8')), [talk]);
+  await assert.rejects(training.answersOf('good', [[{ role: 'user', content: 'one' }]]), /trained on 1 of the 1/);
+  await assert.rejects(training.answersOf('good', [talk.slice(0, 2)]), /end with a message of the user/);
+  prepare('unready');
+  await assert.rejects(training.answersOf('unready', [talk]), /Only a model that was trained/);
+});
 const line = (n: number, q: string) => JSON.stringify({ url: `https://example.com/${n}`, q, a: 'x' });
 void test('the benchmark is the test, and nothing in it is trained on', async () => {
   const order = { where: 'mac' as const, base_model: '', prompt_column: 'q', answer_column: 'a', settings: { max_steps: 5, learning_rate: 5e-5, batch_size: 4, seq_len: 512 } };
@@ -44,6 +54,24 @@ void test('the benchmark is the test, and nothing in it is trained on', async ()
   assert.match(readFileSync(join(DATA, 'runs/apart/test.jsonl'), 'utf8'), /first/);
   sets.importLines('copied', [line(1, 'other words'), line(8, 'first'), line(9, 'new')].join('\n'), columns, '{url}', 10);
   assert.throws(() => training.prepare({ ...order, name: 'mixed', dataset: 'copied', benchmark: 'bench' }), /2 rows of copied are also in the benchmark bench: r1, r2/);
+});
+void test('the page gets every step, the right answers of each test, and other models on the same rows', async () => {
+  const words = ['one', 'two', 'three', 'four', 'five', 'six'], order = { where: 'mac' as const, base_model: '', prompt_column: 'q', answer_column: 'a', settings: { max_steps: 10, learning_rate: 5e-5, batch_size: 4, seq_len: 512 } };
+  sets.createDataset('short', 'table', 'Short answers');
+  const added = await sets.addRows('short', words.map((q, n) => ({ data: { q, a: n % 2 ? 'No' : 'Yes', split: n < 3 ? 'test' : 'train' }, sources: [] })));
+  training.prepare({ ...order, name: 'curve', dataset: 'short' });
+  assert.match(await training.question('curve'), /It answers the test rows before, 4 times on the way, and after\./);
+  const home = join(DATA, 'runs/curve'), ids = added.slice(0, 3).map((r) => r.id), version = sets.datasetVersions('short')[0].id;
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).test_at, [2, 4, 6, 8]);
+  writeFileSync(join(home, 'metrics.jsonl'), '{"step":1,"at":1,"loss":2}\n{"step":2,"at":2,"loss":null}\n{"step":3');
+  writeFileSync(join(home, 'rounds.json'), JSON.stringify([{ step: 0, said: ['yes.', 'maybe', 'Yes'] }, { step: 2, said: ['yes', 'no'] }]));
+  const cases = (...said: Array<string>) => said.map((text, n) => ({ id: ids[n], said: text, score: text === ['Yes', 'No', 'Yes'][n] ? 1 : 0, cost: 0, seconds: 1 })), score = (name: string, more: object) => ({ model: name, name, at: '', version, cases: cases('Yes', 'Yes', 'Yes'), ...more });
+  writeFileSync(sets.scoresFile('short'), JSON.stringify([score('whole', {}), score('older', { version: 'x' }), score('partly', { cases: cases('Yes', 'No') }), score('other column', { cases: cases('Yes', 'No', 'Yes').map((c) => ({ ...c, score: 0 })) })]));
+  const { points, rounds, notes, lines } = training.detailsOf('curve');
+  assert.deepEqual({ points, rounds, notes, lines }, { points: [{ step: 1, loss: 2 }, { step: 2, loss: null }], rounds: [{ step: 0, right: 2, of: 3, done: 3 }, { step: 2, right: 2, of: 3, done: 2 }], notes: [], lines: [{ name: 'whole', right: 2, of: 3 }] });
+  prepare('wordy');
+  assert.equal('test_at' in JSON.parse(readFileSync(join(DATA, 'runs/wordy/settings.json'), 'utf8')), false, 'free text is not counted');
+  assert.deepEqual([training.detailsOf('good').points, training.detailsOf('good').rounds, training.detailsOf('good').lines], [[], [], []]);
 });
 void test('a broken training says why, one runs at a time, and it can be stopped', async () => {
   for (const name of ['bad', 'slow', 'next']) { prepare(name); }

@@ -13,7 +13,6 @@ import { resultOf, servers, toolNames } from './mcp.ts';
 import { NOT_OPEN, keepRecords, keepShape, openWithRecords, recordsOf, withKeep } from './records.ts';
 import { LEAD, instructions, library, originOfRole, roles, roster } from './team.ts';
 import type { Role } from './team.ts';
-import { missing } from './mac.ts';
 import { modelOf } from './models.ts';
 import { isHost, modelsAt } from './hosted.ts';
 import { IDS, about } from './providers.ts';
@@ -23,7 +22,9 @@ import type { Sandbox } from './sandbox.ts';
 import { ENGINE_IDS, chosen, searchWeb } from './search.ts';
 import { anObject, isObject, read, stringIn } from './shapes.ts';
 import type { Agent, CustomTool, JsonObject, JsonValue, ToolRow } from './shapes.ts';
-import { connected, getRun, nameOf, prepare, question, start } from './training.ts';
+import { answersOf, file } from './training.ts';
+import { writeJson } from './files.ts';
+import { callTechnique, techniques } from './training-mcp.ts';
 
 const say = (text: string) => ({ output: [{ type: 'text' as const, text }] });
 const show = (value: unknown) => say(JSON.stringify(value, null, 1));
@@ -86,9 +87,11 @@ const readSkill = defineTool({
 });
 
 const finishStep = defineTool({
-  name: 'finish_step', callers, description: 'Record that a step of the project is finished: the goal, the benchmark, or the dataset. Training finishes by itself. The person sees the steps at the top of the chat. Finishing a step again opens the steps after it.',
-  parameters: obj({ step: oneOf(['goal', 'benchmark', 'dataset']), model: opt(oneOf(['decision', 'llm'], { description: 'Goal only, and needed there: which kind of model the goal needs' })), result: str({ description: 'What came out, in one or two plain sentences for the person' }), name: opt(str({ description: 'The dataset that is the benchmark, or the one to train on. Leave out for the goal' })) }), replay: 'safe',
-  async execute({ step, name, model }) {
+  name: 'finish_step', callers, description: 'Record that a step of the project is finished: the goal, the benchmark, or the dataset. Training finishes by itself. The person sees the steps at the top of the chat. To finish a step again keeps the steps after it, unless you name one in reopen.',
+  parameters: obj({ step: oneOf(['goal', 'benchmark', 'dataset']), model: opt(oneOf(['decision', 'llm'], { description: 'Goal only, and needed there: which kind of model the goal needs' })), result: str({ description: 'What came out, in one or two plain sentences for the person' }), name: opt(str({ description: 'The dataset that is the benchmark, or the one to train on. Leave out for the goal' })), reopen: opt(oneOf(['benchmark', 'dataset', 'training'], { description: 'Only when a step is finished again: the first later step that no longer fits. It and the ones after it have to be done again' })) }), replay: 'safe',
+  async execute({ step, name, model, reopen }) {
+    const order = ['goal', 'benchmark', 'dataset', 'training'];
+    if (reopen && order.indexOf(reopen) <= order.indexOf(step)) { throw new Error(`Only a step after ${step} can be opened again.`); }
     if (step === 'goal') { if (!model) { throw new Error('Say which kind of model the goal needs: decision or llm.'); } return say('Recorded.'); }
     const it = listDatasets().find((d) => d.name === name);
     if (!it?.size) { throw new Error('Name a dataset that has rows or tasks.'); }
@@ -156,35 +159,26 @@ const checkTasks = defineTool({
 
 const readProvider = defineTool({
   name: 'read_provider', description: 'What a training provider can do: techniques, models, data, price, and whether training there works from here yet. "local" is this Mac.', parameters: obj({ provider: oneOf(IDS) }), replay: 'safe',
-  async execute({ provider }) { return show({ ...about(provider), ...(isHost(provider) ? { from_here: { note: 'Base models for prepare_training, with dollars per million tokens', models: await modelsAt(provider) } } : null) }); },
-});
-const prepareTraining = defineTool({
-  name: 'prepare_training', description: 'Write the training file and the settings, for this Mac or for a provider. Nothing starts, leaves this computer or is paid. Rows whose "split" is "test" are kept out of the training. With a benchmark, its rows are the test, and training rows that are also in it are refused.',
-  parameters: obj({ name: str({ description: 'Lowercase letters, digits and hyphens. The trained model gets this name' }), where: oneOf(['mac', 'prime', 'fireworks', 'together', 'tinker']), dataset, benchmark: opt(str({ description: 'The dataset that is the benchmark of the project. A table needs the same prompt and answer columns' })), base_model: str({ description: 'Hugging Face id, for example Qwen/Qwen3-4B. For Fireworks, Together and Tinker one from read_provider. This Mac always uses its own Qwen3 4B' }), prompt_column: str(), answer_column: str(), system_prompt: opt(str()), max_steps: int(), learning_rate: num(), batch_size: int(), seq_len: int() }),
-  async execute({ max_steps, learning_rate, batch_size, seq_len, ...order }) {
-    await ready(order.dataset);
-    if (order.benchmark !== undefined) { await ready(order.benchmark); }
-    const it = prepare({ ...order, settings: { max_steps, learning_rate, batch_size, seq_len } });
-    return say(`Prepared "${it.id}" with ${it.examples} examples. ${connected(it.where) ? 'It can be started with start_training.' : it.where === 'mac' ? `This computer cannot train. ${missing()}.` : `${nameOf(it.where)} is not connected, so it cannot be started yet. The person can connect it on the page Training Providers.`}`);
-  },
+  async execute({ provider }) { return show({ ...about(provider), ...(isHost(provider) ? { from_here: { note: 'Base models for the tools mcp__training__*, with dollars per million tokens', models: await modelsAt(provider) } } : null) }); },
 });
 export const Approval = defineSignal({ name: 'groundwork.approval', version: 1, schema: obj({ yes: bool() }) });
-const startTraining = defineTool({
-  name: 'start_training', callers, description: 'Ask the person to approve a prepared training, then start it. The person sees the question with two buttons.',
-  parameters: obj({ training: str() }),
-  async execute({ training: id }, api, context) {
-    const it = getRun(id);
-    if (!connected(it.where)) { throw new Error(it.where === 'mac' ? `This computer cannot train. ${missing()}.` : `${nameOf(it.where)} is not connected. The person can connect it on the page Training Providers. The prepared files stay.`); }
-    const answer = await api.readSignal(Approval, 'answer', context);
-    if (!answer) {
-      await api.details({ question: await question(id) }, context);
-      return { kind: 'sleep' as const, signals: [Approval.key('answer')] };
-    }
-    if (answer.kind !== 'value' || !answer.value.yes) { return say('The person said no. Nothing was started.'); }
-    const started = await start(id);
-    return say(`Started${started.where === 'prime' ? `. Prime Intellect calls the run ${started.provider_run}` : ` ${started.where === 'mac' ? 'on' : 'at'} ${nameOf(started.where)}`}. The person sees its progress under the step Training, and what came out under Try it when it is trained. You are not told when it ends.`);
+/**
+ * Each technique is a tool of the training MCP server (training-mcp.ts), and an agent calls it as any MCP client does.
+ * The question of the server becomes the two buttons, and the answer of the person goes back with the same call.
+ */
+const trainingTools = (await techniques()).map(({ name, description, schema }): ToolRegistration => ({
+  name: `mcp__training__${name}`, callers, description: `${description}${name === 'read_training' ? '' : ' The person sees the question with two buttons.'}`, parameters: schema,
+  async execute(args, api, context) {
+    const answer = await api.readSignal(Approval, 'answer', context), yes = answer ? answer.kind === 'value' && answer.value.yes : undefined;
+    // Before it starts, so that no end is missed (listening.ts).
+    if (yes) { writeJson(file(String(given(args)['name']), 'listener.json'), { chat: await projectOf(api, context), conversation: api.conversationId }); }
+    const result = await callTechnique(name, given(args), yes, context.abortSignal);
+    if ('text' in result) { return say(yes ? `${result.text} The person sees its progress under the step Training, and what came out under Try it when it is trained. End your work now with a short report that it runs. When it ends you get a message here with what the model answered.` : result.text); }
+    if (answer) { return say('The training is not the one the person was asked about. Nothing was started. Call it again.'); }
+    await api.details({ question: result.question }, context);
+    return { kind: 'sleep' as const, signals: [Approval.key('answer')] };
   },
-});
+}));
 
 // The web
 
@@ -286,6 +280,17 @@ const scoreModels = defineTool({
 });
 const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table. Those that start with "mac/" were trained here.', parameters: obj({}), replay: 'safe', async execute() { return show(candidates()); } });
 
+
+const MOST_ASKED = 50;
+const askTrained = defineTool({
+  name: 'ask_trained_model', description: `Ask a model that was trained on this Mac, and read what it answers. It is free. Each conversation is asked on its own, at most ${MOST_ASKED} in one call. Put them in one call, because every call loads the model anew. To go on with a conversation, send it again with the answer and your next message. An answer ends after 400 tokens, about 300 words. What the model was trained on is refused: ask it test rows or something new.`,
+  parameters: obj({ name: str({ description: 'Name of the trained model, from list_models' }), conversations: arr(arr(obj({ role: oneOf(['user', 'assistant']), content: str() })), { description: 'Each is a list of messages and ends with one of the user' }) }), replay: 'safe',
+  async execute({ name, conversations }) {
+    if (conversations.length > MOST_ASKED) { throw new Error(`Ask at most ${MOST_ASKED} conversations in one call.`); }
+    return show((await answersOf(name.replace(/^mac\//, ''), conversations)).map((a) => a.said));
+  },
+});
+
 /** Scripts that call the other tools. Without its models: those cost money, and nobody would be asked. */
 export const Codemode = createCodemodeExtension({ sandbox: new CodemodeSandbox({ memoryLimitBytes: 256 * 1024 * 1024 }), models: false });
 const scripts = Codemode.tools ?? [];
@@ -293,7 +298,7 @@ const scripts = Codemode.tools ?? [];
 const all: ReadonlyArray<ToolRegistration> = [
   ...scripts,
   delegate, readSkill, finishStep, listDatasetsTool, createDatasetTool, mountTool, commitTool, splitRows, profileDataset, findDatasetsTool, importDatasetTool,
-  readTasks, checkTasks, readProvider, prepareTraining, startTraining, webSearch, shell, importFileTool, listModels, scoreModels,
+  readTasks, checkTasks, readProvider, ...trainingTools, webSearch, shell, importFileTool, listModels, scoreModels, askTrained,
 ];
 export const Tools = defineExtension({ name: 'groundwork', tools: all.filter((t) => !scripts.includes(t)) });
 

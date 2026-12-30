@@ -13,16 +13,17 @@ const WORDS: Record<string, [doing: string, done: string]> = {
   shell: ['Running', 'Ran'], web_search: ['Searching the web', 'Searched the web'], finish_step: ['Finishing the step', 'Finished the step'], delegate: ['Handing over work', 'Handed over work'], read_skill: ['Reading the skill', 'Read the skill'], codemode: ['Running a script', 'Ran a script'],
   list_local_datasets: ['Looking at the datasets', 'Looked at the datasets'], create_dataset: ['Creating', 'Created'], mount_dataset: ['Opening', 'Opened'], commit_dataset: ['Saving changes to', 'Saved changes to'], import_file: ['Copying into', 'Copied into'],
   split_rows: ['Splitting', 'Split'], profile_dataset: ['Counting what is in', 'Counted what is in'], list_tasks: ['Looking at the tasks of', 'Looked at the tasks of'],
-  check_task: ['Testing the task', 'Tested the task'], prepare_training: ['Preparing the training', 'Prepared the training'], list_models: ['Looking at the models', 'Looked at the models'], score_models: ['Scoring models on', 'Scored models on'], start_training: ['Asking you about the training', 'Asked you about the training'],
+  check_task: ['Testing the task', 'Tested the task'], list_models: ['Looking at the models', 'Looked at the models'], score_models: ['Scoring models on', 'Scored models on'], ask_trained_model: ['Asking', 'Asked'],
 };
 const SYSTEMS: Record<string, string> = { gmail: 'Gmail', outlook: 'Outlook', slack: 'Slack', salesforce: 'Salesforce', zendesk: 'Zendesk', sap: 'SAP', workday: 'Workday', github: 'GitHub', confluence: 'Confluence', notion: 'Notion', linear: 'Linear', servicenow: 'ServiceNow' };
 export function phrase({ name, args }: Call, done: boolean): string {
   // A tool of an MCP server (`toolNames` in server/mcp.ts).
   const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
+  if (server === 'training') { return `${done ? 'Asked' : 'Asking'} you about the training ${String(args['name'] ?? '')}`; }
   if (tool !== undefined) { return `${done ? 'Used' : 'Using'} ${tool} at ${SYSTEMS[server] ?? server}`; }
   const word = WORDS[name]?.[done ? 1 : 0] ?? name;
   if (name === 'shell') { const command = String(args['command'] ?? '').split('\n')[0]; return `${word} ${command.length > 80 ? `${command.slice(0, 80)}…` : command}`; }
-  const about = args['step'] ?? args['task'] ?? args['dataset'] ?? args['name'] ?? args['skill'] ?? args['training'];
+  const about = args['step'] ?? args['task'] ?? args['dataset'] ?? args['name'] ?? args['skill'];
   return `${word}${typeof about === 'string' && name !== 'delegate' ? ` ${about}` : ''}`;
 }
 export const resultsOf = (items: Array<Item>) => new Map(items.flatMap((i) => (i.type === 'result' ? [[i.call, i] as const] : [])));
@@ -55,7 +56,7 @@ function CallLine({ call, result, running, onDataset }: { call: Call; result: Re
   );
 }
 
-type Part = { key: string; type: 'said' | 'text' | 'error'; text: string } | { key: string; type: 'steps'; steps: Array<{ key: string; block: Exclude<Block, { type: 'text' }> }> } | { key: string; type: 'job'; call: Call };
+type Part = { key: string; type: 'said' | 'text' | 'error'; text: string } | { key: string; type: 'report'; agent: string | null; text: string } | { key: string; type: 'steps'; steps: Array<{ key: string; block: Exclude<Block, { type: 'text' }> }> } | { key: string; type: 'job'; call: Call };
 /** Words stay as they are. What was done between them becomes one line that opens. */
 function partsOf(items: Array<Item>, live: Live): Array<Part> {
   const parts: Array<Part> = [];
@@ -67,6 +68,7 @@ function partsOf(items: Array<Item>, live: Live): Array<Part> {
   };
   for (const item of items) {
     if (item.type === 'user') { parts.push({ key: `${item.id}`, type: 'said', text: item.text }); }
+    if (item.type === 'report') { parts.push({ key: `${item.id}`, type: 'report', agent: item.agent, text: item.text }); }
     if (item.type === 'assistant') { item.blocks.forEach((b, n) => add(b, `${item.id}-${n}`)); if (item.error) { parts.push({ key: `${item.id}-e`, type: 'error', text: item.error }); } }
   }
   live.blocks.forEach((b, n) => add(b, `live-${n}`));
@@ -79,13 +81,14 @@ const sumUp = (blocks: Array<Block>): string => {
   return [first, ...rest.map((k) => k[0].toLowerCase() + k.slice(1))].slice(0, 3).join(', ') + (kinds.length > 3 ? ` and ${count(kinds.length - 3, 'more thing')}` : '');
 };
 
-export function Talk({ items, live, who, job, onDataset, flat = false }: { items: Array<Item>; live: Live; who: string; job?: (call: string) => React.ReactNode; onDataset: (name: string) => void; /** Shows every step instead of one line for several. */ flat?: boolean }) {
+export function Talk({ items, live, who, job, onDataset, nameOf = (id) => id, flat = false }: { /** The name of an agent, for what it reports later. */ nameOf?: (id: string) => string; items: Array<Item>; live: Live; who: string; job?: (call: string) => React.ReactNode; onDataset: (name: string) => void; /** Shows every step instead of one line for several. */ flat?: boolean }) {
   const results = useMemo(() => resultsOf(items), [items]), parts = partsOf(items, live);
   const step = ({ key, block }: { key: string; block: Block }) => block.type === 'call' ? <CallLine key={key} call={block} result={results.get(block.id)} running={live.busy} onDataset={onDataset} />
     : block.type === 'thinking' && block.text.trim() ? <Fold key={key} className="step" name="Thought about it"><p className="thought">{block.text}</p></Fold> : null;
   return parts.map((p, n) => {
     if (p.type === 'said') { return flat ? <Fold key={p.key} className="brief" name="The task it was given"><Text>{p.text}</Text></Fold> : <div className="said" key={p.key}>{p.text}</div>; }
-    if (p.type === 'text') { return <div className="spoke" key={p.key}>{!flat && parts.slice(0, n).findLast((x) => x.type === 'said' || x.type === 'text')?.type === 'said' && <b className="who">{who}</b>}<Text>{p.text}</Text></div>; }
+    if (p.type === 'text') { return <div className="spoke" key={p.key}>{!flat && parts.slice(0, n).findLast((x) => x.type === 'said' || x.type === 'report' || x.type === 'text')?.type !== 'text' && <b className="who">{who}</b>}<Text>{p.text}</Text></div>; }
+    if (p.type === 'report') { return <div className="spoke" key={p.key}><b className="who">{p.agent === null ? 'Training' : nameOf(p.agent)}</b><Text>{p.text}</Text></div>; }
     if (p.type === 'error') { return <p className="error" key={p.key}>{p.text}</p>; }
     if (p.type === 'job') { return <div key={p.key}>{job?.(p.call.id)}</div>; }
     if (p.type !== 'steps') { return null; }

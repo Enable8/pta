@@ -91,6 +91,8 @@ export function answerColumns(rows: ReadonlyArray<Row>): Array<string> {
   if (rows.some(({ sources: _, ...row }) => Object.values(row).some(Array.isArray))) { return []; }
   return spreadOf(rows).flatMap(({ column, values }) => (column !== 'split' && values.every(([value]) => value.length <= 60) ? [column] : []));
 }
+/** Two answers of a short list are the same when only case, quotes and a full stop at the end differ. */
+export const plain = (text: string) => text.trim().toLowerCase().replaceAll(/^["'`*\s]+|["'`*.\s]+$/g, '');
 export interface NewRow { data: JsonObject; sources: Array<string> }
 /** By their source, such as `linear:ENG-1`. */
 export type Records = ReadonlyMap<string, RecordRow>;

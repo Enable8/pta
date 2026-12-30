@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context';
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
-import { arr, compile, lit, map, num, obj, opt, str, union, unknown } from '@earendil-works/pi-schema';
-import { Harness, LiveDoc, createRegistry, defineExtension } from '@earendil-works/pi-durable';
-import type { Conversation, ConversationId, ConversationView, EntryRecord, TaskId } from '@earendil-works/pi-durable';
+import { arr, compile, lit, map, nullable, num, obj, opt, str, union, unknown } from '@earendil-works/pi-schema';
+import { AssistantEntry, Harness, LiveDoc, createRegistry, defineExtension } from '@earendil-works/pi-durable';
+import type { Conversation, ConversationId, ConversationView, EntryId, EntryRecord, TaskId } from '@earendil-works/pi-durable';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import { folders, readJson, safeName, writeJson } from './files.ts';
 import { modelOf, models } from './models.ts';
@@ -84,7 +84,7 @@ export async function send(id: string, text: string, whenBusy: 'steer' | 'follow
 export const stop = async (id: string): Promise<void> => { await (await openChat(id)).root.abort(context); };
 // Ids are plain numbers with a name in their type. Whether one exists is for the harness to say.
 const isTask = (id: number): id is TaskId => Number.isSafeInteger(id);
-const isConversation = (id: number): id is ConversationId => Number.isSafeInteger(id);
+export const isConversation = (id: number): id is ConversationId => Number.isSafeInteger(id);
 export async function approve(id: string, task: number, yes: boolean): Promise<string> {
   if (!isTask(task)) { throw new Error('There is no such question.'); }
   return (await openChat(id)).harness.signal(task, Approval, 'answer', { yes }, context);
@@ -114,8 +114,15 @@ const blocksOf = (message: Pick<AssistantMessage, 'content'>): Array<Block> => m
   c.type === 'text' ? [{ type: 'text', text: c.text }] : c.type === 'thinking' ? (c.thinking ? [{ type: 'thinking', text: c.thinking }] : []) : c.type === 'toolCall' ? [{ type: 'call', id: c.id, name: c.name, args: c.arguments }] : []);
 const textOf = (content: Message['content']): string => (typeof content === 'string' ? content : content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n'));
 
+/** What an agent answered, by the id of its entry. */
+export async function answerIn(root: Conversation, id: EntryId): Promise<string> {
+  const entry = await root.commit((tx) => tx.entry(AssistantEntry, id), context), message = entry?.model?.[0];
+  return message?.role === 'assistant' ? textOf(message.content) : '';
+}
+const reportShape = compile(obj({ agent: nullable(str()), text: opt(str()) }, more));
 export function itemOf(entry: EntryRecord): Item | null {
   const message = entry.model?.[0], id = entry.id as number;
+  if (message?.role === 'user' && entry.kind === 'groundwork.report') { const { agent, text } = read(reportShape, entry.data, 'The report'); return { id, type: 'report', agent, text: text ?? textOf(message.content) }; }
   if (message?.role === 'user') { return { id, type: 'user', text: textOf(message.content) }; }
   if (message?.role === 'assistant') { return { id, type: 'assistant', blocks: blocksOf(message), error: message.stopReason === 'error' ? message.errorMessage ?? 'The model did not answer.' : null }; }
   if (message?.role === 'toolResult') { return { id, type: 'result', call: message.toolCallId, text: textOf(message.content).slice(0, 20_000), failed: message.isError, details: message.details ?? null }; }
