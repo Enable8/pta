@@ -4,7 +4,7 @@ import { fieldIn, isObject, json, messageOf, read, stringIn } from './shapes.ts'
 import type { JsonValue, SearchProvider } from './shapes.ts';
 import { compile } from '@earendil-works/pi-schema';
 
-/** Where the lead can search the web. One entry is one provider: how it is asked, where its results stand, and dollars for one search with ten results. */
+/** Where agents can search the web. One entry is one provider: how it is asked, where its results stand, and dollars for one search with ten results. */
 interface Engine extends Keyed { about: string; price: number; free: string; ask: (key: string, query: string) => Request; check: (key: string) => Request; results: ReadonlyArray<string> }
 const MOST = 10, anything = compile(json);
 const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
