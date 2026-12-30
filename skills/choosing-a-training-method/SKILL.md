@@ -22,7 +22,7 @@ Ask what comes out. If you can write down all possible answers before you see a 
 
 - The benchmark answers this. Measure ready-made models with a good prompt, and compare only with the best prompt. In one of our own trials the same untrained model got between 23 and 91 of 155 cases right, depending only on the prompt.
 - Do not train below 50 examples, when the task changes every week, or when nobody can say what the right answer is.
-- Good reasons to train: many requests, cost per request, speed, or data that may not leave the company.
+- Good reasons to train: many requests, cost per request, speed, or data that has to stay private.
 
 ## Examples or practice
 
