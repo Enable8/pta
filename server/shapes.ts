@@ -120,6 +120,17 @@ export const datasetShape = compile(datasetSchema), datasetsShape = compile(arr(
 export type Row = { id: string; sources: Array<string> } & JsonObject;
 const row = unsafe<Row>(obj({ id: str(), sources: arr(str()) }, open));
 export const rowShape = compile(row);
+/** The three kinds of questions of a decision model, as in the API of Jev. A noul is a yes or no, and yes is good. A score goes from the worst level to the best. A choice says which option is right. */
+export const question = union([
+  obj({ type: lit('noul'), instructions: str(), criteria: opt(obj({ true: str(), false: str() })) }),
+  obj({ type: lit('score'), instructions: str(), criteria: arr(str()) }),
+  obj({ type: lit('choice'), instructions: str(), criteria: map(str()), right: str() }),
+]);
+export type Question = Static<typeof question>;
+/** In the prompt, {generated} stands for the text to grade, and {prompt} for the task it was written for. */
+export const grader = obj({ name: str(), description: str(), model: str(), prompt: str(), questions: map(question) });
+export type Grader = Static<typeof grader>;
+export const graderShape = compile(grader), gradersShape = compile(obj({ graders: arr(grader), models: arr(obj({ id: str(), name: str() }, open)) }, open));
 
 const check = obj({ passed: bool(), report: str(), at: str() }, open), task = obj({ name: str(), title: str(), description: str(), check: nullable(check) }, open);
 export type Check = Static<typeof check>;
@@ -162,15 +173,16 @@ export type Changes = Static<typeof changes>;
 export const changesShape = compile(changes);
 
 /** How one model did on one version of a dataset. A case is a row or a task, and its score is between 0 and 1. */
-const scoreCase = obj({ id: str(), score: num(), said: str(), cost: num(), seconds: num() }, open);
-const score = { model: str(), name: str(), at: str(), version: str() }, scoreSchema = obj({ ...score, cases: arr(scoreCase) }, open);
+const scoreCase = obj({ id: str(), score: num(), said: str(), cost: num(), seconds: num(), /** With a grader: how good the answer to each of its questions was, from 0 to 1. */ answers: opt(map(num())) }, open);
+const score = { model: str(), name: str(), at: str(), version: str(), /** The mark changes when the grader does. */ grader: opt(obj({ name: str(), model: str(), mark: str() }, open)) }, scoreSchema = obj({ ...score, cases: arr(scoreCase) }, open);
 export type ScoreCase = Static<typeof scoreCase>;
 export type Score = Static<typeof scoreSchema>;
 export const scoresShape = compile(arr(scoreSchema));
 /** `success` is the mean of the scores, `cost` in dollars and `seconds` are those of one case. */
-const place = obj({ ...score, cases: num(), success: num(), cost: num(), seconds: num() }, open);
+/** `answers`: the mean for each question, by its name. */
+const place = obj({ ...score, cases: num(), success: num(), cost: num(), seconds: num(), answers: opt(map(num())) }, open);
 export type Place = Static<typeof place>;
-export const scoreboardShape = compile(obj({ newest: num(), versions: arr(obj({ number: num(), places: arr(place) }, open)) }, open));
+export const scoreboardShape = compile(obj({ newest: num(), versions: arr(obj({ number: num(), places: arr(place), grader: opt(obj({ name: str(), model: str() }, open)) }, open)) }, open));
 
 // Training
 

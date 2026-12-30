@@ -4,6 +4,7 @@ import type { Kind, Place } from '../../server/shapes.ts';
 import { useApi } from './api.ts';
 import { Back, Failed } from './bits.tsx';
 import { Icon } from './icons.tsx';
+import { Link } from './main.tsx';
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const time = (seconds: number) => (seconds < 10 ? `${seconds.toFixed(1)} s` : seconds < 90 ? `${Math.round(seconds)} s` : `${(seconds / 60).toFixed(1)} min`);
@@ -31,7 +32,11 @@ export function Scoreboard({ dataset, kind, onBack }: { dataset: string; kind: K
           <thead><tr><th>Model</th><th>Success</th><th>{costName}</th><th>{timeName}</th><th>{kind === 'table' ? 'Rows' : 'Tasks'}</th></tr></thead>
           <tbody>{places.map((p) => <tr key={p.model} className={over === p.model ? 'is-over' : ''} onPointerEnter={() => point(p.model)} onPointerLeave={() => point(null)}><td>{p.name}</td><td>{percent(p.success)}</td><td>{money(p.cost * many)}</td><td>{time(p.seconds)}</td><td>{p.cases}</td></tr>)}</tbody>
         </table></div>
-        <p className="soft">{kind === 'table' ? 'Success is the share of rows with the same answer as the record.' : 'Success is the mean score the tests gave.'} Cost is at list prices; a model trained here costs nothing to ask.</p>
+        {shown.grader && <div className="table is-scores"><table>
+          <thead><tr><th>Question</th>{places.map((p) => <th key={p.model}>{p.name}</th>)}</tr></thead>
+          <tbody>{[...new Set(places.flatMap((p) => Object.keys(p.answers ?? {})))].map((q) => <tr key={q}><td>{q}</td>{places.map((p) => <td key={p.model}>{percent(p.answers?.[q] ?? 0)}</td>)}</tr>)}</tbody>
+        </table></div>}
+        <p className="soft">{shown.grader ? <>Graded by <Link className="link" to={`/graders/${shown.grader.name}`}>{shown.grader.name}</Link> with {shown.grader.model}. Success is the mean of its answers. Its own cost is not included.</> : kind === 'table' ? 'Success is the share of rows with the same answer as the record.' : 'Success is the mean score the tests gave.'} Cost is at list prices; a model trained here costs nothing to ask.</p>
       </>}
     </div>
   );

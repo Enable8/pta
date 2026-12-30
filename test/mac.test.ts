@@ -66,7 +66,7 @@ void test('the page gets every step, the right answers of each test, and other m
   writeFileSync(join(home, 'metrics.jsonl'), '{"step":1,"at":1,"loss":2}\n{"step":2,"at":2,"loss":null}\n{"step":3');
   writeFileSync(join(home, 'rounds.json'), JSON.stringify([{ step: 0, said: ['yes.', 'maybe', 'Yes'] }, { step: 2, said: ['yes', 'no'] }]));
   const cases = (...said: Array<string>) => said.map((text, n) => ({ id: ids[n], said: text, score: text === ['Yes', 'No', 'Yes'][n] ? 1 : 0, cost: 0, seconds: 1 })), score = (name: string, more: object) => ({ model: name, name, at: '', version, cases: cases('Yes', 'Yes', 'Yes'), ...more });
-  writeFileSync(sets.scoresFile('short'), JSON.stringify([score('whole', {}), score('older', { version: 'x' }), score('partly', { cases: cases('Yes', 'No') }), score('other column', { cases: cases('Yes', 'No', 'Yes').map((c) => ({ ...c, score: 0 })) })]));
+  writeFileSync(sets.scoresFile('short'), JSON.stringify([score('whole', {}), score('older', { version: 'x' }), score('partly', { cases: cases('Yes', 'No') }), score('judged', { grader: { name: 'g', model: 'j', mark: 'x' } }), score('other column', { cases: cases('Yes', 'No', 'Yes').map((c) => ({ ...c, score: 0 })) })]));
   const { points, rounds, notes, lines } = training.detailsOf('curve');
   assert.deepEqual({ points, rounds, notes, lines }, { points: [{ step: 1, loss: 2 }, { step: 2, loss: null }], rounds: [{ step: 0, right: 2, of: 3, done: 3 }, { step: 2, right: 2, of: 3, done: 2 }], notes: [], lines: [{ name: 'whole', right: 2, of: 3 }] });
   prepare('wordy');

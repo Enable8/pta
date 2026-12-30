@@ -8,7 +8,7 @@ import { ROOT } from './files.ts';
 import { messageOf } from './shapes.ts';
 
 if (existsSync(join(ROOT, '.env'))) { process.loadEnvFile(join(ROOT, '.env')); }
-const [chats, sets, team, tools, custom, mcp, triggers, training, providers, scores, hubs, find, search, sandboxes, logins, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./team.ts'), import('./tools.ts'), import('./custom.ts'), import('./mcp.ts'), import('./triggers.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./find.ts'), import('./search.ts'), import('./sandbox.ts'), import('./mcp-login.ts'), import('./shapes.ts')]);
+const [chats, sets, team, tools, custom, graders, mcp, triggers, training, providers, scores, hubs, find, search, sandboxes, logins, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./team.ts'), import('./tools.ts'), import('./custom.ts'), import('./graders.ts'), import('./mcp.ts'), import('./triggers.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./find.ts'), import('./search.ts'), import('./sandbox.ts'), import('./mcp-login.ts'), import('./shapes.ts')]);
 
 const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'), { headersOf, signInFor } = await import('./app.ts'), trainingServer = (await import('./training-mcp.ts')).handler, { tellEnded, tellOnTheWay } = await import('./listening.ts');
 const PORT = Number(process.env.PORT || 4320), HOME = `http://127.0.0.1:${PORT}`, BACK = `${HOME}/signed-in/mcp`;
@@ -65,6 +65,9 @@ for (const [part, history] of [['team', team.roleHistory], ['skills', team.skill
 app.get('/api/tools', (c) => c.json(tools.listTools()));
 app.post('/api/tools/:name', async (c) => { await custom.saveTool(c.req.param('name'), await c.req.json(), tools.isBuiltIn); return c.json({}); });
 app.delete('/api/tools/:name', (c) => { custom.removeTool(c.req.param('name')); return c.json({}); });
+app.get('/api/graders', (c) => c.json({ graders: graders.listGraders(), models: graders.deciders() }));
+app.post('/api/graders/:name', async (c) => c.json(graders.saveGrader(c.req.param('name'), await c.req.json())));
+app.delete('/api/graders/:name', (c) => { graders.removeGrader(c.req.param('name')); return c.json({}); });
 app.get('/api/mcp', (c) => c.json(mcp.listMcp()));
 app.post('/api/mcp', async (c) => c.json(await mcp.addMcp(await c.req.json(), BACK)));
 app.post('/api/mcp/:id/login', async (c) => c.json(await mcp.signInAgain(c.req.param('id'), BACK)));
@@ -104,7 +107,7 @@ app.get('/api/datasets/:name', (c) => {
   const dataset = sets.getDataset(c.req.param('name'));
   if (dataset.kind === 'harbor') { return c.json({ ...dataset, scorable: true, tasks: sets.listTasks(dataset.name) }); }
   const rows = sets.readRows(dataset.name), offset = Number(c.req.query('offset') ?? 0);
-  return c.json({ ...dataset, scorable: sets.answerColumns(rows).length > 0, columns: sets.columnsOf(rows), total: rows.length, spread: sets.spreadOf(rows), rows: rows.slice(offset, offset + 100) });
+  return c.json({ ...dataset, scorable: sets.answerColumns(rows).length > 0 || scores.scoreboard(dataset.name).versions.length > 0, columns: sets.columnsOf(rows), total: rows.length, spread: sets.spreadOf(rows), rows: rows.slice(offset, offset + 100) });
 });
 app.get('/api/datasets/:name/versions', (c) => c.json(sets.datasetVersions(c.req.param('name'))));
 app.get('/api/datasets/:name/versions/:id', (c) => c.json(sets.datasetChanges(c.req.param('name'), c.req.param('id'))));

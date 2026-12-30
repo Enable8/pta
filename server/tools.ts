@@ -9,6 +9,7 @@ import { searchDatasets } from './find.ts';
 import { checkTask } from './run.ts';
 import { NEVER, happened, noteCall, tally } from './calls.ts';
 import { askThere, commandOf, customTools, requestOf } from './custom.ts';
+import { listGraders, saveGrader } from './graders.ts';
 import { resultOf, servers, toolNames } from './mcp.ts';
 import { NOT_OPEN, keepRecords, keepShape, openWithRecords, recordsOf, withKeep } from './records.ts';
 import { LEAD, instructions, library, originOfRole, roles, roster } from './team.ts';
@@ -20,7 +21,7 @@ import { candidates, prepareScores, score, scoreboard } from './scores.ts';
 import { fileIn, isOpen, putFile, runIn } from './sandbox.ts';
 import type { Sandbox } from './sandbox.ts';
 import { ENGINE_IDS, chosen, searchWeb } from './search.ts';
-import { anObject, isObject, read, stringIn } from './shapes.ts';
+import { anObject, isObject, read, stringIn, question } from './shapes.ts';
 import type { Agent, CustomTool, JobState, JsonObject, JsonValue, ToolRow } from './shapes.ts';
 import { answersOf, file } from './training.ts';
 import { writeJson } from './files.ts';
@@ -291,8 +292,8 @@ const importFileTool = defineTool({
 // Scores
 
 const scoreModels = defineTool({
-  name: 'score_models', callers, description: 'Measure how models do on a dataset: success, cost and time. The person sees the price and two buttons first, and the result under Scoreboard of the dataset. Models answer the test rows of a table, or work on every Harbor task in Docker. In the result, success is a share, and cost (dollars) and seconds are averages for one row or task. Only for a table whose answers are a short list of values, and for Harbor datasets. Takes minutes.',
-  parameters: obj({ dataset, models: arr(str(), { description: 'Ids from list_models' }), instructions: opt(str({ description: 'Table only: what to decide and what each answer means. Every model that was not trained here gets the same. The list of answers is added by itself' })), prompt_column: opt(str({ description: 'Table only: what the model reads' })), answer_column: opt(str({ description: 'Table only: the right answer' })) }),
+  name: 'score_models', callers, description: 'Measure how models do on a dataset: success, cost and time. The person sees the price and two buttons first, and the result under Scoreboard of the dataset. Models answer the test rows of a table, or work on every Harbor task in Docker. In the result, success is a share, and cost (dollars) and seconds are averages for one row or task. For free text name a `grader`: each model writes a text for every row, the grader answers its questions about it, and success is the mean of the answers. Takes minutes.',
+  parameters: obj({ dataset, models: arr(str(), { description: 'Ids from list_models' }), instructions: opt(str({ description: 'Table only: what to decide and what each answer means. Every model that was not trained here gets the same. The list of answers is added by itself' })), prompt_column: opt(str({ description: 'Table only: what the model reads' })), answer_column: opt(str({ description: 'Table only: the right answer, from a short list' })), grader: opt(str({ description: 'Table only: the name of a grader, for free text. Then answer_column is not needed' })) }),
   async execute(order, api, context) {
     await ready(order.dataset);
     const plan = prepareScores(order), answer = await api.readSignal(Approval, 'answer', context);
@@ -304,8 +305,14 @@ const scoreModels = defineTool({
     return { ...show(await score(plan, context.abortSignal)), details: { dataset: order.dataset } };
   },
 });
-const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table. Those that start with "mac/" were trained here.', parameters: obj({}), replay: 'safe', async execute() { return show(candidates()); } });
+const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or answer the questions of a grader. Those that start with "mac/" were trained here.', parameters: obj({}), replay: 'safe', async execute() { return show(candidates()); } });
 
+const listGradersTool = defineTool({ name: 'list_graders', description: 'The graders in Groundwork, each with its prompt, its decision model and its questions.', parameters: obj({}), replay: 'safe', async execute() { return show(listGraders()); } });
+const saveGraderTool = defineTool({
+  name: 'save_grader', description: 'Make a grader for free text, or replace the one with this name. A decision model reads the prompt and answers the questions. In the prompt, {generated} stands for the text to grade and {prompt} for the task it was written for. Everything else it has to know stands in the prompt. A noul is a yes or no, and yes has to be the good answer. A score goes through its levels from the worst to the best. A choice names the `right` option. The person sees and changes it under Graders. Nothing is asked yet, so it costs nothing.',
+  parameters: obj({ name: str({ description: 'Lowercase letters, digits and hyphens' }), description: str({ description: 'What it is for, in one plain sentence' }), model: str({ description: 'A decision model from list_models' }), prompt: str(), questions: map(question, { description: 'By a short name, such as same_writer. At most 10' }) }),
+  async execute(it) { saveGrader(it.name, it); return say(`Saved ${it.name}.`); },
+});
 
 const MOST_ASKED = 50;
 const askTrained = defineTool({
@@ -335,7 +342,7 @@ export const Codemode = { ...made, tools: scripts };
 const all: ReadonlyArray<ToolRegistration> = [
   ...scripts, ...[
     delegate, readSkill, finishStep, listDatasetsTool, createDatasetTool, mountTool, commitTool, splitRows, profileDataset, findDatasetsTool, importDatasetTool,
-    readTasks, checkTasks, readProvider, ...trainingTools, webSearch, shell, importFileTool, listModels, scoreModels, askTrained,
+    readTasks, checkTasks, readProvider, ...trainingTools, webSearch, shell, importFileTool, listModels, listGradersTool, saveGraderTool, scoreModels, askTrained,
   ].map(inTurn),
 ];
 export const Tools = defineExtension({ name: 'groundwork', tasks: [Job], tools: all.filter((t) => !scripts.includes(t)) });

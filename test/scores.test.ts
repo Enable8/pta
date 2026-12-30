@@ -10,7 +10,7 @@ const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
 process.env.DATA_DIR = DATA;
 after(() => rmSync(DATA, { recursive: true }));
 const { LEAD } = await import('../server/team.ts'), { models } = await import('../server/models.ts');
-const sets = await import('../server/datasets.ts'), scores = await import('../server/scores.ts');
+const sets = await import('../server/datasets.ts'), scores = await import('../server/scores.ts'), graders = await import('../server/graders.ts');
 const faux = fauxProvider();
 models.setProvider(faux.provider);
 LEAD.models = ['faux/faux-1'];
@@ -80,6 +80,57 @@ void test('a decision model picks one of the answers, and is told what they mean
   assert.deepEqual(asked[0].questions, { answer: { type: 'choice', instructions: 'Is it odd?', criteria: { No: 'No', Yes: 'Yes' } } });
   sets.createDataset('work', 'harbor', 'Work');
   assert.throws(() => scores.prepareScores({ dataset: 'work', models: ['faux/picker'] }), /cannot work on Harbor tasks/);
+  models.setProvider(faux.provider);
+});
+const decision = (id: string): ClassifierModel<ClassifierApi> => ({ type: 'classifier', id, name: id, api: 'pi-decision', provider: 'faux', baseUrl: '', input: ['text'], cost: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 1000 });
+const fair = { name: 'fair', description: 'Is it like them?', model: 'faux/jev', prompt: 'They wrote: Hey!\n\nThe task: {prompt}\n\nThe answer: {generated}', questions: {
+  style: { type: 'noul', instructions: 'Did the same person write the answer?' },
+  length: { type: 'score', instructions: 'How well does the length of the answer fit?', criteria: ['Far too long', 'A little long', 'Right'] },
+  language: { type: 'choice', instructions: 'Which language is the answer in?', criteria: { en: 'English', he: 'Hebrew' }, right: 'en' },
+} };
+void test('a grader says how good a free text is, and is made, changed and removed', async () => {
+  const usage = { input: 10, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 9, output: 0, cacheRead: 0, cacheWrite: 0, total: 9 } }, asked: Array<ClassifierContext> = [];
+  models.setProvider({ ...faux.provider, getAllModels: () => [...faux.provider.getModels(), decision('jev'), decision('clef')], classify: async (_, context) => {
+    asked.push(context);
+    const short = String(context.state['text']).endsWith('Short. {prompt} $&');
+    return { api: 'pi-decision', provider: 'faux', model: 'jev', answers: { style: { type: 'bool', probability: 0.9 }, length: { type: 'score', score: short ? 2 : 1, confidence: 1 }, language: { type: 'choice', choice: short ? 'en' : 'he', probabilities: {}, confidence: 1 } }, usage, stopReason: 'stop', timestamp: 0 };
+  } });
+  const { style, length, language } = fair.questions, bad = (edit: object) => () => graders.saveGrader('fair', { ...fair, ...edit });
+  assert.throws(bad({ name: 'other' }), /keeps its name/); assert.throws(bad({ model: 'faux/faux-1' }), /not a decision model/);
+  assert.throws(bad({ prompt: 'Is it good?' }), /\{generated\}/); assert.throws(bad({ questions: {} }), /1 to 10 questions/);
+  assert.throws(bad({ questions: { style: { ...style, instructions: ' ' } } }), /"style" asks nothing/);
+  assert.throws(bad({ questions: { length: { ...length, criteria: ['Right'] } } }), /2 to 10 levels/);
+  assert.throws(bad({ questions: { language: { ...language, right: 'nl' } } }), /`right` has to be one of them/);
+  assert.deepEqual(graders.listGraders(), []);
+  graders.saveGrader('fair', fair);
+  sets.createDataset('mails', 'table', 'Mails');
+  await sets.addRows('mails', [1, 2].map((n) => ({ data: { q: `Mail ${n}`, a: `A long and friendly answer to the mail with the number ${n}, as it was sent back then` }, sources: [] })));
+  const order = { dataset: 'mails', models: ['faux/faux-1'], prompt_column: 'q', grader: 'fair' };
+  assert.throws(() => scores.prepareScores({ ...order, grader: undefined }), /Free text needs a grader/);
+  assert.throws(() => scores.prepareScores({ ...order, grader: 'none' }), /no grader "none"/);
+  assert.throws(() => scores.prepareScores({ ...order, models: ['faux/jev'] }), /write no text/);
+  const plan = scores.prepareScores(order);
+  assert.match(plan.question, /on 2 rows of mails\? The grader fair reads each text with jev\..*what the models write to faux/);
+  const write = () => { faux.setResponses(['Short. {prompt} $&', 'Quite a long one.'].map((said) => fauxAssistantMessage([fauxText(said)]))); };
+  write();
+  const [result] = await scores.score(plan);
+  assert.ok('success' in result, JSON.stringify(result));
+  assert.deepEqual([result.success, result.answers, result.examples?.length], [0.75, { style: 1, length: 0.75, language: 0.5 }, 2]);
+  assert.ok(result.cost < 9, 'what the grader costs is not the cost of the model');
+  assert.ok(asked.some((a) => a.state['text'] === 'They wrote: Hey!\n\nThe task: Mail 1\n\nThe answer: Short. {prompt} $&'), 'what is filled in stays as it is');
+  assert.deepEqual(asked[0].questions['style'], { type: 'bool', instructions: style.instructions, criteria: { true: 'Yes', false: 'No' } });
+  assert.ok(!('right' in asked[0].questions['language']), 'it is not told what is right');
+  assert.ok(!JSON.stringify(asked).includes('faux-1'), 'it is not told who wrote');
+  // Grades of a changed grader cannot be compared with the old ones. Another description changes no grade.
+  graders.saveGrader('fair', { ...fair, description: 'Other words' });
+  write(); await scores.score(scores.prepareScores(order));
+  assert.deepEqual(scores.scoreboard('mails').versions.map((v) => [v.places.length, v.grader]), [[1, { name: 'fair', model: 'jev' }]]);
+  const { style: _, ...fewer } = fair.questions;
+  graders.saveGrader('fair', { ...fair, questions: fewer });
+  write(); await scores.score(scores.prepareScores(order));
+  assert.deepEqual(scores.scoreboard('mails').versions.map((v) => [v.places.length, Object.keys(v.places[0].answers ?? {})]), [[1, ['length', 'language']]]);
+  graders.removeGrader('fair');
+  assert.equal(scores.scoreboard('mails').versions.length, 1, 'the scores stay');
   models.setProvider(faux.provider);
 });
 void test('a deleted dataset is gone, and a score that comes later does not bring it back', async () => {

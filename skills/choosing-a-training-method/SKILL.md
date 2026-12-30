@@ -10,7 +10,7 @@ Ask what comes out. If you can write down all possible answers before you see a 
 | --- | --- | --- |
 | Gives | one answer of a fixed list | text, or work done with tools |
 | Typical | sort, route, approve, flag, yes or no | reply, draft, research, plan |
-| Benchmark | table with a short list of answers, at most 20 | Harbor tasks that code can check |
+| Benchmark | table with a short list of answers, at most 20 | free text: a table of prompts and a grader, which is a decision model that answers questions about each text. Work in steps: Harbor tasks that code can check |
 | Training data | tagged rows (table) | Harbor tasks, or a table of good answers |
 | Existing models to measure | decision models and LLMs | LLMs |
 
