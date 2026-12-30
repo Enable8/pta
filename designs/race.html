@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="logos/pta.svg"><title>The Race</title>
+<link rel="stylesheet" href="shell.css"><link rel="stylesheet" href="common.css"><link rel="stylesheet" href="dream.css"><style>.world{--sky:linear-gradient(#0f1a2e 0%,#12253d 45%,#1b3c55 80%)}</style></head>
+<body><div class="app"><nav class="side" id="side"></nav><main class="page"><div class="world night" data-ink="#fff8ea" data-hot="#ff7a45"><div class="scenery" aria-hidden="true"></div><canvas role="img" aria-label="At night in a stadium an orange robot collects data, gets its parts, falls at a hurdle, trains, tries again, and at last breaks the finish tape."></canvas></div></main></div>
+<script src="shell.js"></script><script src="common.js"></script><script src="type.js"></script><script src="dream.js"></script><script>{
+const H = 190, G = 158; let dist = 0, prev = 0, mark = 0, was = -1, V = 0;
+const hurdle = (x) => { fill(x - 9, G + 8, 22, 2, '#0b1322'); for (const o of [-7, 8]) fill(x + o, G - 9, 3, 18, '#5a6b80'); rim(x - 11, G - 17, 26, 10, AMBER); for (let i = 0; i < 24; i += 6) stroke(x - 9 + i, G - 9, x - 4 + i, G - 15, NAVY, 2); fill(x - 11, G - 18, 26, 1, '#ffd79a'); };
+// when each run meets its hurdles, in seconds. The last one of a failed run is the fall.
+const HITS = [[1.35], [.75, 1.85], [.6, 1.4]], TAPE = 2.3;
+dream(H, (w) => {
+  for (let x = -6; x < w;) { const b = 16 + rnd(rand() * 24), y = 4 + rand() * 44; fill(x, y, b, 100, '#13233b'); fill(x + b - 3, y, 3, 100, '#0f1c31'); for (let j = y + 5; j < 86; j += 6) for (let i = x + 3; i < x + b - 5; i += 5) { const q = rand(); fill(i, j, 2, 3, q > .9 ? '#ffb45e' : q > .72 ? '#5f9db5' : '#1c3350'); } x += b + 2; }
+  for (let i = 0; i < 9; i++) { const x = w * (i + .5) / 9; fill(x, 0, 3, 30 + (i % 3) * 10, '#7fdcec'); fill(x - 1, 0, 1, 30 + (i % 3) * 10, '#2d6b82'); stroke(x + w / 18, 0, x + 6, 88, '#0c1627', 3); }
+  // the crowd
+  for (let r = 0; r < 4; r++) { fill(0, 84 + r * 6, w, 6, r % 2 ? '#101d33' : '#14243d'); for (let x = (r % 2) * 3; x < w; x += 6) { const q = rand(); fill(x, 85 + r * 6 - (q > .8 ? 1 : 0), 3, 4, q > .93 ? FLAME : q > .8 ? '#8fb7c6' : q > .45 ? '#48627c' : '#2c435d'); } }
+  fill(0, 108, w, 13, '#1a2c45'); fill(0, 107, w, 1, '#7fdcec'); fill(0, 121, w, 2, FLAME); fill(0, 123, w, 1, '#8b3a2a');
+  for (let j = 124; j < H; j++) for (let x = 0; x < w; x++) fill(x, j, 1, 1, mix(x, j, (j - 124) / 22 - Math.exp(-(((x - w / 2) / (w * .3)) ** 2)) * .5, ['#39617c', '#2b4b66', '#213c56', '#192e47']));
+}, (t, w, s, kit) => {
+  const dt = clamp(t - prev, 0, .05); prev = t; const X = rnd(w * (w < 420 ? .36 : .44)); if (s.i !== was) { was = s.i; mark = dist; }
+  const hits = HITS[s.run], fallAt = s.step === 'try' && !s.win ? hits.at(-1) : 99, down = s.t > fallAt, won = s.win && s.step === 'try' && s.t > TAPE, rest = s.step === 'yours';
+  const want = rest ? 0 : s.step === 'try' ? (down ? Math.max(0, 150 * (1 - (s.t - fallAt) / .7)) : 150) : s.step === 'train' ? 60 + s.p * 90 : s.step === 'fit' ? 60 : 60; V += (want - V) * (s.step === 'try' && !down ? 1 : Math.min(1, dt * 8)); if (s.step === 'try') { const u = Math.min(.7, Math.max(0, s.t - fallAt)); dist = mark + 150 * (Math.min(s.t, fallAt) + u - u * u / 1.4); } else dist += V * dt;
+  kit.back(); const roll = (x, n) => ((x - dist) % n + n) % n;
+  for (let i = 0; i < w / 26 + 2; i++) { const x = rnd(roll(i * 26, Math.ceil(w / 26 + 2) * 26) - 26); for (let k = 0; k < 3; k++) for (let j = 0; j < 4; j++) { fill(x + k * 6 + j, 111 + j, 2, 1, '#6f93aa'); fill(x + k * 6 + 3 - j, 115 + j, 2, 1, '#6f93aa'); } }
+  [[130, 34, .75], [141, 46, .9], [G + 10, 70, 1.15], [180, 96, 1.4]].forEach(([y, gap, z]) => { const n = Math.ceil(w / gap) + 2; for (let i = 0; i < n; i++) fill(((i * gap - dist * z) % (n * gap) + n * gap) % (n * gap) - gap, y, gap * .55, 1, '#9fd4de'); });
+  // everyone else: they keep up at first, and fall back run by run
+  const back = s.i < 2 ? 0 : s.run === 0 ? .25 : s.run === 1 ? .6 : 1.4, gone = rest ? 3 : back + (s.step === 'try' ? s.p * .3 : 0);
+  [[-104, 0], [-58, 1], [66, 2], [112, 3], [-150, 4], [156, 5]].forEach(([o, i]) => { const x = X + o - gone * (130 + i * 26) + Math.sin(t * .8 + i * 2) * 5; if (x > -30 && x < w + 30) hero(x, 139 + (i % 2) * 4, { pose: 'run', t: t * .92 + i * .37, kit: i === 2 ? 'green' : 'grey' }); });
+  // hurdles, and the tape at the end
+  if (s.step === 'try') { const at = (v) => X + mark + v * 150 - dist; hits.forEach((v, i) => { const x = at(v); if (x > -30 && x < w + 30) { if (i === hits.length - 1 && down) { fill(x - 8, G + 6, 26, 5, AMBER); fill(x - 2, G + 6, 5, 5, NAVY); fill(x + 10, G + 6, 5, 5, NAVY); } else hurdle(x); } });
+    if (s.win) { const x = at(TAPE); for (let j = 0; j < 30; j++) for (let i = 0; i < 4; i++) fill(x + 6 - j * .4 + i * 4, G - 12 + j, 4, 1, ((j >> 2) + i) % 2 ? CREAM : NAVY); for (const [o, y] of [[8, G - 12], [-4, G + 16]]) { fill(x + o, y - 44, 3, 44, CREAM); fill(x + o, y - 46, 3, 3, AMBER); } if (!won) { for (let i = 0; i < 28; i++) fill(x + 9 - i * .43, G - 44 + i, 3, 5, FLAME); } else for (let i = 0; i < 30; i++) { const u = s.t - TAPE; fill(X + 8 - i * 1.4, G - 24 + Math.sin(i * .35 + u * 9) * 4 + i * u * .8, 3, 3, FLAME); } } }
+  const jump = s.step === 'try' ? hits.reduce((m, v, i) => { if (!s.win && i === hits.length - 1) return m; const u = Math.abs(s.t - v) / .32; return u < 1 ? Math.max(m, (1 - u * u) * 30) : m; }, 0) : 0;
+  const got = kit.gather(s, X - 4, G - 24), hurry = s.step === 'train' || s.step === 'try';
+  if (hurry && !down) for (let i = 0; i < 9; i++) { const u = (t * 2.6 + i * .23) % 1; fill(X - 16 - u * 70, G - 38 + i * 4, 16 * (1 - u) + 2, 1, i % 3 ? '#ffb27a' : FLAME); }
+  puff(X + 1, G + 2, 16 - jump * .25, 2, '#0b1322');
+  // the parts: shoes from the GPU, thinking cap from the model host
+  const lift = ease(s.t / .3), dock = (a) => ease((s.t - a) / .45); if (s.step === 'fit') { const g = dock(1), h = dock(2.6); kit.slot('gpu', X + 58 - g * 54, G - 84 + g * 78, s.t < 1.45 ? (s.t < .85 ? 'spin' : 'lock') : '', 1.15 - g * .6); kit.slot('host', X + 58 - h * 52, G - 84 + h * 46, s.t > 1.6 && s.t < 3.05 ? (s.t < 2.45 ? 'spin' : 'lock') : '', 1.15 - h * .6); } else { kit.slot('gpu', 0, 0, ''); kit.slot('host', 0, 0, ''); }
+  if (rest) { puff(X, G + 5, 34, 6, '#0b1322'); puff(X, G + 2, 32, 5, '#2f7f8d'); puff(X, G + 1, 28, 4, '#5fd0d6'); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28 + t * .4, x = X + Math.cos(a) * 38, y = G - 28 + Math.sin(a) * 26; fill(x - 2, y, 5, 1, AMBER); fill(x, y - 2, 1, 5, AMBER); } hero(X, G + 1, { pose: 'cheer', t }); }
+  else if (down) { const u = s.t - fallAt; hero(X + 4, G + 2 - Math.max(0, Math.sin(Math.min(1, u * 2.4) * 3.14)) * 9, { pose: 'fall', t }); if (u < .6) for (let i = 0; i < 12; i++) fill(X + 14 + Math.cos(i) * u * 50, G - 2 - Math.abs(Math.sin(i * 1.7)) * u * 40 + u * u * 50, 2, 2, AMBER); }
+  else hero(X, G - jump, { pose: 'run', t: hurry ? t * 1.25 : t });
+  if (s.fitted && !rest && !down) { for (let i = 0; i < 3; i++) fill(X - 9 - i * 5 - (t * 40 % 5), G - jump + 2 - i % 2, 4, 2, i % 2 ? AMBER : '#ffe0a0'); if (s.fitted > 1) { fill(X + 2, G - jump - 47, 3, 2, MINT); } }
+  // how much it has learned
+  if (!rest) { const v = s.step === 'collect' ? got * .3 : s.i === 1 ? .3 : s.step === 'train' ? [.3, .5, .75][s.run] + s.p * [.2, .25, .25][s.run] : [.5, .75, 1][s.run]; rim(X - 13, G - jump - (down ? 28 : 57), 28, 6, NAVY, CREAM); fill(X - 12, G - jump - (down ? 27 : 56), 26 * v, 4, v > .9 ? MINT : v > .6 ? AMBER : FLAME); }
+  if (s.i > 1) board(w * (w < 420 ? .82 : .8), 62, s); if (won || rest) confetti(X + 6, G - 34, won ? (s.t - TAPE) / 2.2 : .32 + s.t / 2.6, 110);
+});
+}</script></body></html>

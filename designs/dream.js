@@ -1,4 +1,4 @@
-// Shared by every "Dream it. Train it." page: the words on top, the robot from the film, and one story all worlds act out.
+// Shared by every front page: the words on top, the robot from the film, and one story all worlds act out.
 let pen, seed = 75; const NAVY = '#14233c', STEEL = '#2f5577', SLATE = '#5d819b', ICE = '#a9d8df', CREAM = '#fff8ea', FLAME = '#ee4f27', AMBER = '#f6a13b', MINT = '#6df0b8';
 const ROOT = $('.world'), rand = () => (seed = seed * 16807 % 2147483647) / 2147483647, rnd = Math.round, ease = (v) => (v = clamp(v), v * v * (3 - 2 * v));
 const fill = (x, y, w, h, c) => { pen.fillStyle = c; pen.fillRect(rnd(x), rnd(y), rnd(w), rnd(h)); }, rim = (x, y, w, h, c, e = NAVY) => { fill(x, y, w, h, e); fill(x + 1, y + 1, w - 2, h - 2, c); };
