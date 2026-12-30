@@ -1,13 +1,16 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
+import type { ReactNode } from 'react';
 import { chatShape, choicesShape, runsShape } from '../../server/shapes.ts';
+import type { PastTraining as Past, Run } from '../../server/shapes.ts';
 import { api, useApi } from './api.ts';
 import { Failed, count, day } from './bits.tsx';
 import { Composer } from './chat.tsx';
 import { ChooseModel } from './choose-model.tsx';
 import { Deletable } from './deletable.tsx';
+import { Sheet, Title } from './edit.tsx';
 import { Icon } from './icons.tsx';
-import { go } from './main.tsx';
-import { PLACES } from './run.tsx';
+import { Link, go } from './main.tsx';
+import { PLACES, PlaceLogo } from './run.tsx';
 
 const EXAMPLES = ['Read a customer message and say what it is about', 'Tell whether a GitHub commit is malicious', 'A cooking expert that has creative recipe ideas'];
 export function NewChat() {
@@ -25,12 +28,49 @@ export function NewChat() {
     </div></div>
   );
 }
-export function Models() {
-  const { data, error, reload } = useApi('/models', runsShape, 30_000);
+const TECHNIQUES = { sft: 'Supervised fine-tuning', rl: 'Reinforcement learning', opd: 'On-policy distillation', agent_rl: 'Agent RL' };
+export function Models({ id }: { id: string | undefined }) {
+  const { data, error, reload } = useApi('/models', runsShape, 30_000), it = data?.find((m) => m.id === id);
   return (
     <div className="plain"><div className="plain-in"><header className="title"><h1>Models</h1></header><Failed error={error} />
       {data?.length === 0 && <p className="soft">No trained models yet.</p>}
-      <div className="rows">{data?.map((m) => <Deletable key={m.id} name={m.id} path={`/models/${m.id}`} question={m.where === 'mac' ? 'Delete this model? It cannot be brought back.' : `Delete this model here? What lies ${PLACES[m.where]} stays there.`} onDeleted={reload}><div className="row"><span className="tile"><Icon name="model" /></span><span className="row-main"><b>{m.id}</b><span className="soft">{m.base_model}, trained on {count(m.examples, 'example')} from {m.dataset}</span></span><span className="row-end">{m.finished && day(m.finished)}</span></div></Deletable>)}</div>
+      <div className="rows">{data?.map((m) => <Deletable key={m.id} name={m.id} path={`/models/${m.id}`} question={m.where === 'mac' ? 'Delete this model? It cannot be brought back.' : `Delete this model here? What lies ${PLACES[m.where]} stays there.`} onDeleted={reload}><Link to={`/models/${m.id}`} className="row"><PlaceLogo where={m.where} /><span className="row-main"><b>{m.id}</b><span className="soft">{m.base_model}, trained {PLACES[m.where]} on {count(m.examples, m.settings.technique === 'agent_rl' ? 'task' : 'example')} from {m.dataset}</span></span><span className="row-end">{m.finished && day(m.finished)}</span></Link></Deletable>)}</div>
+      {id !== undefined && data && <Sheet name="Model" onClose={() => go('/models')}>{it ? <Model it={it} /> : <p className="soft">There is no such model.</p>}</Sheet>}
     </div></div>
+  );
+}
+type Facts = ReadonlyArray<readonly [string, ReactNode]>;
+/** What is not known is not shown. */
+const List = ({ facts }: { facts: Facts }) => <dl className="facts">{facts.map(([name, value]) => value && <Fragment key={name}><dt>{name}</dt><dd>{value}</dd></Fragment>)}</dl>;
+/** What it takes to use a model, and then each training it went through. */
+function Model({ it }: { it: Run }) {
+  const { made } = it, lora = made?.lora, trainings = made?.trainings ?? [];
+  return <>
+    <Title name={it.id} icon={<PlaceLogo where={it.where} />} />
+    <List facts={[
+      ['Where', PLACES[it.where]],
+      ['Name there', made?.name && <code>{made.name}</code>],
+      ['Folder', made?.folder && <code>{made.folder}</code>],
+      ['Base model', <code key="base">{made?.base ?? it.base_model}</code>],
+      ['Revision', made?.revision && <code>{made.revision}</code>],
+      ['Weights', lora && `LoRA, rank ${lora.rank}${lora.layers === undefined ? '' : `, ${lora.layers} layers`}${lora.scale === undefined ? '' : `, scale ${lora.scale}`}`],
+      ['Chat format', made?.format && <code>{made.format}</code>],
+      ['Instructions', made?.system],
+    ]} />
+    {trainings.length > 0 && <section className="part"><h2>{trainings.length === 1 ? 'Training' : 'Trainings'}</h2><div className="tests">{trainings.map((t, n) => <PastTraining key={t.run} it={t} number={trainings.length === 1 ? null : n + 1} />)}</div></section>}
+  </>;
+}
+function PastTraining({ it: { where, job, dataset, version, examples, settings, finished, programs }, number }: { it: Past; number: number | null }) {
+  const { technique = 'sft', max_steps, batch_size, learning_rate, seq_len, teacher_model } = settings;
+  return (
+    <article className="card"><b>{number !== null && `${number}. `}{TECHNIQUES[technique]}</b><List facts={[
+      ['Trained', `${PLACES[where]}${finished ? `, ${day(finished)}` : ''}`],
+      ['Training there', job && <code>{job}</code>],
+      ['Dataset', <><Link to={`/datasets/${dataset}`} className="link">{dataset}</Link>{version && `, version ${version.number}`}, {count(examples, technique === 'agent_rl' ? 'task' : 'example')}</>],
+      ['Teacher', teacher_model],
+      ['Settings', `${count(max_steps, 'step')}, batch ${batch_size}, learning rate ${learning_rate}`],
+      ['Longest text', count(seq_len, 'token')],
+      ['Programs', programs?.join(', ')],
+    ]} /></article>
   );
 }

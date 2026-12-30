@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { Hono } from 'hono';
 
 const DATA = mkdtempSync(join(tmpdir(), 'groundwork-')), HOME = 'http://127.0.0.1:4320', SECRET = 'x'.repeat(32), APP = { 'x-groundwork-app': 'of-the-app' };
-Object.assign(process.env, { DATA_DIR: DATA, GROUNDWORK_APP: 'of-the-app', GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'secret', BETTER_AUTH_SECRET: SECRET });
+Object.assign(process.env, { DATA_DIR: DATA, GROUNDWORK_APP: 'of-the-app', LOGIN: 'true', GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'secret', BETTER_AUTH_SECRET: SECRET });
 const { openLogin } = await import('../server/login.ts'), { headersOf, signInFor } = await import('../server/app.ts');
 const login = await openLogin(HOME), app = new Hono();
 signInFor(app, login, HOME);

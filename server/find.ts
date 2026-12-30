@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Tokenizer } from '@huggingface/tokenizers';
 import { connect, Index, rerankers } from '@lancedb/lancedb';
 import type { Table } from '@lancedb/lancedb';
 import { arr, compile, map, num, obj, str } from '@earendil-works/pi-schema';
-import { DATA } from './files.ts';
+import { DATA, readJson, writeJson } from './files.ts';
 import { findDatasets, findKaggle, findTables, harborSets, isNamed, topKaggle, topTables } from './hubs.ts';
 import type { Entry } from './hubs.ts';
 import { messageOf, open, read, strings } from './shapes.ts';
@@ -109,16 +109,24 @@ function settle(hub: Hub, start: number, words: Map<string, number>): Promise<vo
   });
 }
 
-const TOP = { huggingface: () => topTables(MOST_TABLES), kaggle: topKaggle }, listing = new Map<Hub, Promise<void>>(), tried = new Map<Hub, number>();
-/** Reads the most downloaded tables of Hugging Face, or the most voted datasets of Kaggle, into the index, and again after a week. It takes minutes, and no search waits for it. */
+const TOP: Record<'huggingface' | 'kaggle', (from: number) => AsyncGenerator<Array<Entry>>> = { huggingface: () => topTables(MOST_TABLES), kaggle: topKaggle }, listing = new Map<Hub, Promise<void>>(), tried = new Map<Hub, number>();
+/** How far the read of Kaggle came. It takes 20 minutes, so a server that starts again goes on from there, and not from the first page. */
+const PART = join(HOME_INDEX, 'kaggle.part.json'), partShape = compile(obj({ start: num(), pages: num(), words: map(num()) }, open));
+/** Reads the most downloaded tables of Hugging Face, or the most voted datasets of Kaggle, into the index, and again a week after that read began. It takes minutes, and no search waits for it. */
 export function listTop(hub: keyof typeof TOP): Promise<void> {
-  const start = Date.now(), running = listing.get(hub);
-  if (running || start - (tried.get(hub) ?? 0) < 600_000 || start - note(hub).at < WEEK) { return running ?? Promise.resolve(); }
-  tried.set(hub, start);
+  const now = Date.now(), running = listing.get(hub);
+  if (running || now - (tried.get(hub) ?? 0) < 600_000 || now - note(hub).at < WEEK) { return running ?? Promise.resolve(); }
+  tried.set(hub, now);
   const next = (async () => {
-    const embed = await embedder(), words = new Map<string, number>();
-    for await (const page of TOP[hub]()) { await put(hub, page, embed, words); }
+    const embed = await embedder(), kept = hub === 'kaggle' ? readJson(PART, partShape) : null, { start, pages, words: counted } = kept && now - kept.start < WEEK ? kept : { start: now, pages: 0, words: {} };
+    const words = new Map(Object.entries(counted));
+    let done = pages;
+    for await (const page of TOP[hub](pages)) {
+      await put(hub, page, embed, words);
+      if (hub === 'kaggle') { writeJson(PART, { start, pages: ++done, words: Object.fromEntries(words) }); }
+    }
     await settle(hub, start, words);
+    if (hub === 'kaggle') { rmSync(PART, { force: true }); }
   })().finally(() => { listing.delete(hub); });
   listing.set(hub, next);
   return next;
@@ -176,12 +184,17 @@ async function look(hub: Hub, text: string, wanted: ReadonlyArray<string>, embed
 }
 
 let harbor = { changes: -1, indexed: Promise.resolve() };
+/**
+ * A match that fits less than this is weak. Measured on 30 December 2026 with 14 searches on all three hubs: of two or three words, what fitted was mostly above 0.8 and noise below.
+ * A dataset rarely has most words of a longer search, so there what fits begins at 0.6.
+ */
+const leastFor = (words: ReadonlyArray<string>): number => (words.length > 3 ? 0.6 : 0.8);
 /** `searched` says what was looked for when that differs from what was typed. */
 export async function searchDatasets(hub: Hub, text: string): Promise<HubSearch> {
   const wanted = text.trim(), typed = (wanted.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !STOP.has(word));
-  // Kaggle is read only once somebody searches it, because that starts its program 500 times. The import page asks it for the first text that is typed.
+  // Kaggle is read only once somebody searches it, because that starts its program 500 times. The page Datasets asks it for the first text that is typed.
   for (const top of hub === 'kaggle' ? ['huggingface', 'kaggle'] as const : ['huggingface'] as const) { void listTop(top).catch((error: unknown) => console.error('[find]', messageOf(error))); }
-  if (!typed.length || isNamed(wanted)) { const found = await findDatasets(hub, wanted); return { searched: [], found, fits: found.map((d) => Number(d.id.toLowerCase() === wanted.toLowerCase())) }; }
+  if (!typed.length || isNamed(wanted)) { const found = await findDatasets(hub, wanted); return { searched: [], found, fits: found.map((d) => (d.id.toLowerCase() === wanted.toLowerCase() ? 2 : 1)), least: 0 }; }
   const embed = await embedder();
   if (hub === 'harbor') {
     const { changes, sets } = await harborSets(), start = Date.now(), words = new Map<string, number>();
@@ -196,5 +209,5 @@ export async function searchDatasets(hub: Hub, text: string): Promise<HubSearch>
     if (others.length) { await put(hub, others, embed); }
   }
   // What was typed is looked for as well: it may be a name.
-  return { searched: searched === wanted.toLowerCase() ? [] : [searched], ...await look(hub, [...new Set([...words, ...typed])].join(' '), words, embed) };
+  return { searched: searched === wanted.toLowerCase() ? [] : [searched], ...await look(hub, [...new Set([...words, ...typed])].join(' '), words, embed), least: leastFor(words) };
 }

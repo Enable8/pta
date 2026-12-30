@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -9,10 +9,11 @@ writeFileSync(join(DATA, 'harbor'), `#!/bin/bash
 if [ "$1" = dataset ]; then echo '[{"name":"org/letters","version":"a","description":"","task_count":3},{"name":"org/other","version":"b","description":"Chess","task_count":2}]'; exit; fi
 case "$3" in org/letters) echo '{"readme":"# Finds phishing"}';; *) echo '{"readme":null}';; esac
 `);
-// Kaggle lists two datasets as the most voted, and its own search knows one more.
+// Kaggle lists three datasets as the most voted, on two pages, and its own search knows one more.
 writeFileSync(join(DATA, 'kaggle'), `#!/bin/bash
 case "$*" in
-  *"-p 1 "*) echo '[{"ref":"post/letters","title":"Spam mail","size":900,"downloadCount":1},{"ref":"games/kings","title":"Chess openings","size":2459923,"downloadCount":1200}]';;
+  *"-p 1 "*) echo '[{"ref":"first/page","title":"Read before","size":1,"downloadCount":1}]';;
+  *"-p 2 "*) echo '[{"ref":"post/letters","title":"Spam mail","size":900,"downloadCount":1},{"ref":"games/kings","title":"Chess openings","size":2459923,"downloadCount":1200}]';;
   *--search=rare*) echo 'Warning: a newer version exists'; echo '[{"ref":"rare/chess-games","title":"Chess","size":236567123465,"downloadCount":7}]';;
   *) echo 'No datasets found';;
 esac
@@ -53,7 +54,7 @@ void test('a search finds by words with their spelling corrected, by meaning, an
 void test('a name or a link is not searched for, and stays as it is', async (t) => {
   const asked: Array<string> = [];
   t.mock.method(globalThis, 'fetch', async (url: string | URL | Request) => { asked.push(new URL(String(url)).search); return face(url); });
-  assert.deepEqual(await searchDatasets('huggingface', 'post/SpamMail_3'), { searched: [], found: [{ hub: 'huggingface', id: 'post/SpamMail_3', description: 'Spam and phishing mail', facts: ['License mit'] }], fits: [1] });
+  assert.deepEqual(await searchDatasets('huggingface', 'post/SpamMail_3'), { searched: [], found: [{ hub: 'huggingface', id: 'post/SpamMail_3', description: 'Spam and phishing mail', facts: ['License mit'] }], fits: [2], least: 0 });
   assert.equal(asked.length, 1); assert.match(asked[0], /search=post%2FSpamMail_3/);
 });
 void test('Harbor Hub is searched in its READMEs too, without asking anybody', async (t) => {
@@ -66,10 +67,17 @@ void test('Harbor Hub is searched in its READMEs too, without asking anybody', a
 });
 void test('Kaggle is read through its program: the most voted for the index, and its own search for the rest', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => { throw new Error('Kaggle was searched on the web.'); });
+  // A read that stopped after its first page goes on with the second, and counts as one read from when it began.
+  const part = join(DATA, 'search/kaggle.part.json'), began = Date.now() - 60_000;
+  writeFileSync(part, JSON.stringify({ start: began, pages: 1, words: { before: 1 } }));
   await listTop('kaggle');
+  assert.equal(existsSync(part), false); assert.match(readFileSync(join(DATA, 'search/kaggle.json'), 'utf8'), new RegExp(`"at":${began},"words":\\{"before":1,`));
+  // The first page was not asked for again, so the index does not hold what only that page lists.
+  assert.deepEqual(await ids('kaggle', 'first page'), []);
   // Only a title is known, so that is the description. No dataset has the word "junk".
   const junk = await searchDatasets('kaggle', 'junk');
   assert.deepEqual(junk.searched, []); assert.deepEqual(junk.found, [{ hub: 'kaggle', id: 'post/letters', description: 'Spam mail', facts: ['1 KB', '1 download'] }, { hub: 'kaggle', id: 'games/kings', description: 'Chess openings', facts: ['2 MB', '1,200 downloads'] }]);
+  assert.equal(junk.least, 0.8); assert.equal((await searchDatasets('kaggle', 'find me the junk mail about chess games')).least, 0.6);
   // The numbers are comparable between hubs: here closeness of meaning alone.
   assert.ok(junk.fits[0] > 0.5 && junk.fits[1] < 0.1);
   const { found } = await searchDatasets('kaggle', 'rare chess');

@@ -10,7 +10,7 @@ import { messageOf } from './shapes.ts';
 if (existsSync(join(ROOT, '.env'))) { process.loadEnvFile(join(ROOT, '.env')); }
 const [chats, sets, team, tools, custom, graders, mcp, triggers, training, providers, scores, hubs, find, search, sandboxes, logins, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./team.ts'), import('./tools.ts'), import('./custom.ts'), import('./graders.ts'), import('./mcp.ts'), import('./triggers.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./find.ts'), import('./search.ts'), import('./sandbox.ts'), import('./mcp-login.ts'), import('./shapes.ts')]);
 
-const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'), { headersOf, signInFor } = await import('./app.ts'), trainingServer = (await import('./training-mcp.ts')).handler, { tellEnded, tellOnTheWay } = await import('./listening.ts');
+const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'), { headersOf, signInFor } = await import('./app.ts'), trainingServer = (await import('./training-mcp.ts')).handler, { tellEnded, tellOnTheWay, training: inTraining } = await import('./listening.ts');
 const PORT = Number(process.env.PORT || 4320), HOME = `http://127.0.0.1:${PORT}`, BACK = `${HOME}/signed-in/mcp`;
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const app = new Hono();
@@ -115,7 +115,7 @@ app.get('/api/datasets/:name/scores', (c) => c.json(scores.scoreboard(c.req.para
 app.get('/api/datasets/:name/tasks/:task/file', (c) => c.json({ text: sets.readTaskFile(c.req.param('name'), c.req.param('task'), c.req.query('path') ?? '') }));
 app.get('/api/datasets/:name/tasks/:task', (c) => c.json(sets.readTask(c.req.param('name'), c.req.param('task'))));
 
-app.get('/api/chats', async (c) => c.json(await chats.chatStates()));
+app.get('/api/chats', async (c) => { const busy = inTraining(); return c.json((await chats.chatStates()).map((it) => (busy.has(it.id) ? { ...it, training: true } : it))); });
 app.post('/api/chats', async (c) => {
   const { text, model } = await c.req.json<{ text: string; model?: string }>();
   if (!text?.trim()) { throw new Error('Write something first.'); }

@@ -159,8 +159,8 @@ export const taskPageShape = compile(taskPage), taskFileShape = compile(obj({ te
 
 /** A public dataset that a search found. A part is a subset with columns of its own. */
 const hubDataset = obj({ hub, id: str(), description: str(), facts: arr(str()) }, open), part = obj({ name: str(), rows: num() }, open);
-/** `fits` says of each found one how well it fits, in a number that can be compared between hubs. */
-const hubSearch = obj({ searched: arr(str()), found: arr(hubDataset), fits: arr(num()) }, open);
+/** `fits` says of each found one how well it fits, in a number that can be compared between hubs. Below `least` a match is weak. */
+const hubSearch = obj({ searched: arr(str()), found: arr(hubDataset), fits: arr(num()), least: num() }, open);
 export type Hub = Static<typeof hub>;
 export type HubSearch = Static<typeof hubSearch>;
 export type HubDataset = Static<typeof hubDataset>;
@@ -204,9 +204,22 @@ const settings = obj({
   max_steps: num(), learning_rate: num(), batch_size: num(), seq_len: num(), technique: opt(oneOf(['sft', 'rl', 'opd', 'agent_rl'])),
   samples: opt(num()), max_tokens: opt(num()), max_turns: opt(num()), temperature: opt(num()), teacher_model: opt(str()), teacher_prompt: opt(str()),
 }, open);
+const trainedAt = oneOf(['mac', 'prime', 'fireworks', 'together', 'tinker']);
+/** One training that a model went through. */
+const pastTraining = obj({
+  run: str(), where: trainedAt, /** How the provider calls it. */ job: opt(str()), dataset: str(), version: opt(obj({ id: str(), number: num() }, open)),
+  examples: num(), settings, finished: nullable(str()), /** The programs that did it. */ programs: opt(arr(str())),
+}, open);
+/** What somebody needs to use a trained model later, wherever it lies. What is not known is left out. */
+const made = obj({
+  name: opt(str()), /** The folder of the add-on on this Mac. */ folder: opt(str()),
+  /** The base model as that place calls it. */ base: str(), revision: opt(str()), lora: opt(obj({ rank: num(), layers: opt(num()), scale: opt(num()) }, open)),
+  /** How a chat is written down for it, as a renderer of tinker-cookbook. */ format: opt(str()), /** The instructions in every example it learned from. */ system: opt(str()),
+  /** The first one first. A model can go through several, each with its own technique and dataset. */ trainings: arr(pastTraining),
+}, open);
 const run = {
-  id: str(), where: oneOf(['mac', 'prime', 'fireworks', 'together', 'tinker']), dataset: str(), base_model: str(), examples: num(), settings, created: str(),
-  status: oneOf(['prepared', 'running', 'trained', 'failed']), provider_run: nullable(str()), finished: nullable(str()), error: nullable(str()),
+  id: str(), where: trainedAt, dataset: str(), base_model: str(), examples: num(), settings, created: str(),
+  status: oneOf(['prepared', 'running', 'trained', 'failed']), provider_run: nullable(str()), finished: nullable(str()), error: nullable(str()), made: opt(made),
 };
 const progress = obj({ step: num(), phase: oneOf(['before', 'training', 'after']), loss: opt(nullable(num())), reward: opt(nullable(num())) }, open);
 const tests = arr(obj({ prompt: str(), right: str(), before: str(), after: str() }, open));
@@ -219,6 +232,8 @@ const line = obj({ name: str(), right: num(), of: num() }, open);
 const runSchema = obj(run, open), runDetails = obj({ ...run, progress: nullable(progress), tests: nullable(tests), points: arr(point), rounds: arr(round), notes: arr(note), lines: arr(line) }, open), answer = obj({ before: str(), after: str() }, open);
 export type Settings = Static<typeof settings>;
 export type Run = Static<typeof runSchema>;
+export type Made = Static<typeof made>;
+export type PastTraining = Static<typeof pastTraining>;
 export type RunDetails = Static<typeof runDetails>;
 export type Point = Static<typeof point>;
 export type Round = Static<typeof round>;
@@ -231,7 +246,7 @@ export const runShape = compile(runSchema), runsShape = compile(arr(runSchema)),
 // Chats
 
 /** `agent` and `trigger`: only in a chat that a trigger started. */
-const chat = { id: str(), title: str(), created: str(), model: opt(str()), agent: opt(str()), trigger: opt(str()) }, chatSchema = obj(chat, open), chatInfo = obj({ ...chat, state: oneOf(['asks', 'working', 'rests']), agents: num() }, open);
+const chat = { id: str(), title: str(), created: str(), model: opt(str()), agent: opt(str()), trigger: opt(str()) }, chatSchema = obj(chat, open), chatInfo = obj({ ...chat, state: oneOf(['asks', 'working', 'rests']), agents: num(), /** A training that was started here is running. */ training: opt(bool()) }, open);
 export type Chat = Static<typeof chatSchema>;
 export type ChatInfo = Static<typeof chatInfo>;
 /** A model that the lead of a new chat can use. */
@@ -247,6 +262,8 @@ const item = union([
   obj({ id: num(), type: lit('assistant'), blocks: arr(block), error: nullable(str()) }),
   obj({ id: num(), type: lit('result'), call: str(), text: str(), failed: bool(), details: json }),
 ]);
+/** What a training says that the person ended. */
+export const STOPPED = 'You stopped it.';
 const jobState = oneOf(['working', 'done', 'failed']);
 export type JobState = Static<typeof jobState>;
 const live = obj({ busy: bool(), /** The work that was handed out here, by the call that did it. */ jobs: map(jobState), blocks: arr(block), calls: arr(obj({ id: str(), task: nullable(num()), status: str(), details: json })), note: nullable(str()), cost: num() });

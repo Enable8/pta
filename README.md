@@ -29,9 +29,9 @@ npm run app
 
 ### Signing in
 
-Without the keys below there is no login, and everything belongs to whoever sits at this computer. With them, people sign in with Google or GitHub ([Better Auth](https://better-auth.com), `server/login.ts`), and each has a folder of their own in `data/users/` (`server/who.ts`). What was made before stays in `data/` and shows again without the keys.
+Login is off (`LOGIN=false` in `.env`), and everything belongs to whoever sits at this computer. With `LOGIN=true` and the keys below, people sign in with Google or GitHub ([Better Auth](https://better-auth.com), `server/login.ts`), and each has a folder of their own in `data/users/` (`server/who.ts`). What was made before stays in `data/` and shows again when login is off.
 
-1. Copy `.env.example` to `.env` and fill in `BETTER_AUTH_SECRET`.
+1. Copy `.env.example` to `.env`, set `LOGIN=true` and fill in `BETTER_AUTH_SECRET`.
 2. Register an app at Google (OAuth client, type web) or GitHub (OAuth app), or both. The callback is `http://127.0.0.1:4320/api/auth/callback/google`, or `/github` at the end.
 
 ### Connectors
@@ -68,16 +68,18 @@ What a person changes on these pages lies in `data/team/` as markdown files over
 | `connectors/` | The list of systems and their logos |
 | `server/` | The harness on Pi Durable (`chats.ts`, `tools.ts`), datasets, training, and the web server |
 | `web/` | The interface |
-| `docs/` | The mission and the research notes from the first version |
+| `docs/` | The mission and the research notes from the first version, and how the public datasets are indexed |
 | `data/` | Everything it writes, as plain files. Not in git |
 
 Each chat is one Pi Durable session. The lead hands work to the others with the tool `delegate`, and each of them works in a conversation of its own, which the panel on the right shows. They work beside the lead, who stays free to talk, and their reports come into the chat by themselves. Work goes on after a crash or a restart.
 
 A dataset is a folder: `rows.jsonl` for a table, or `tasks/<name>/` in the Harbor format. Every row and task names the records it rests on. The folder is also a git repository of its own: each change is a commit, and History on its page shows them.
 
-Import on the page Datasets, or a request in the chat, adds a public dataset from Hugging Face (as a table, about 10,000 rows or 50 MB at most) or Harbor Hub (as tasks, 1,000 at most). Nothing is copied: `dataset.json` names the hub, the dataset and its exact version, and `server/hubs.ts` reads from there when it is needed, rows into memory and tasks into a temporary folder that goes when the server ends. So it cannot be changed here, but split, checked, scored and trained on. Training writes the rows it uses into `data/runs`. Neither hub needs a login. Tasks with a Docker Compose file or links are left out, because they could reach files of this computer.
+The search on the page Datasets finds your own datasets and, under Suggested, public ones. The + there, or a request in the chat, adds a public dataset from Hugging Face (as a table, about 10,000 rows or 50 MB at most) or Harbor Hub (as tasks, 1,000 at most). Nothing is copied: `dataset.json` names the hub, the dataset and its exact version, and `server/hubs.ts` reads from there when it is needed, rows into memory and tasks into a temporary folder that goes when the server ends. So it cannot be changed here, but split, checked, scored and trained on. Training writes the rows it uses into `data/runs`. Neither hub needs a login. Tasks with a Docker Compose file or links are left out, because they could reach files of this computer.
 
 `score_models` measures models on a dataset, after a yes in the chat (`server/scores.ts`). A table counts when its answers are a short list of values: models answer the test rows, or all rows when none is marked. Besides LLMs, it measures the decision models that OpenRouter offers, which pick one of the given answers. Free text needs graders (`server/graders.ts`, page Graders), each of which gives a text points from 0 to 1. One asks a decision model or an LLM: it has a prompt with `{generated}` for the text and `{prompt}` for its task, and up to 10 questions, each a noul (yes or no), a score or a choice, as in the API of Jev. The other is a Python script, which runs in the sandbox of the agent. The builder writes them, and the reviewer tries them on texts whose quality is known (`try_graders`). Success is the mean of all answers, by the weight of each question or script. A new weight changes the Scoreboard without a new measurement. A Harbor task brings its own test, so it takes no grader. On Harbor tasks they work through a small agent (`server/solver.py`) that runs on this computer and sends its commands into Docker, so no login enters the container. The results are in `scores.json` and belong to one version.
+
+`server/find.ts` searches the public datasets of Hugging Face, Harbor Hub and Kaggle on this computer, and asks no language model. An index in `data/search` ([LanceDB](https://lancedb.com)) finds a dataset by its words and by its meaning, and what is typed wrong is corrected first. Nothing is imported from Kaggle. `docs/dataset-search.md` says how each hub is read into the index.
 
 With a key from the page Search Providers (Exa, Firecrawl, Tavily, Brave Search or Parallel), the lead can search the web, after a yes in the chat that names the queries and the price. `server/search.ts` has one entry per provider.
 

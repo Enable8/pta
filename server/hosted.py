@@ -12,6 +12,7 @@ from pathlib import Path
 
 folder = Path(sys.argv[1])
 settings = json.loads((folder / "settings.json").read_text())
+RANK = 16  # The size of the add-on.
 where, name, steps, batch, longest = settings["where"], settings["model"], settings["max_steps"], settings["batch_size"], settings["seq_len"]
 
 
@@ -39,6 +40,8 @@ def rows(file):
     return [json.loads(line)["messages"] for line in path.read_text().splitlines()] if path.exists() else []
 
 def stopped(*_):
+    # uv passes the signal on, so it comes twice, and the second would break off the closing of the session at the host.
+    signal.signal(signal.SIGTERM, lambda *_: None)
     raise SystemExit("You stopped it.")
 
 signal.signal(signal.SIGTERM, stopped)
@@ -51,7 +54,7 @@ def together():
         file = client.files.upload(file=folder / "dataset/train.jsonl", purpose="fine-tune")
         order = {"training_file": file.id, "model": name, "n_epochs": settings["epochs"]}
         for _ in range(60):
-            price = client.fine_tuning.estimate_price(**order, training_method={"method": "sft", "train_on_inputs": "auto"}, training_type={"type": "Lora", "lora_r": 16, "lora_alpha": 32})
+            price = client.fine_tuning.estimate_price(**order, training_method={"method": "sft", "train_on_inputs": "auto"}, training_type={"type": "Lora", "lora_r": RANK, "lora_alpha": 32})
             if price.estimation_available or price.unavailable_reason != "train_file_not_validated":
                 break
             time.sleep(5)
@@ -63,7 +66,7 @@ def together():
             sys.exit(f"Together AI asks ${price.estimated_total_price}, more than the ${settings['most']:.2f} you agreed to. Nothing was started.")
         # Never sent twice: a second try could be a second bill.
         # Packed rows would be so few that hardly a step is left of a small dataset.
-        made = client.with_options(max_retries=0).fine_tuning.create(**order, lora=True, lora_r=16, lora_alpha=32, packing=False, max_seq_length=longest, learning_rate=settings["learning_rate"], train_on_inputs="auto", suffix=folder.name[:40])
+        made = client.with_options(max_retries=0).fine_tuning.create(**order, lora=True, lora_r=RANK, lora_alpha=32, packing=False, max_seq_length=longest, learning_rate=settings["learning_rate"], train_on_inputs="auto", suffix=folder.name[:40])
         put("job.json", {"id": made.id})
     id = json.loads(job.read_text())["id"]
     try:
@@ -74,7 +77,7 @@ def together():
                 time.sleep(30)
                 continue
             if it.status == "completed":
-                return it.x_model_output_name or id
+                return {"model": it.x_model_output_name or id, "job": id, "rank": RANK}
             if it.status in ("error", "cancelled"):
                 job.unlink()
                 sys.exit(f"Together AI says {it.status}.")
@@ -92,10 +95,13 @@ def loop():
     from tinker_cookbook.tokenizer_utils import get_tokenizer
     chat = settings["chat"]  # The name at Hugging Face, which decides how a chat is written down.
 
-    def writer(of):
+    def format_of(of):
         """The records hold answers without thoughts, so the model answers without thinking where it can."""
         names = model_info.get_recommended_renderer_names(of)
-        return renderers.get_renderer(next((n for n in names if "disable" in n), next((n for n in names if "low" in n), names[0])), get_tokenizer(of))
+        return next((n for n in names if "disable" in n), next((n for n in names if "low" in n), names[0]))
+
+    def writer(of):
+        return renderers.get_renderer(format_of(of), get_tokenizer(of))
 
     renderer = writer(chat)
     technique, many, room, other = settings.get("technique") or "sft", settings.get("samples", 1), settings.get("max_tokens", 0), settings.get("teacher")
@@ -278,9 +284,9 @@ def loop():
 
     try:
         if where == "fireworks":
-            client = service.create_lora_training_client(base_model=name, rank=16, seed=0, training_tier="free" if settings["free"] else "paid")
+            client = service.create_lora_training_client(base_model=name, rank=RANK, seed=0, training_tier="free" if settings["free"] else "paid")
         else:
-            client = service.create_lora_training_client(base_model=name, rank=16, seed=0).result()
+            client = service.create_lora_training_client(base_model=name, rank=RANK, seed=0).result()
         put("progress.json", {"step": 0, "phase": "before"})
         model = teacher = now("before")
         if other and where == "fireworks":  # A model that is not being trained is asked over a connection of its own there.
@@ -309,10 +315,11 @@ def loop():
         put("progress.json", {"step": steps, "phase": "after", **seen})  # The last step's numbers stay to be read.
         after = answers(now("after"), "after", steps)
         if where == "tinker":
-            made = client.save_weights_for_sampler("final").result().path
+            made, session = client.save_weights_for_sampler("final").result().path, None  # Its path names the training.
         else:
+            session = service.training_session_name
             with kit.FireworksClient(api_key=os.environ["FIREWORKS_API_KEY"]) as account:
-                last = max((c for c in account.list_training_session_checkpoints(service.training_session_name) if c.get("promotable")), key=lambda c: c["createTime"])
+                last = max((c for c in account.list_training_session_checkpoints(session) if c.get("promotable")), key=lambda c: c["createTime"])
                 made = account.promote_session_checkpoint(name=last["name"], output_model_id=settings["name"], base_model=name).get("name", settings["name"])
     finally:
         # An open session keeps a place there, and a free model allows only one.
@@ -324,8 +331,8 @@ def loop():
         else:
             service.close("errored" if sys.exc_info()[0] else "success").result()
     put("tests.json", [{"prompt": m["name"] if tasks else m[-2]["content"], "right": "1" if tasks else m[-1]["content"], "before": b, "after": a} for m, b, a in zip(tests, before, after)])
-    return made
+    return {"model": made, "job": session, "rank": RANK, "format": format_of(chat)}
 
 
 if __name__ == "__main__":
-    put("model.json", {"model": together() if where == "together" else loop()})
+    put("model.json", together() if where == "together" else loop())

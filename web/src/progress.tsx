@@ -83,7 +83,7 @@ function Steps({ run, notes, width, end, over, point }: { run: RunDetails; notes
   const pieces = means.reduce<Array<typeof means>>((all, m, n) => { if (n && m.step === means[n - 1].step + 1) { all.at(-1)?.push(m); } else { all.push([m]); } return all; }, []);
   const last = means.at(-1), n = over?.kind === 'step' ? values.findIndex((v) => v.step === over.at) : -1, at = values[n], mean = at && means.find((m) => m.step === at.step)?.mean, choose = (to: number) => point({ kind: 'step', at: values[Math.min(values.length - 1, Math.max(0, to))].step });
   return (
-    <figure className="curve">
+    <figure className="curve is-steps">
       <figcaption>{name}<span>Dots: each step. Line: mean of the last 5{lost.length > 0 && '. ×: not a number'}</span></figcaption>
       <svg height={H} viewBox={`0 0 ${width} ${H}`} role="group" aria-label={name}>
         {ticks.map((v) => <g key={v}><line className="grid" x1={LEFT} x2={end} y1={y(v)} y2={y(v)} /><text x={LEFT - 8} y={y(v) + 4} textAnchor="end">{v}</text></g>)}

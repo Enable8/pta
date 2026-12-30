@@ -1,5 +1,6 @@
 import { stringIn } from '../../server/shapes.ts';
-import type { Item } from '../../server/shapes.ts';
+import type { Item, RunDetails } from '../../server/shapes.ts';
+import type { Job } from './work.tsx';
 
 export const STEPS = [['goal', 'Goal'], ['benchmark', 'Benchmark'], ['dataset', 'Dataset'], ['training', 'Training'], ['try', 'Try it']] as const;
 const KINDS: Record<string, string> = { decision: 'A decision model.', llm: 'An LLM.' };
@@ -24,5 +25,9 @@ export function finishedOf(items: Array<Item>, handedTo: (call: string) => Array
   }
   return done;
 }
-/** The step after the last finished one: a step can be passed over, and projects from before the benchmark have none. */
-export const currentOf = (done: Finished): StepId => STEPS[STEPS.findLastIndex(([id]) => done[id]) + 1]?.[0] ?? 'try';
+/** Whoever started a training is not done before it ends: they watch it, and work again each time something wakes them. */
+export const jobsNow = (jobs: Array<Job>, run: Pick<RunDetails, 'id' | 'status' | 'settings' | 'progress'> | null | undefined, talkOf: (conversation: number) => { items: Array<Item>; live: { busy: boolean } } | undefined): Array<Job> => jobs.map((job): Job => {
+  const it = job.state === 'done' && job.conversation !== null ? talkOf(job.conversation) : undefined;
+  if (it?.live.busy) { return { ...job, state: 'working' }; }
+  return it && run?.status === 'running' && finishedOf(it.items).run === run.id ? { ...job, state: 'watching', at: run.progress ? `Step ${run.progress.step} of ${run.settings.max_steps}` : 'Getting the model ready' } : job;
+});

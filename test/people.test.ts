@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 
 const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
-Object.assign(process.env, { DATA_DIR: DATA, PRIME_API_KEY: 'of-the-owner', GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'secret', BETTER_AUTH_SECRET: 'x'.repeat(32) });
+Object.assign(process.env, { DATA_DIR: DATA, PRIME_API_KEY: 'of-the-owner', LOGIN: 'true', GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'secret', BETTER_AUTH_SECRET: 'x'.repeat(32) });
 
 const { as, mine } = await import('../server/who.ts'), { write, writeJson } = await import('../server/files.ts'), records = await import('../server/records.ts'), { servers } = await import('../server/mcp.ts'), sets = await import('../server/datasets.ts');
 const chats = await import('../server/chats.ts'), training = await import('../server/training.ts'), { LEAD } = await import('../server/team.ts'), { models } = await import('../server/models.ts');

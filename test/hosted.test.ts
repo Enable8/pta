@@ -10,9 +10,9 @@ writeFileSync(join(DATA, 'uv'), `#!/bin/bash
 folder="\${@: -1}"
 echo "$FIREWORKS_API_KEY$TOGETHER_API_KEY" > "$folder/key.txt"
 case "$folder" in
-  *job*) if [ -f "$folder/job.json" ]; then echo '{"model":"me/job"}' > "$folder/model.json"; else echo '{"id":"ft-1"}' > "$folder/job.json"; fi;;
+  *job*) if [ -f "$folder/job.json" ]; then echo '{"model":"me/job","job":"ft-1","rank":16}' > "$folder/model.json"; else echo '{"id":"ft-1"}' > "$folder/job.json"; fi;;
   *bad*) echo "It could cost more" >&2; exit 1;;
-  *) echo '[]' > "$folder/tests.json"; echo '{"model":"accounts/me/models/good"}' > "$folder/model.json";;
+  *) echo '[]' > "$folder/tests.json"; echo '{"model":"accounts/me/models/good","job":"session-1","rank":16,"format":"qwen"}' > "$folder/model.json";;
 esac
 `);
 chmodSync(join(DATA, 'uv'), 0o755);
@@ -23,7 +23,7 @@ async function until(look: () => boolean) { for (let i = 0; i < 200; i++) { if (
 
 sets.createDataset('rows', 'table', 'Rows');
 await sets.addRows('rows', [{ data: { q: 'one', a: '1', split: 'train' }, sources: [] }, { data: { q: 'two', a: '2', split: 'test' }, sources: [] }]);
-const prepare = (name: string, where: 'fireworks' | 'together' | 'tinker', base_model: string) => training.prepare({ name, where, dataset: 'rows', base_model, prompt_column: 'q', answer_column: 'a', settings: { max_steps: 3, learning_rate: 1e-4, batch_size: 8, seq_len: 512 } });
+const prepare = (name: string, where: 'fireworks' | 'together' | 'tinker', base_model: string) => training.prepare({ name, where, dataset: 'rows', base_model, prompt_column: 'q', answer_column: 'a', system_prompt: 'Count.', settings: { max_steps: 3, learning_rate: 1e-4, batch_size: 8, seq_len: 512 } });
 
 void test('the question names the most it can cost, and the trained model is found', async () => {
   prepare('good', 'fireworks', 'Qwen/Qwen4-35B-A3B');
@@ -31,6 +31,13 @@ void test('the question names the most it can cost, and the trained model is fou
   await training.start('good');
   await until(() => training.getRun('good').status === 'trained');
   assert.equal(training.getRun('good').provider_run, 'accounts/me/models/good');
+  assert.deepEqual(training.getRun('good').made, {
+    name: 'accounts/me/models/good', base: 'accounts/fireworks/models/qwen4-35b-a3b', lora: { rank: 16 }, format: 'qwen', system: 'Count.',
+    trainings: [{
+      run: 'good', where: 'fireworks', job: 'session-1', dataset: 'rows', version: { id: sets.datasetVersions('rows')[0].id, number: 2 }, examples: 1,
+      settings: { max_steps: 3, learning_rate: 1e-4, batch_size: 8, seq_len: 512 }, finished: training.getRun('good').finished, programs: [...hosted.NEEDS.fireworks],
+    }],
+  });
   assert.equal(readFileSync(join(DATA, 'runs/good/key.txt'), 'utf8').trim(), 'key-f');
   prepare('free', 'fireworks', 'thinkingmachines/Inkling-2-Small');
   assert.match(await training.question('free'), /costs nothing/);
@@ -45,6 +52,7 @@ void test('a job at Together costs at least $4, and is watched again rather than
   assert.equal(training.getRun('job').status, 'running');
   await training.refresh();
   await until(() => training.getRun('job').status === 'trained');
+  assert.deepEqual([training.getRun('job').made?.name, training.getRun('job').made?.trainings[0]?.job], ['me/job', 'ft-1']);
 });
 void test('a wrong model or a missing key is said, and a broken training says why', async () => {
   prepare('wrong', 'together', 'a/b');

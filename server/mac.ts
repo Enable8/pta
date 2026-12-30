@@ -11,12 +11,12 @@ export const possible = process.platform === 'darwin' && process.arch === 'arm64
 /** What is missing before this computer can train. Null: nothing. */
 export const missing = (): string | null => (!possible ? 'Needs a Mac with an Apple chip' : (process.env.PATH ?? '').split(delimiter).some((p) => existsSync(join(p, 'uv'))) ? null : 'Needs uv: docs.astral.sh/uv');
 export const MODEL = 'mlx-community/Qwen3-4B-Instruct-2507-4bit', REVISION = '50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b';
-export const MOST_TESTS = 50;
+export const MOST_TESTS = 50, NEEDS = ['mlx-lm==0.32.2'];
 
 const HOME = join(DATA, 'models');
 const downloaded = () => existsSync(join(HOME, 'hub', `models--${MODEL.replace('/', '--')}`, 'snapshots', REVISION));
 const { PATH = '', HOME: USER = '' } = process.env, env = { PATH, HOME: USER, HF_HOME: HOME, HF_HUB_DISABLE_TELEMETRY: '1' };
-const args = (...rest: Array<string>) => ['run', '--no-project', '--python', '3.12', '--with', 'mlx-lm==0.32.2', 'python', join(ROOT, 'server/mac.py'), ...rest];
+const args = (...rest: Array<string>) => ['run', '--no-project', '--python', '3.12', ...NEEDS.flatMap((n) => ['--with', n]), 'python', join(ROOT, 'server/mac.py'), ...rest];
 
 export const progressOf = (folder: string) => readJson(join(folder, 'progress.json'), progressShape);
 export const testsOf = (folder: string) => readJson(join(folder, 'tests.json'), testsShape);

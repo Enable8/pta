@@ -13,7 +13,6 @@ import { ChatPage } from './chat.tsx';
 import { DatasetBody, Datasets } from './datasets.tsx';
 import { Deletable } from './deletable.tsx';
 import { Graders } from './graders.tsx';
-import { Import } from './import.tsx';
 import { Icon, Mark } from './icons.tsx';
 import { KeyPage, Providers } from './providers.tsx';
 import { Models, NewChat } from './pages.tsx';
@@ -27,10 +26,10 @@ export const Link = ({ to, className, children, current }: { to: string; classNa
 );
 
 const TABS = [['datasets', 'Datasets', 'data'], ['graders', 'Graders', 'grade'], ['models', 'Models', 'model'], ['connectors', 'Connectors', 'plug'], ['providers', 'Training Providers', 'train'], ['search', 'Search Providers', 'search'], ['sandboxes', 'Sandboxes', 'shell'], ['agents', 'Agents', 'agent'], ['skills', 'Skills', 'sheet'], ['tools', 'Tools', 'tool']] as const;
-const says = ({ state, agents, created }: ChatInfo) => (state === 'asks' ? 'Waiting for you' : state === 'working' ? (agents ? `${count(agents, 'agent')} working` : 'The lead is working') : day(created));
+const says = ({ state, agents, created, training }: ChatInfo) => (state === 'asks' ? 'Waiting for you' : state === 'working' ? (agents ? `${count(agents, 'agent')} working` : 'The lead is working') : training ? 'Training' : day(created));
 const Project = ({ chat, current, onDeleted }: { chat: ChatInfo; current: boolean; onDeleted: () => void }) => (
   <Deletable name={chat.title} path={`/chats/${chat.id}`} question="Delete this project? Its datasets and models stay." onDeleted={onDeleted}>
-    <Link to={`/chats/${chat.id}`} className="chat-entry" current={current}><span className="chat-name">{chat.title}</span><span className={`chat-status is-${chat.state}`}>{chat.state !== 'rests' && <i className={chat.state === 'working' ? 'dot is-on' : 'dot'} />}{says(chat)}</span></Link>
+    <Link to={`/chats/${chat.id}`} className="chat-entry" current={current}><span className="chat-name">{chat.title}</span><span className={`chat-status is-${chat.state}`}>{(chat.state !== 'rests' || chat.training) && <i className={chat.state === 'asks' ? 'dot' : 'dot is-on'} />}{says(chat)}</span></Link>
   </Deletable>
 );
 const LOGINS = { google: 'Google', github: 'GitHub' };
@@ -60,14 +59,14 @@ function App({ name }: { name: string | null }) {
       <nav className="side" aria-label="Main">
         <Link to="/" className="brand"><Mark size={20} />Groundwork</Link>
         <div className="entries"><Link to="/" className="entry" current={!tab}><Icon name="plus" />New project</Link>
-          {TABS.map(([id, name, icon]) => <Link key={id} to={`/${id}`} className="entry" current={tab === id || (tab === 'import' && id === 'datasets')}><Icon name={icon} />{name}</Link>)}</div>
+          {TABS.map(([id, name, icon]) => <Link key={id} to={`/${id}`} className="entry" current={tab === id}><Icon name={icon} />{name}</Link>)}</div>
         {!!chats?.length && <div className="chats"><h2>Projects</h2>{chats.map((c) => <Project key={c.id} chat={c} current={first === c.id} onDeleted={() => { reload(); if (location.pathname === `/chats/${c.id}`) { go('/'); } }} />)}</div>}
         {name !== null && <div className="account"><span>{name}</span><button type="button" className="soft" onClick={() => void send(IN_APP ? '/app/sign-out' : '/auth/sign-out', {}).then(() => location.assign('/'))}>Sign out</button></div>}
       </nav>
       <div className="page">
         {tab === 'chats' && first ? <ChatPage key={first} id={first} info={chats?.find((c) => c.id === first)} />
           : tab === 'datasets' ? (first ? <div className="plain"><DatasetBody key={first} name={first} task={second} onTask={(task) => go(`/datasets/${first}${task ? `/${task}` : ''}`)} onBack={() => go('/datasets')} /></div> : <Datasets />)
-          : tab === 'import' ? <Import /> : tab === 'graders' ? <Graders name={first} /> : tab === 'models' ? <Models /> : tab === 'connectors' ? <Connectors id={first} /> : tab === 'providers' ? <Providers id={first} /> : tab === 'search' ? <KeyPage key="search" path="search" title="Search Providers" /> : tab === 'sandboxes' ? <KeyPage key="sandboxes" path="sandboxes" title="Sandboxes" /> : tab === 'agents' ? <Agents id={first} tab={second} /> : tab === 'skills' ? <Skills id={first} tab={second} /> : tab === 'tools' ? <Tools name={first} /> : <NewChat />}
+          : tab === 'graders' ? <Graders name={first} /> : tab === 'models' ? <Models id={first} /> : tab === 'connectors' ? <Connectors id={first} /> : tab === 'providers' ? <Providers id={first} /> : tab === 'search' ? <KeyPage key="search" path="search" title="Search Providers" /> : tab === 'sandboxes' ? <KeyPage key="sandboxes" path="sandboxes" title="Sandboxes" /> : tab === 'agents' ? <Agents id={first} tab={second} /> : tab === 'skills' ? <Skills id={first} tab={second} /> : tab === 'tools' ? <Tools name={first} /> : <NewChat />}
       </div>
     </div>
   );
