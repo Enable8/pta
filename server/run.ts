@@ -35,8 +35,18 @@ async function trial(task: string, agent: string, jobs: string, signal?: AbortSi
   } catch { return { reward: null, seconds: 0, note: out.slice(-3000) }; }
 }
 
+/** Docker runs out of network addresses when a whole team checks at the same time. */
+const AT_ONCE = 4, queue: Array<() => void> = [];
+let checking = 0;
+async function inLine<T>(work: () => Promise<T>): Promise<T> {
+  // Whoever leaves gives the place to the next one, so it is never free in between.
+  if (checking < AT_ONCE) { checking++; } else { await new Promise<void>((go) => { queue.push(go); }); }
+  try { return await work(); } finally { const next = queue.shift(); if (next) { next(); } else { checking--; } }
+}
+export const checkTask = (dataset: string, task: string, signal?: AbortSignal): Promise<Check> => inLine(() => checkNow(dataset, task, signal));
 /** A task is good when the reference solution earns the full reward and doing nothing does not. */
-export async function checkTask(dataset: string, task: string, signal?: AbortSignal): Promise<Check> {
+async function checkNow(dataset: string, task: string, signal?: AbortSignal): Promise<Check> {
+  signal?.throwIfAborted();
   const ours = !isImported(dataset, task), missing = ours ? missingFiles(dataset, task) : [], at = new Date().toISOString();
   if (missing.length) { return { passed: false, report: `Missing files: ${missing.join(', ')}`, at }; }
   const folder = taskHome(dataset, task), jobs = mkdtempSync(join(tmpdir(), 'harbor-'));

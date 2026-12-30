@@ -64,3 +64,17 @@ void test('files of a task stay in its folder, and none of them can run somethin
   assert.throws(() => sets.draftOf('jobs', files(task)), /sources.json is missing/);
   assert.throws(() => sets.draftOf('jobs', files({ ...task, 'sources.json': '{"three":[]}' })), /"three", which does not exist/);
 });
+void test('builders who save tasks in one dataset at the same time do not undo each other', () => {
+  sets.createDataset('swarm', 'harbor', 'Swarm');
+  const save = (all: Record<string, string>, version: string) => { const at = sets.catchUp('swarm', files(all), version); return sets.draftOf('swarm', at.files).save(NONE, at.version, 'Tasks'); }, names = () => sets.listTasks('swarm').map((t) => t.name);
+  const start = { 'tasks/old/README.md': '# Old', 'tasks/bad/README.md': '# Bad', 'sources.json': '{"old":["https://example.com/0"]}' };
+  save(start, sets.toMount('swarm').version);
+  const { version } = sets.toMount('swarm');
+  assert.match(save({ 'tasks/old/README.md': '# Old', 'tasks/a-1/README.md': '# A', 'sources.json': '{"old":["https://example.com/0"],"a-1":["https://example.com/a"]}' }, version), /1 added \(a-1\).*1 removed \(bad\)/);
+  assert.match(save({ ...start, 'tasks/b-1/README.md': '# B', 'sources.json': '{"old":["https://example.com/0"],"b-1":["https://example.com/b"]}' }, version), /1 added \(b-1\), 0 changed, 0 removed/);
+  assert.deepEqual(names(), ['a-1', 'b-1', 'old'], 'what somebody else removed stays away');
+  assert.deepEqual(['a-1', 'b-1', 'old'].map((t) => sets.readTask('swarm', t).sources[0]), ['https://example.com/a', 'https://example.com/b', 'https://example.com/0']);
+  const before = sets.datasetVersions('swarm').length;
+  assert.throws(() => save({ ...start, 'tasks/a-1/README.md': '# Mine', 'sources.json': '{}' }, version), /Somebody else saved a-1/);
+  assert.equal(sets.datasetVersions('swarm').length, before);
+});

@@ -20,6 +20,7 @@ You build table datasets from the systems the person connected and from public d
   - Whatever a model has to know stands in the prompt of the grader. To tell whether a text sounds like somebody, that is a few other real texts of theirs, copied exactly, in the languages of the benchmark, and from records that are neither in the training nor in the benchmark. Name those records in your report, so that nobody uses them later.
   - Take out personal details there as you do in rows.
   - Try each one on a few real answers and a few wrong ones, and repair it until it tells them apart.
+- Others may add rows to the same dataset at the same time. Touch only your own. When commit_dataset says that the dataset was changed, mount it again, copy only your own rows over from the `.old` folder, and commit.
 - Look at the first rows after each import. Wrong templates are cheap to fix at 10 rows.
 - Run profile_dataset at the end, and repair what it shows.
 

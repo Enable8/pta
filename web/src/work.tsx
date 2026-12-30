@@ -30,7 +30,12 @@ export function phrase({ name, args }: Call, done: boolean): string {
 }
 export const resultsOf = (items: Array<Item>) => new Map(items.flatMap((i) => (i.type === 'result' ? [[i.call, i] as const] : [])));
 
-/** Every piece of work the lead handed out, read from its own conversation. */
+/** Every piece of work that was handed out, by the lead or by a teammate, read from the conversations. */
+export const allJobs = (items: Array<Item>, live: Live, talkOf: (conversation: number) => { items: Array<Item>; live: Live } | undefined): Array<Job> => jobsOf(items, live).flatMap((job) => {
+  const it = job.conversation === null ? undefined : talkOf(job.conversation);
+  return [job, ...(it ? allJobs(it.items, it.live, talkOf) : [])];
+});
+/** What was handed out in one conversation. */
 export function jobsOf(items: Array<Item>, live: Live): Array<Job> {
   const results = resultsOf(items);
   return items.flatMap((i) => (i.type !== 'assistant' ? [] : i.blocks.flatMap((b): Array<Job> => {
@@ -141,13 +146,13 @@ export function Board({ agents, jobs, items, live, sizes, onOpen, onDataset }: {
     </div>
   );
 }
-export function JobView({ job, agent, onBack, onDataset }: { job: Job; agent: Agent | undefined; onBack: () => void; onDataset: (name: string) => void }) {
+export function JobView({ job, agent, card, onBack, onDataset }: { job: Job; agent: Agent | undefined; card: (call: string) => React.ReactNode; onBack: () => void; onDataset: (name: string) => void }) {
   const { items, live } = useConversation(job.conversation);
   return (
     <div className="pane-in" data-who={job.agent}>
       <Back to="The team" onClick={onBack} />
       <header className="title with-status"><div><h2>{job.title}</h2><p>{agent?.name}, {count(stepsIn(items), 'step')}, {spent(live.cost)} at list prices</p></div><Status state={job.state} /></header>
-      <div className="talk is-flat"><Talk items={items} live={live} who={agent?.name ?? ''} onDataset={onDataset} flat />{live.busy && <p className="now"><i className="dot is-on" /><span className="shimmer">{doing(items, live)}</span></p>}{live.note && <p className="error">{live.note}</p>}</div>
+      <div className="talk is-flat"><Talk items={items} live={live} who={agent?.name ?? ''} job={card} onDataset={onDataset} flat />{live.busy && <p className="now"><i className="dot is-on" /><span className="shimmer">{doing(items, live)}</span></p>}{live.note && <p className="error">{live.note}</p>}</div>
     </div>
   );
 }

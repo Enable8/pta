@@ -9,7 +9,7 @@ import { Face, sizeOf } from './map.tsx';
 import { Training, TryIt } from './run.tsx';
 import { STEPS, finishedOf, jobsNow } from './steps.ts';
 import type { StepId } from './steps.ts';
-import { Board, JobRow, JobView, Talk, doing, jobsOf } from './work.tsx';
+import { Board, JobRow, JobView, Talk, allJobs, doing } from './work.tsx';
 
 /** Stays at the end while something is written, unless the person scrolled up. */
 function Scroll({ children, follow, className }: { children: ReactNode; follow: unknown; className: string }) {
@@ -46,12 +46,13 @@ type Beside = { kind: 'team' } | { kind: 'job'; call: string } | { kind: 'step';
 export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined }) {
   const all = useConversations(id), { items, live, ready } = mainOf(all), { data: agents } = useApi('/team', agentsShape);
   const [beside, show] = useState<Beside>({ kind: 'team' }), [error, fail] = useState<string | null>(null), [text, setText] = useState('');
-  const given = useMemo(() => jobsOf(items, live), [items, live]), agent = (which: string) => agents?.find((a) => a.id === which);
+  const given = useMemo(() => allJobs(items, live, (conversation) => all.get(conversation)), [items, live, all]), agent = (which: string) => agents?.find((a) => a.id === which);
   const act = (path: string, body: unknown = {}) => { fail(null); send(`/chats/${id}/${path}`, body).catch((error_: unknown) => fail(messageOf(error_))); };
   const dataset = (name: string) => show({ kind: 'dataset', name });
   const told = useMemo(() => finishedOf(items, (call) => all.get(given.find((j) => j.call === call)?.conversation ?? Number.NaN)?.items ?? []), [items, given, all]), { data: run, error: gone } = useApi(told.run ? `/runs/${told.run}` : null, runDetailsShape, 3000);
   const jobs = useMemo(() => jobsNow(given, run, (conversation) => all.get(conversation)), [given, run, all]), job = beside?.kind === 'job' ? jobs.find((j) => j.call === beside.call) : undefined, working = jobs.filter((j) => j.state === 'working');
   const done = run?.status === 'trained' ? { ...told, training: { result: '', name: run.id } } : told;
+  const card = (call: string) => { const it = jobs.find((j) => j.call === call); return it && <JobRow card job={it} agent={agent(it.agent)} onOpen={() => show({ kind: 'job', call })} />; };
   const pane = useRef<HTMLDivElement>(null), where = JSON.stringify(beside);
   useEffect(() => { pane.current?.scrollTo(0, 0); }, [where]);
   const questions = [{ who: null, agent: undefined, calls: live.calls }, ...jobs.flatMap((j) => (j.conversation === null ? [] : [{ who: agent(j.agent)?.name ?? j.agent, agent: j.agent, calls: all.get(j.conversation)?.live.calls ?? [] }]))]
@@ -73,7 +74,7 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
       <main className="conversation">
         <Scroll className="conversation-scroll" follow={[items, live]}>
           <div className="talk">
-            <Talk items={items} live={live} who="Lead" onDataset={dataset} nameOf={(id) => agent(id)?.name ?? id} job={(call) => { const it = jobs.find((j) => j.call === call); return it && <JobRow card job={it} agent={agent(it.agent)} onOpen={() => show({ kind: 'job', call })} />; }} />
+            <Talk items={items} live={live} who="Lead" onDataset={dataset} nameOf={(id) => agent(id)?.name ?? id} job={card} />
             {questions.map((c) => <section className="card asks" key={c.task} data-who={c.from}>{c.who && <b className="who"><Face />{c.who}</b>}<p className="card-question">{stringIn(c.details, 'question')}</p><div className="buttons"><button type="button" className="btn is-main" onClick={() => act('approve', { task: c.task, yes: true })}>Yes, start it</button><button type="button" className="btn" onClick={() => act('approve', { task: c.task, yes: false })}>No</button></div></section>)}
             {live.note && <p className="error">{live.note}</p>}{error && <p className="error" role="alert">{error}</p>}
           </div>
@@ -96,7 +97,7 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
                 {run && beside.step === 'training' ? <Training run={run} /> : run && beside.step === 'try' ? <TryIt key={run.id} run={run} /> : <p className="text">{done[beside.step]?.result || gone}</p>}</div>
               : beside.kind === 'dataset' ? <>{tab === 'dataset' && files.length > 1 && <div className="tabs is-files">{files.map((name) => <button type="button" key={name} aria-pressed={beside.name === name} onClick={() => dataset(name)}>{name}</button>)}</div>}
                 <DatasetBody key={`${beside.name} ${beside.scores ?? false}`} name={beside.name} scores={beside.scores ?? false} task={beside.task} onTask={(task) => show({ kind: 'dataset', name: beside.name, task })} /></>
-              : job && job.conversation !== null ? <JobView key={job.call} job={job} agent={agent(job.agent)} onBack={() => show({ kind: 'team' })} onDataset={dataset} />
+              : job && job.conversation !== null ? <JobView key={job.call} job={job} agent={agent(job.agent)} card={card} onBack={() => show({ kind: 'team' })} onDataset={dataset} />
               : agents && <Board agents={agents} jobs={jobs} items={items} live={live} sizes={sizes} onOpen={(j) => show({ kind: 'job', call: j.call })} onDataset={dataset} />}
           </div>
         </aside>

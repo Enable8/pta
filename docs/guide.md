@@ -29,7 +29,7 @@ Every connector is an MCP server: that of the vendor or one from [Nango](https:/
 - Press a connector, a search provider or the sandbox to see its log: which agent did what there, and when. It comes from `calls.jsonl` (`server/calls.ts`) and stays when a project is deleted.
 - Agents only read. A login is asked for reading alone where the server names its rights, and agents get only the tools that the server marks as read-only. Nango marks none, so those are named one by one in `connectors.json`.
 - Every tool of a system takes `keep`: then the server writes the items of the answer as records to a volume at Daytona (`server/records.ts`), one for each project, which is deleted with the project. The records that rows and tasks rest on are also saved with the dataset.
-- The lead, the researcher and the two builders can use every connector (`mcp: *` in `agents/`). Other agents get one when it is turned on for them.
+- The lead, the planner, the researcher and the two builders can use every connector (`mcp: *` in `agents/`). Other agents get one when it is turned on for them.
 - With `codemode` an agent writes a script that calls its tools, for example to keep all pages of a list. It runs on this computer in a closed QuickJS sandbox. Tools that ask the person something cannot be called from a script.
 - A server of your own asks before each call, until that is switched off. With signing in, private addresses are refused.
 
@@ -59,7 +59,7 @@ Settings, in the menu and at the top right of the first page, has the wallpapers
 | `docs/` | The mission and the research notes from the first version, and how the public datasets are indexed |
 | `data/` | Everything it writes, as plain files. Not in git |
 
-Each chat is one Pi Durable session. The lead hands work to the others with the tool `delegate`, and each of them works in a conversation of its own, which the panel on the right shows. They work beside the lead, who stays free to talk, and their reports come into the chat by themselves. Work goes on after a crash or a restart.
+Each chat is one Pi Durable session. The lead hands work to the others with the tool `delegate`, and each of them works in a conversation of its own, which the panel on the right shows. They work beside the lead, who stays free to talk, and their reports come into the chat by themselves. The planner hands work on in the same way, to a swarm of builders at once, each with a mission of its own, and waits for them. Tasks that they save in one dataset are put together, and `check_task` runs four at a time. Whoever got work from a teammate cannot hand it on. Work goes on after a crash or a restart.
 
 A dataset is a folder: `rows.jsonl` for a table, or `tasks/<name>/` in the Harbor format. Every row and task names the records it rests on. The folder is also a git repository of its own: each change is a commit, and History on its page shows them.
 
@@ -69,6 +69,6 @@ The search on the page Datasets finds your own datasets and, under Suggested, pu
 
 `server/find.ts` searches the public datasets of Hugging Face, Harbor Hub and Kaggle on this computer, and asks no language model. An index in `data/search` ([LanceDB](https://lancedb.com)) finds a dataset by its words and by its meaning, and what is typed wrong is corrected first. Nothing is imported from Kaggle. `docs/dataset-search.md` says how each hub is read into the index.
 
-With a key on the page Connectors (Exa, Firecrawl, Tavily, Brave Search or Parallel), the lead and the researcher can search the web, after a yes in the chat that names the queries and the price. `server/search.ts` has one entry per provider.
+With a key on the page Connectors (Exa, Firecrawl, Tavily, Brave Search or Parallel), the lead and the planner can search the web, after a yes in the chat that names the queries and the price. `server/search.ts` has one entry per provider.
 
 With a key for it on the page Connectors, every agent has a shell at [Daytona](https://daytona.com) (`server/sandbox.ts`), each in a sandbox of its own. It opens by itself when an agent needs it, without a question. It has internet and the records of the project, but no files or keys of this computer, and Daytona deletes it after an hour. Only the instructions of an agent keep it from sending records elsewhere. `mount_dataset` copies a dataset into the sandbox as a folder, and `commit_dataset` saves what the agent changed there as one version, after checking ids, sources and paths (`server/mount.ts`). What was not committed goes with the sandbox. `import_file` turns a file the dataset builder made there into rows, without a model retyping it. The source of such a row is a public link; only its form is checked, not whether the page exists.

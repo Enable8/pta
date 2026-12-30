@@ -7,9 +7,9 @@
   --line: light-dark(rgb(0 0 0 / .07), rgb(255 255 255 / .07)); --line-2: light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .13));
   --fill: light-dark(rgb(0 0 0 / .035), rgb(255 255 255 / .04)); --fill-2: light-dark(rgb(0 0 0 / .06), rgb(255 255 255 / .07)); --fill-3: light-dark(rgb(0 0 0 / .09), rgb(255 255 255 / .11));
   --act: light-dark(rgb(38 38 38), rgb(240 240 240)); --act-hover: light-dark(#000, #fff); --act-ink: light-dark(#fff, rgb(20 20 20));
-  --you: rgb(245 142 58); --you-ink: light-dark(rgb(156 68 0), rgb(250 168 100)); --you-line: rgb(245 142 58 / .45);
+  --you: rgb(245 142 58); --you-ink: light-dark(rgb(156 68 0), rgb(250 168 100)); --you-line: rgb(245 142 58 / .45); --marker: var(--you);
   --good-ink: light-dark(rgb(0 122 66), rgb(74 206 142)); --bad-ink: light-dark(rgb(196 38 38), rgb(255 128 122));
-  --blue: light-dark(#257de0, #338ced); --teal: light-dark(#00b894, #00a888); --violet: light-dark(#6a4ce2, #9887ef); --pink: #e24d8b; --yellow: #d28e05;
+  --blue: light-dark(#257de0, #338ced); --teal: light-dark(#00b894, #00a888); --violet: light-dark(#6a4ce2, #9887ef); --pink: #e24d8b; --yellow: #d28e05; --orange: #e0662f;
   --shadow: 0 1px 2px light-dark(rgb(0 0 0 / .05), transparent);
   --t-13: 13px/18px var(--font); --t-14: 14px/20px var(--font); --t-15: 15px/24px var(--font); --font: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
 }
@@ -188,7 +188,7 @@ a { color: inherit; text-decoration: none; } b, h1, h2, h3 { font-weight: 500; }
 .pane-in:has(> .map) { container-type: inline-size; } @container (max-width: 500px) { .map { grid-template-columns: 60px 20px minmax(0, 1fr) 36px minmax(0, .6fr); } .map .node { gap: 9px; padding: 0 9px; } .map .node.is-lead { height: 60px; padding: 0; } .map .thing { padding: 6px 9px; } }
 .map b, .map small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--t-13); } .map small { font-size: 12px; line-height: 16px; } .nodes, .things { display: grid; grid-auto-rows: minmax(0, 1fr); align-items: center; height: 100%; min-width: 0; }
 /* Who it is. An agent the person made has no colour of its own and stays grey. */
-[data-who='builder'] { --who: var(--teal); } [data-who='environment'] { --who: var(--violet); } [data-who='researcher'] { --who: var(--pink); } [data-who='reviewer'] { --who: var(--yellow); } [data-who='trainer'] { --who: var(--blue); }
+[data-who='planner'] { --who: var(--orange); } [data-who='builder'] { --who: var(--teal); } [data-who='environment'] { --who: var(--violet); } [data-who='researcher'] { --who: var(--pink); } [data-who='reviewer'] { --who: var(--yellow); } [data-who='trainer'] { --who: var(--blue); }
 .face { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: color-mix(in srgb, var(--who, var(--ink)) 12%, var(--raised)); } .face .bars { width: 18px; height: 16px; } .who { display: flex; align-items: center; gap: 10px; }
 .node { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; height: 48px; padding: 0 12px; border-radius: 10px; background: color-mix(in srgb, var(--who, var(--raised)) 9%, var(--raised)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--who, transparent) 45%, var(--line-2)); } .node > span { flex: 1; min-width: 0; } button.node:enabled:hover, button.thing:hover { box-shadow: 0 0 0 1px var(--ink-3); } .node.is-lead { flex-direction: column; justify-content: center; gap: 5px; height: 72px; padding: 0; border-radius: 50%; }
 .thing { width: 100%; min-width: 0; padding: 6px 14px; border-radius: 22px; text-align: center; box-shadow: 0 0 0 1px var(--line-2); } .thing.is-on { box-shadow: 0 0 0 1px var(--ink); } .node.is-asks { box-shadow: 0 0 0 1px var(--you-line); } .node.is-asks small { color: var(--you-ink); } .node.is-failed small { color: var(--bad-ink); }

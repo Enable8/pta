@@ -3,7 +3,7 @@ import type { ConversationId, ToolExecutionResult, ToolRegistration } from '@ear
 import { arr, bool, compile, int, map, num, obj, oneOf, opt, str, unknown, unsafe } from '@earendil-works/pi-schema';
 import { CodemodeSandbox } from '@earendil-works/pi-codemode';
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode';
-import { columnsOf, createDataset, draftOf, getDataset, importDataset, importLines, importRecords, listDatasets, listTasks, partsOf, profile, readRows, ready, recordsIn, split, toMount } from './datasets.ts';
+import { catchUp, columnsOf, createDataset, draftOf, getDataset, importDataset, importLines, importRecords, listDatasets, listTasks, partsOf, profile, readRows, ready, recordsIn, split, toMount } from './datasets.ts';
 import { folderOf, putFolder, takeFolder } from './mount.ts';
 import { searchDatasets } from './find.ts';
 import { checkTask } from './run.ts';
@@ -40,7 +40,7 @@ type Api = Parameters<ToolRegistration['execute']>[1];
 type Ctx = Parameters<ToolRegistration['execute']>[2];
 
 /** Which agent works in a conversation. Without a name it is the one the chat belongs to. */
-export const RoleDoc = defineDoc<{ agent: string | null }>({ kind: 'groundwork.agent', version: 1, scope: 'conversation', history: 'latest', fork: 'initial', initial: () => ({ agent: null }), checkpointWhen: () => false });
+export const RoleDoc = defineDoc<{ agent: string | null; /** Handed out by a teammate, not by the lead. */ helps?: boolean }>({ kind: 'groundwork.agent', version: 1, scope: 'conversation', history: 'latest', fork: 'initial', initial: () => ({ agent: null }), checkpointWhen: () => false });
 
 /** The project that a conversation belongs to: the id of its chat. */
 export const ProjectDoc = defineDoc<{ chat: string | null }>({ kind: 'groundwork.project', version: 1, scope: 'conversation', history: 'latest', fork: 'initial', initial: () => ({ chat: null }), checkpointWhen: () => false });
@@ -82,16 +82,38 @@ const Job = defineTask<{ call: string; agent: string; title: string; task: strin
     }, context);
   },
 });
+/** Work that a teammate hands out. Nobody talks with a teammate meanwhile, so the call waits and gives back the report. */
+async function waitFor(role: Role, title: string, task: string, api: Api, context: Ctx) {
+  const conversation = await api.commit(async (tx) => {
+    // A rerun after a crash finds the work that it handed out.
+    const there = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
+    if (there) { return there.id; }
+    const { id } = await tx.createConversation({ ownership: { kind: 'task', taskId: api.taskId } });
+    await configure(tx, id, setup(role));
+    Object.assign(await tx.doc(RoleDoc, id), { agent: role.id, helps: true });
+    (await tx.doc(ProjectDoc, id)).chat = (await tx.doc(ProjectDoc, api.conversationId)).chat;
+    return id;
+  }, context), details = { conversation, agent: role.id, title };
+  await api.details(details, context);
+  const theirs = await api.conversation(conversation, context);
+  if (!theirs) { throw new Error(`The conversation with ${role.name} is gone.`); }
+  const settled = await (await theirs.submit({ type: 'input', content: task, requestId: `delegate:${api.taskId}` }, context)).wait(context);
+  const answer = settled.status === 'done' && settled.type === 'input' ? (await api.commit((tx) => tx.entry(AssistantEntry, settled.answer), context))?.model?.[0] : undefined;
+  const said = answer?.role === 'assistant' ? answer.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('') : '';
+  return { ...say(said || `${role.name} did not finish: ${settled.status === 'unanswered' ? settled.reason : 'there is no answer'}. What was saved so far is kept.`), details };
+}
 const delegate = defineTool({
   name: 'delegate', callers,
-  description: 'Give a teammate a self-contained piece of work. They see only what you write here. They start at once and work beside you, and their report comes into this chat as a message when they are done. Call it several times in one turn to let teammates work at the same time.',
+  description: 'Give a teammate a self-contained piece of work. They see only what you write here. They start at once. For the lead they work beside the chat, and their report comes into it as a message. Anybody else gets the report as the answer of this call. Call it several times in one turn to let teammates work at the same time.',
   parameters: obj({ agent: str({ description: 'Id of the teammate' }), title: str({ description: 'What it is, in at most six words' }), task: str({ description: 'Everything they need: goal, dataset name, columns, what to report back' }) }),
   replay: 'safe',
   async execute({ agent, title, task }, api, context) {
     const role = roster().find((r) => r.id === agent && r.id !== LEAD.id);
     if (!role) { throw new Error(`There is no teammate "${agent}".`); }
+    const me = await api.commit(async (tx) => { const { agent: id, helps } = await tx.doc(RoleDoc, api.conversationId); return { id, helps }; }, context);
     // Otherwise teammates could hand work around in a circle.
-    if (await api.commit(async (tx) => (await tx.doc(RoleDoc, api.conversationId)).agent, context) !== null) { throw new Error('Work was handed to you, so do it yourself.'); }
+    if (me.helps || me.id === role.id) { throw new Error('Work was handed to you, so do it yourself.'); }
+    if (me.id !== null) { return waitFor(role, title, task, api, context); }
     const conversation = await api.commit(async (tx) => {
       const jobs = await tx.doc(JobsDoc, api.conversationId), call = api.callId;
       // A rerun after a crash finds the work that it handed out.
@@ -271,12 +293,16 @@ const commitTool = defineTool({
     const sandbox = await sandboxOf(api, context), version = await api.commit(async (tx) => (await tx.doc(SandboxDoc, api.conversationId)).mounts?.[dataset], context), what = message.replaceAll(/\s+/g, ' ').trim().slice(0, 200);
     if (!sandbox || version === undefined) { throw new Error(`"${dataset}" is not mounted in an open sandbox. Use mount_dataset first.`); }
     if (!what) { throw new Error('Say in `message` what changed.'); }
-    const draft = draftOf(dataset, await takeFolder(sandbox, dataset, partsOf(dataset))), said = draft.save(await recordsFor(api, context, dataset, draft.sources), version, what);
+    const taken = await takeFolder(sandbox, dataset, partsOf(dataset));
+    let at = catchUp(dataset, taken, version), draft = draftOf(dataset, at.files), records = await recordsFor(api, context, dataset, draft.sources);
+    // Somebody may have saved while the records were read.
+    for (let next = catchUp(dataset, taken, version); next.version !== at.version; next = catchUp(dataset, taken, version)) { at = next; draft = draftOf(dataset, at.files); records = await recordsFor(api, context, dataset, draft.sources); }
+    const said = draft.save(records, at.version, what), joined = at.version !== version;
     // New rows got their ids. Until the folder has them, the next commit is refused.
     const { files, version: now } = toMount(dataset), rows = files.get('rows.jsonl');
-    if (rows) { await putFile(sandbox, `${folderOf(dataset)}/rows.jsonl`, rows.toString('utf8')); }
+    if (rows) { await putFile(sandbox, `${folderOf(dataset)}/rows.jsonl`, rows.toString('utf8')); } else if (joined) { await putFolder(sandbox, dataset, files); }
     await mountedAs(api, context, dataset, now);
-    return { ...say(said), details: { dataset } };
+    return { ...say(`${said}${joined ? ' Others saved tasks in the meantime. The folder is new and has them too.' : ''}`), details: { dataset } };
   },
 });
 

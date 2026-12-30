@@ -33,11 +33,15 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   return <svg className="icon" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{PATHS[name]}</svg>;
 }
 
-/** The mark, as drawn in designs/logos/pta.svg. */
+/** The mark: six cases, one of them waiting for you. */
 export function Mark({ size = 24 }: { size?: number }) {
   return (
-    <svg className="mark-logo" width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
-      <path d="M4.8 23V9.8a7.7 7.7 0 1 1 7.7 7.7" stroke="currentColor" strokeWidth="3.6" /><circle cx="12.5" cy="9.8" r="2.7" fill="#f2600c" />
+    <svg className="mark-logo" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <g fill="currentColor">
+        <rect x="2" y="3" width="5" height="8" rx="1" opacity=".42" /><rect x="9.5" y="3" width="5" height="8" rx="1" /><rect x="17" y="3" width="5" height="8" rx="1" opacity=".42" />
+        <rect x="2" y="13" width="5" height="8" rx="1" /><rect x="9.5" y="13" width="5" height="8" rx="1" />
+      </g>
+      <rect x="17" y="13" width="5" height="8" rx="1" fill="var(--marker)" />
     </svg>
   );
 }

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { read, rowShape } from './shapes.ts';
@@ -38,6 +39,10 @@ export function textAt(folder: string, id: string, path: string): string | null 
   known(folder, id, path);
   return git(folder, 'ls-tree', '--name-only', id, '--', path).trim() ? git(folder, 'show', `${id}:${path}`) : null;
 }
+
+/** Every file of one version, with the hash that git has for its content. */
+export const treeAt = (folder: string, id: string): Map<string, string> => new Map(git(folder, 'ls-tree', '-r', '-z', id).split('\0').filter(Boolean).map((line) => { const [about, path] = line.split('\t'); return [path, about.split(' ')[2]]; }));
+export const hashOf = (data: Buffer): string => createHash('sha1').update(`blob ${data.length}\0`).update(data).digest('hex');
 
 const rowsAt = (folder: string, commit: string): Map<string, Row> => {
   let text = '';

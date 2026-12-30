@@ -70,8 +70,10 @@ async function stateOf(chat: Chat): Promise<ChatInfo> {
     const { harness, root } = await openChat(chat.id), live = await harness.snapshot(LiveDoc, root.id, context), calls = (live?.tools ?? []).filter((t) => t.status !== 'done');
     const jobs = Object.values(await harness.snapshot(JobsDoc, root.id, context) ?? {}).filter((j) => j.state === 'working');
     // A teammate asks in a conversation of its own.
-    const theirs = await Promise.all(jobs.map(async (j) => (await harness.snapshot(LiveDoc, j.conversation, context))?.tools ?? []));
-    return { ...chat, state: [...calls, ...theirs.flat()].some((t) => t.status === 'sleeping') ? 'asks' : live?.run || jobs.length ? 'working' : 'rests', agents: jobs.length };
+    const callsIn = async (conversation: ConversationId) => ((await harness.snapshot(LiveDoc, conversation, context))?.tools ?? []).filter((t) => t.status !== 'done');
+    const theirs = (await Promise.all(jobs.map((j) => callsIn(j.conversation)))).flat(), handed = theirs.flatMap((t) => { const made = t.name === 'delegate' ? numberIn(t.details, 'conversation') : undefined; return made !== undefined && isConversation(made) ? [made] : []; });
+    const helpers = (await Promise.all(handed.map(callsIn))).flat();
+    return { ...chat, state: [...calls, ...theirs, ...helpers].some((t) => t.status === 'sleeping') ? 'asks' : live?.run || jobs.length ? 'working' : 'rests', agents: jobs.length + handed.length };
   } catch { return { ...chat, state: 'rests', agents: 0 }; }
 }
 /** For the menu: what each chat is doing now, and how many of the team work for it. */
@@ -171,7 +173,6 @@ export async function followAll(id: string, push: (update: Update & { conversati
     if (ended || stops.has(conversation)) { return; }
     const stop = follow(id, conversation, async (update) => {
       await push({ ...update, conversation });
-      if (conversation !== null) { return; }
       for (const { details } of [...update.items.filter((i) => i.type === 'result'), ...update.live.calls]) {
         const made = numberIn(details, 'conversation');
         if (made !== undefined) { add(made); }

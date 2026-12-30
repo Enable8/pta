@@ -9,7 +9,7 @@ import { folderOf } from './mount.ts';
 import type { Files } from './mount.ts';
 import { aboutTaskShape, anObject, checksShape, datasetShape, fieldAt, keptRecordShape, rowShape, stringLists } from './shapes.ts';
 import type { Changes, Check, Dataset, Hub, JsonObject, Kind, RecordRow, Row, Spread, Task, TaskPage, Version } from './shapes.ts';
-import { changesIn, keep, versionsOf } from './versions.ts';
+import { changesIn, hashOf, keep, textAt, treeAt, versionsOf } from './versions.ts';
 import { everyone, mine } from './who.ts';
 
 const HOME = () => mine('datasets');
@@ -292,6 +292,22 @@ export function toMount(name: string): { files: Files; version: string; left: nu
   }
   if (left && !from) { throw new Error(`"${name}" is larger than ${MOST_BYTES / 1_000_000} MB, so it cannot be mounted.`); }
   return { files, version, left };
+}
+/** What each task is, as one text to compare. */
+const printsOf = (tree: ReadonlyMap<string, string>, sources: Record<string, Array<string>>): Map<string, string> => new Map([...Map.groupBy([...tree].filter(([path]) => path.startsWith('tasks/')), ([path]) => taskOf(path))].map(([task, some]) => [task, JSON.stringify([some.sort(([a], [b]) => (a < b ? -1 : 1)), sources[task] ?? []])]));
+const sourcesIn = (text: string | undefined): Record<string, Array<string>> | null => { try { const it: unknown = JSON.parse(text ?? ''); return stringLists.check(it) ? it : null; } catch { return null; } };
+/** Several builders work on the tasks of one dataset. What others saved since `version` is added to `files`, unless both changed the same task. */
+export function catchUp(name: string, files: Files, version: string): { files: Files; version: string } {
+  const now = versionNow(name), said = sourcesIn(files.get('sources.json')?.toString('utf8'));
+  // What is wrong with the files is said when they are checked.
+  if (now === version || !said || getDataset(name).kind === 'table') { return { files, version }; }
+  const ours = sourcesOf(name), was = printsOf(treeAt(home(name), version), sourcesIn(textAt(home(name), version, 'sources.json') ?? undefined) ?? {}), is = printsOf(treeAt(home(name), now), ours), mine = printsOf(new Map([...files].map(([path, data]) => [path, hashOf(data)])), said);
+  const theirs = new Set([...was.keys(), ...is.keys()].filter((task) => was.get(task) !== is.get(task) && mine.get(task) !== is.get(task))), both = [...theirs].filter((task) => mine.get(task) !== was.get(task));
+  if (both.length) { throw new Error(`Somebody else saved ${both.join(', ')} since you mounted "${name}". Nothing was saved. Give yours another name, or mount it again: what you have now is then in ${folderOf(name)}.old.`); }
+  const next: Files = new Map([...files].filter(([path]) => !theirs.has(taskOf(path)))), sources = Object.fromEntries(Object.entries(said).filter(([task]) => !theirs.has(task)));
+  for (const [path, data] of filesOfTasks(name)) { if (theirs.has(taskOf(path))) { next.set(path, data); } }
+  for (const task of theirs) { if (is.has(task) && ours[task]) { sources[task] = ours[task]; } }
+  return { files: next.set('sources.json', Buffer.from(JSON.stringify(sources))), version: now };
 }
 const isLink = (source: string) => URL.canParse(source) && new URL(source).protocol === 'https:';
 /** Checked, but not saved. `sources` are the records that this dataset does not have yet. */
