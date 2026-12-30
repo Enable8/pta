@@ -7,9 +7,10 @@ import { columnsOf, createDataset, draftOf, getDataset, importDataset, importLin
 import { folderOf, putFolder, takeFolder } from './mount.ts';
 import { searchDatasets } from './find.ts';
 import { checkTask } from './run.ts';
-import { NEVER, happened, noteCall, tally } from './calls.ts';
+import { IN_SANDBOX, NEVER, SANDBOX, happened, noteCall, tally } from './calls.ts';
+import type { Did } from './calls.ts';
 import { askThere, commandOf, customTools, requestOf } from './custom.ts';
-import { codeIn, listGraders, saveGrader } from './graders.ts';
+import { codeIn, isCode, listGraders, saveGrader } from './graders.ts';
 import { resultOf, servers, toolNames } from './mcp.ts';
 import { NOT_OPEN, keepRecords, keepShape, openWithRecords, recordsOf, withKeep } from './records.ts';
 import { LEAD, instructions, library, originOfRole, roles, roster } from './team.ts';
@@ -21,13 +22,15 @@ import { candidates, prepareScores, prepareTrial, score, scoreboard, tryGraders 
 import { fileIn, isOpen, putFile, runIn } from './sandbox.ts';
 import type { Sandbox } from './sandbox.ts';
 import { ENGINE_IDS, chosen, searchWeb } from './search.ts';
-import { anObject, isObject, read, stringIn, question } from './shapes.ts';
+import { anObject, fieldIn, isObject, read, stringIn, question } from './shapes.ts';
 import type { Agent, CustomTool, JobState, JsonObject, JsonValue, ToolRow } from './shapes.ts';
 import { answersOf, file } from './training.ts';
 import { writeJson } from './files.ts';
 import { callTechnique, techniques } from './training-mcp.ts';
 
 const say = (text: string) => ({ output: [{ type: 'text' as const, text }] });
+/** The person said no. The log leaves such a call out (`calls.ts`). */
+const refused = (what: string) => ({ ...say(`The person said no. ${what}`), details: { refused: true } });
 const show = (value: unknown) => say(JSON.stringify(value, null, 1));
 const cut = (value: JsonValue, most: number): JsonValue => (typeof value === 'string' && value.length > most ? `${value.slice(0, most)} [...]` : value);
 const short = (row: JsonObject, most = 400): JsonObject => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, cut(v, most)]));
@@ -220,8 +223,9 @@ const webSearch = defineTool({
       await api.details({ question: `Search the web with ${it.name}? ${some.map((q) => `“${q}”`).join(', ')}. It costs about $${(some.length * it.price).toFixed(3)} at list prices.` }, context);
       return { kind: 'sleep' as const, signals: [Approval.key('answer')] };
     }
-    if (answer.kind !== 'value' || !answer.value.yes) { return say('The person said no. Nothing was searched.'); }
-    return show({ provider: it.name, searches: await searchWeb(it.id, some) });
+    if (answer.kind !== 'value' || !answer.value.yes) { return refused('Nothing was searched.'); }
+    const searches = await searchWeb(it.id, some);
+    return { ...show({ provider: it.name, searches }), details: { searched: searches.map((s): Did => ('error' in s ? { text: s.query, got: s.error.slice(0, 200), ok: false } : { text: s.query, got: `${s.results.length} ${s.results.length === 1 ? 'page' : 'pages'}` })) } };
   },
 });
 
@@ -301,7 +305,7 @@ const scoreModels = defineTool({
       await api.details({ question: plan.question }, context);
       return { kind: 'sleep' as const, signals: [Approval.key('answer')] };
     }
-    if (answer.kind !== 'value' || !answer.value.yes) { return say('The person said no. Nothing was measured.'); }
+    if (answer.kind !== 'value' || !answer.value.yes) { return refused('Nothing was measured.'); }
     return { ...show(await score(plan, codeIn(async () => await sandboxOf(api, context) ?? await newSandbox(api, context)), context.abortSignal)), details: { dataset: order.dataset } };
   },
 });
@@ -328,7 +332,7 @@ const tryGradersTool = defineTool({
       await api.details({ question: asks }, context);
       return { kind: 'sleep' as const, signals: [Approval.key('answer')] };
     }
-    if (answer && (answer.kind !== 'value' || !answer.value.yes)) { return say('The person said no. Nothing was graded.'); }
+    if (answer && (answer.kind !== 'value' || !answer.value.yes)) { return refused('Nothing was graded.'); }
     const grades = await tryGraders(plan, codeIn(async () => await sandboxOf(api, context) ?? await newSandbox(api, context)), context.abortSignal);
     return show(grades.map((by, n) => ({ ...order.texts[n], grades: by })));
   },
@@ -375,7 +379,7 @@ const most = (text: string) => say(text.length > MOST_TEXT ? `${text.slice(0, MO
 async function asking(api: Api, context: Ctx, question: () => string, work: () => Promise<string>) {
   const answer = await api.readSignal(Approval, 'answer', context);
   if (!answer) { await api.details({ question: question() }, context); return { kind: 'sleep' as const, signals: [Approval.key('answer')] }; }
-  if (answer.kind !== 'value' || !answer.value.yes) { return say('The person said no. Nothing was sent and nothing ran.'); }
+  if (answer.kind !== 'value' || !answer.value.yes) { return refused('Nothing was sent and nothing ran.'); }
   return most(await work());
 }
 const keeping = compile(keepShape), forScripts = compile(unsafe<NonNullable<ToolExecutionResult['structuredOutput']>>(unknown()));
@@ -403,7 +407,7 @@ export const ownTools = (): Array<ToolRegistration> => [...customTools().map(({ 
     if (server.ask) {
       const answer = await api.readSignal(Approval, 'answer', context);
       if (!answer) { await api.details({ question: `Use ${tool.name} at ${server.name}? It sends ${JSON.stringify(it)}` }, context); return { kind: 'sleep' as const, signals: [Approval.key('answer')] }; }
-      if (answer.kind !== 'value' || !answer.value.yes) { return { ...say('The person said no. Nothing was sent.'), structuredOutput: null }; }
+      if (answer.kind !== 'value' || !answer.value.yes) { return { ...refused('Nothing was sent.'), structuredOutput: null }; }
     }
     const chat = how && await projectOf(api, context), sandbox = how && await sandboxOf(api, context);
     if (how && (!sandbox || chat === null)) { throw new Error(NOT_OPEN); }
@@ -435,11 +439,26 @@ export function agentPage(role: Role): Agent {
 }
 export const listAgents = (): Array<Agent> => { const them = roster(); return [...them.filter((r) => r.id === LEAD.id), ...them.filter((r) => r.id !== LEAD.id)].map(agentPage); };
 
+const MOST_NOTED = 4000, noted = (text: string) => (text.length > MOST_NOTED ? `${text.slice(0, MOST_NOTED)} [...]` : text);
+const inWords = (args: JsonObject) => noted(Object.entries(args).map(([name, value]) => `${name}: ${typeof value === 'string' ? value : JSON.stringify(value)}`).join(', '));
+const searchedShape = compile(arr(obj({ text: str(), got: opt(str()), ok: opt(bool()) })));
+/** What a call did at a system, a search provider or in the sandbox, for the log on the page Connectors. */
+function usedBy(name: string, args: JsonObject, { output, details }: ToolExecutionResult): { on?: string; did?: Array<Did> } | null {
+  if (name.startsWith('mcp__') && !isBuiltIn(name)) { const { keep: _, ...sent } = args; return { did: [{ text: inWords(sent) }] }; }
+  const searched = fieldIn(details, 'searched');
+  if (name === 'web_search') { return searchedShape.check(searched) ? { on: `search/${stringIn(args, 'provider')}`, did: searched } : null; }
+  const asked = fieldIn(args, 'graders'), scripts = Array.isArray(asked) ? listGraders().filter((g) => isCode(g) && asked.includes(g.name)).map((g) => g.name) : [];
+  if (scripts.length) { return { on: SANDBOX, did: [{ text: scripts.join(', ') }] }; }
+  if (!IN_SANDBOX.includes(name) && !customTools().some(({ tool }) => tool.kind !== 'http' && tool.name === name)) { return null; }
+  // A command that fails is no failed call: its first line says how it ended (sandbox.ts).
+  const said = output?.[0], end = said?.type === 'text' ? /^(?:Exit code \w+|Still running|Stopped after [\d.]+ seconds)$/m.exec(said.text.split('\n')[0])?.[0] : undefined;
+  return { on: SANDBOX, did: [{ text: name === 'shell' ? noted(stringIn(args, 'command') ?? '') : inWords(args), ...(end === undefined ? null : { got: end }) }] };
+}
 /** Notes each call, and tells the triggers. A chat that a trigger started tells them nothing, so they cannot go in a circle. */
 export const callsOf = (chat: string, agent: () => string, tells: boolean) => defineExtension({ name: 'groundwork-calls', hooks: [hook(ToolTask, {
   async afterTool(call, result, api, context) {
     const ok = result.isError !== true, theirs = (await api.snapshot(RoleDoc, api.conversationId, context))?.agent ?? agent(), named = stringIn(call.arguments, 'skill'), dataset = stringIn(call.arguments, 'name');
-    noteCall({ tool: call.name, agent: theirs, chat, ok, ...(call.name === 'read_skill' && named !== undefined ? { skill: named } : null) });
+    noteCall({ tool: call.name, agent: theirs, chat, ok, ...(call.name === 'read_skill' && named !== undefined ? { skill: named } : null), ...(fieldIn(result.details, 'refused') === true ? { refused: true } : usedBy(call.name, given(call.arguments), result)) });
     if (!tells) { return undefined; }
     happened({ on: 'call', tool: call.name, note: `The agent ${theirs} called ${call.name}${ok ? '' : ', and it failed'}.` });
     if (ok && call.name === 'finish_step' && stringIn(call.arguments, 'step') === 'dataset') { happened({ on: 'dataset', note: `The dataset ${dataset} is finished.` }); }

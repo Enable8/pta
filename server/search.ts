@@ -47,7 +47,7 @@ export const disconnectEngine = (id: string): void => removeKey(engine(id).id);
 
 export function chosen(id: string): { id: string; name: string; price: number } {
   const it = engine(id), others = ENGINES.flatMap((e) => (keyFor(e) ? [e.id] : []));
-  if (!keyFor(it)) { throw new Error(`${it.name} is not connected. ${others.length ? `Connected: ${others.join(', ')}.` : 'No search provider is. The person can connect one on the page Search Providers.'}`); }
+  if (!keyFor(it)) { throw new Error(`${it.name} is not connected. ${others.length ? `Connected: ${others.join(', ')}.` : 'No search provider is. The person can connect one on the page Connectors.'}`); }
   return it;
 }
 interface Found { title: string; url: string; date?: string; text: string }

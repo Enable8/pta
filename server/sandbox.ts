@@ -24,7 +24,7 @@ export function disconnectSandbox(id: string): void { known(id); removeKey(DAYTO
 
 function keyNow(): string {
   const key = keyFor(DAYTONA);
-  if (!key) { throw new Error('Daytona is not connected. The person can connect it on the page Sandboxes.'); }
+  if (!key) { throw new Error('Daytona is not connected. The person can connect it on the page Connectors.'); }
   return key;
 }
 

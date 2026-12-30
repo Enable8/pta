@@ -21,7 +21,7 @@ void test('an empty search tells a right key from a wrong one, also at Brave, wh
   status = 500;
   await assert.rejects(connectEngine('exa', 'secret'), /not saved/);
   assert.deepEqual(connected(), []);
-  assert.throws(() => chosen('exa'), /Search Providers/);
+  assert.throws(() => chosen('exa'), /on the page Connectors/);
   status = 422; body = '{"error":{"code":"VALIDATION"}}';
   await connectEngine('brave', 'secret');
   assert.deepEqual(connected(), ['brave']);

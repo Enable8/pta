@@ -76,6 +76,8 @@ a { color: inherit; text-decoration: none; } b, h1, h2, h3 { font-weight: 500; }
 .connectors form input { width: 100%; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink); font: var(--t-14); outline: none; } .connectors form input:focus { box-shadow: inset 0 0 0 1px var(--ink-3); }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
+.connectors .is-price { white-space: normal; } .log-line { align-items: flex-start; } .log-line code { font: 12px/18px ui-monospace, monospace; color: var(--ink-2); white-space: pre-wrap; } .log-line .error { font: var(--t-13); } .log-line .row-end { text-align: right; }
+
 /* datasets of others */
 .find { display: grid; gap: 10px; justify-items: start; } .find input { width: 100%; height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-2); color: inherit; font: var(--t-14); outline: none; } .find input:focus { box-shadow: inset 0 0 0 1px var(--ink-3); }
 .connectors li > div { align-content: start; } .connectors b { overflow-wrap: anywhere; } .connectors .choose { margin: 4px 0 0 -8px; justify-self: start; max-width: 100%; } .connectors .choose select { max-width: 100%; } .whole::after { content: ''; position: absolute; inset: 0; border-radius: 12px; } .whole:focus-visible { outline: none; } .whole:focus-visible::after { outline: 2px solid var(--ink-3); } .connectors .choose { position: relative; z-index: 1; } a.btn { display: inline-flex; align-items: center; } a.btn:hover { background: var(--fill-2); }

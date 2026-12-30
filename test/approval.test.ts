@@ -24,7 +24,7 @@ esac
 chmodSync(join(DATA, 'uvx'), 0o755);
 Object.assign(process.env, { DATA_DIR: DATA, PRIME_API_KEY: 'test', PATH: `${DATA}:${process.env.PATH}` });
 
-const { LEAD, team } = await import('../server/team.ts'), chats = await import('../server/chats.ts'), { models } = await import('../server/models.ts');
+const { LEAD, team } = await import('../server/team.ts'), chats = await import('../server/chats.ts'), { models } = await import('../server/models.ts'), { logOf } = await import('../server/calls.ts');
 const sets = await import('../server/datasets.ts'), training = await import('../server/training.ts');
 const faux = fauxProvider();
 models.setProvider(faux.provider);
@@ -115,6 +115,7 @@ void test('the web is searched only after a yes, and the question names the quer
     await chats.approve(chat.id, call.task!, yes);
     await until(() => seen.at(-1)?.live.busy === false);
     assert.equal(sent.length, yes ? 2 : 0);
+    assert.deepEqual(logOf('search/exa', 0).rows.map((r) => [r.agent, r.text, r.got, r.ok]), yes ? [['lead', 'rye', '0 pages', true], ['lead', 'sourdough', '0 pages', true]] : [], 'the log has what was searched, and nothing after a no');
     await stop();
   }
 });
@@ -148,6 +149,8 @@ void test('a sandbox opens without a question, runs the next commands too, and a
   await chats.send(chat.id, 'Again');
   await until(() => opened() === 2 && seen.at(-1)?.live.busy === false);
   assert.ok(!seen.some((u) => u.live.calls.some((c) => c.status === 'sleeping')), 'nobody is asked');
+  // The last one never ran: here the new sandbox is gone as well.
+  assert.deepEqual(Object.fromEntries(logOf('sandboxes/daytona', 0).rows.map((r) => [r.text, [r.tool, r.ok, r.got]])), { one: ['shell', true, 'Exit code 0'], two: ['shell', true, 'Exit code 0'], too: ['shell', true, 'Exit code 0'], three: ['shell', false, undefined] });
   await stop();
 });
 const line = (n: number) => JSON.stringify({ url: `https://github.com/a/b/commit/${n}`, diff: `+ "${n}"\n`, label: 'harmless' });

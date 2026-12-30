@@ -89,6 +89,11 @@ export type McpServer = Static<typeof mcpPage>;
 export const mcpShape = compile(arr(mcpPage));
 export const mcpEditShape = compile(obj({ connector: opt(str()), client_id: opt(str()), client_secret: opt(str()), name: opt(str()), url: opt(str()), header: opt(str()), key: opt(str()), ask: opt(bool()) }));
 
+/** What the agents did at a connector. `text`: what was sent there, such as a query or a command. `got`: what came of it, in a few words. */
+const log = obj({ total: num(), rows: arr(obj({ at: str(), agent: str(), tool: str(), text: str(), got: opt(str()), ok: bool() }, open)) }, open);
+export type Log = Static<typeof log>;
+export const logShape = compile(log);
+
 /** Starts an agent without a message from the person. `one`: always in the same project, one run after the other. `new`: a project each time. */
 const triggerEdit = { on: oneOf(['schedule', 'project', 'dataset', 'training', 'call']), minutes: num(), tools: arr(str()), message: str(), where: oneOf(['one', 'new']), enabled: bool() };
 const trigger = obj({ ...triggerEdit, id: str(), agent: str(), last: nullable(str()), chat: nullable(str()) }, open);

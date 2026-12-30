@@ -31,7 +31,7 @@ Object.assign(process.env, { DATA_DIR: DATA, DAYTONA_API_KEY: 'test' });
 for (const name of ['GOOGLE_CLIENT_ID', 'GITHUB_CLIENT_ID']) { delete process.env[name]; }
 
 const team = await import('../server/team.ts'), chats = await import('../server/chats.ts'), tools = await import('../server/tools.ts'), custom = await import('../server/custom.ts'), mcp = await import('../server/mcp.ts'), triggers = await import('../server/triggers.ts');
-const { models } = await import('../server/models.ts'), { checkAddress } = await import('../server/address.ts');
+const { models } = await import('../server/models.ts'), { logOf } = await import('../server/calls.ts'), { checkAddress } = await import('../server/address.ts');
 const faux = fauxProvider();
 models.setProvider(faux.provider);
 team.LEAD.model = 'faux/faux-1';
@@ -159,6 +159,8 @@ void test('the tools of an MCP server reach the agents that read every system un
   const yes = await asks(name, { text: 'salt' });
   assert.match(await yes.answer(true), /Found: salt/);
   assert.deepEqual(said, [{ text: 'salt' }]);
+  const { total, rows: [line] } = logOf(`mcp/${it.id}`, 0);
+  assert.deepEqual([total, line.agent, line.tool, line.text, line.ok], [1, 'lead', 'find_note', 'text: salt', true], 'what was refused is not in the log');
   await assert.rejects(mcp.editMcp(it.id, { url: 'https://other.example.com' }), /Give its key too/);
   assert.equal((await mcp.refreshMcp(it.id)).error, null);
 });
