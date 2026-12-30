@@ -1,0 +1,13 @@
+.world{--sky:linear-gradient(#abdafa,#d6effe 34%,#fff4d8 64%,#ffba82 84%);color:#112f49}
+.world.night{--sky:radial-gradient(ellipse at 18% 105%,#128e91,transparent 50%),linear-gradient(#08142b,#102a47 60%,#104563);color:#fff8ea}
+.world .field{color:var(--ink)}
+.night .field{box-shadow:0 0 0 1px #94e3f6,0 6px 32px #010c2144}
+.night .picks button{background:#eef7fc}
+@media(max-width:760px){
+  .scenery{min-height:225px}
+  .intro{padding-top:24px}
+  .picks{gap:6px}
+  .picks button{font-size:13px;padding:5px 10px;min-height:32px}
+  .apps{gap:7px 13px;margin-top:12px}
+}
+@media(prefers-reduced-motion:reduce){.world *{transition:none!important}}
