@@ -44,7 +44,8 @@ export interface Judging { marks: Marks | undefined; mark: (marks: Marks) => voi
 const SMALL = 20;
 /** The buttons stand at the foot of the pane, so the pane must not jump to where the line would be without that. */
 const focusQuietly = (it: HTMLInputElement | null) => it?.focus({ preventScroll: true });
-const short = (text: string) => text.length <= 60 && !text.includes('\n'), long = (text: string) => text.length > 700 || text.split('\n').length > 9;
+/** A long text shows nine lines until it is asked for. It counts as long only when that hides more than a line or two. */
+const short = (text: string) => text.length <= 60 && !text.includes('\n'), long = (text: string) => text.length > 900 || text.split('\n').length > 12;
 
 /** A dataset as it lies beside a conversation, and on a page of its own. */
 export function DatasetBody({ name, task, scores = false, onTask, onBack, judging }: { name: string; /** Opens on the scoreboard. */ scores?: boolean; task: string | undefined; onTask: (task: string | undefined) => void; onBack?: () => void; judging?: Judging }) {
@@ -67,7 +68,7 @@ export function DatasetBody({ name, task, scores = false, onTask, onBack, judgin
     const wrong = marks.wrong[row.id], last = at === rows.length - 1, bad = Object.keys(marks.wrong).length, { [row.id]: _, ...others } = marks.wrong;
     const previous = <button type="button" className="btn" disabled={at === 0} onClick={() => show(rows[at - 1].id)}>Previous</button>, where = <span className="soft">{offset + at + 1} of {total.toLocaleString('en-US')}</span>;
     return (
-      <div className="pane-in" ref={card}>
+      <div className="pane-in is-row" ref={card}>
         <Back to={judging ? `All rows of ${name}` : 'All rows'} onClick={() => show(null)} />
         <article className="card case">
           <header><b>Row {row.id.slice(1)}</b><span className="soft">{row.sources.length ? <>From {row.sources.map((s, n) => <Fragment key={s}>{n > 0 && ', '}{s.startsWith('https://') ? <a href={s} target="_blank" rel="noreferrer">{s}</a> : s}</Fragment>)}</> : 'No record behind it'}</span></header>
@@ -75,13 +76,13 @@ export function DatasetBody({ name, task, scores = false, onTask, onBack, judgin
           {parts.map((c) => { const text = cell(row[c]), cut = c !== 'answer' && full !== row.id && long(text); return <section key={c}><h3>{c}</h3><div className={cut ? 'value is-cut' : 'value'}>{text}</div>{cut && <button type="button" className="link" onClick={() => unfold(row.id)}>Show all</button>}</section>; })}
         </article>
         {judging ? (
-          <div className="judge">
+          <div className="row-foot judge">
             {wrong !== undefined && <input className="note" ref={focusQuietly} aria-label="What is wrong" placeholder="What is wrong? You can leave this empty." value={wrong} onChange={(e) => judging.mark({ ...marks, wrong: { ...marks.wrong, [row.id]: e.target.value } })} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !last) { show(rows[at + 1].id); } }} />}
             <div className="pager"><div>{previous}{where}</div>
               <div><button type="button" className="btn is-not" aria-pressed={wrong !== undefined} onClick={() => judging.mark({ ...marks, wrong: wrong === undefined ? { ...marks.wrong, [row.id]: '' } : others })}>Not right</button><button type="button" className={last ? 'btn' : 'btn is-main'} disabled={last} onClick={() => show(rows[at + 1].id)}>Next</button></div></div>
             <div className="sum"><span>{marks.seen.length.toLocaleString('en-US')} of {total.toLocaleString('en-US')} looked at{bad > 0 && `, ${bad} not right`}</span><button type="button" className={last ? 'btn is-main' : 'btn'} onClick={() => judging.tell(tellOf(name, total, marks))}>Put it in the chat</button></div>
           </div>
-        ) : <div className="pager">{previous}{where}<button type="button" className="btn" disabled={last} onClick={() => show(rows[at + 1].id)}>Next</button></div>}
+        ) : <div className="row-foot"><div className="pager">{previous}{where}<button type="button" className="btn" disabled={last} onClick={() => show(rows[at + 1].id)}>Next</button></div></div>}
       </div>
     );
   }
