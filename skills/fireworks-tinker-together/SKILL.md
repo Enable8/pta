@@ -76,4 +76,4 @@ Every step sees other tasks, so its reward jumps. Most failed tries ended at the
 - In agent_rl the tasks run in Docker on this computer, four containers at a time. What the tasks say and what their commands print goes to the provider.
 - A free model at Fireworks waits in a queue at every call. A step of sft took half a minute to 4 minutes, a step of rl or opd 1 to 8 minutes, and GLM 5.3 Flash had no free place at all that night.
 - The test rows are answered before and after the training at Fireworks and Tinker. At Together nothing is measured.
-- The trained model stays with the provider. It cannot be asked from here yet, and putting it online costs extra.
+- The trained model stays with the provider. One at Tinker or Fireworks can be asked under Try it, and measured with score_models like the others. Both cost what sampling costs there, and send the questions or rows to the provider. At Tinker that is nothing for the free model. At Fireworks it always costs a little, also for a model that was free to train, and it works for 30 days after the training. One at Together cannot be asked from here yet, and putting it online costs extra.

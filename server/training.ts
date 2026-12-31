@@ -5,7 +5,7 @@ import type { Validator } from '@earendil-works/pi-schema';
 import { happened } from './calls.ts';
 import { answerColumns, datasetVersions, getDataset, listDatasets, listTasks, plain, readRows, readTask, scoresFile, sourcesBehind, taskHome } from './datasets.ts';
 import { folders, readJson, readJsonl, readJsonlText, safeName, toJsonl, write, writeJson } from './files.ts';
-import { HOSTS, NEEDS as THERE, goesOn, isHost, missing as missingThere, modelOf as modelThere, plan, question as hostedQuestion, start as startThere, tested } from './hosted.ts';
+import { ANSWER, HOSTS, NEEDS as THERE, answers as answersThere, ask as askThere, goesOn, isHost, missing as missingThere, modelOf as modelThere, modelsAt, plan, priceOf as priceThere, question as hostedQuestion, start as startThere, tested } from './hosted.ts';
 import type { Host } from './hosted.ts';
 import { keyOf } from './providers.ts';
 import { MODEL, MOST_TESTS, NEEDS as HERE, REVISION, alive, answers, ask as askMac, logOf, missing, progressOf, question as macQuestion, start as startMac, stop as stopMac, testsOf } from './mac.ts';
@@ -70,7 +70,7 @@ function besides(id: string): Array<Line> {
   const it = readJson(file(id, 'tested.json'), testedShape);
   if (!it?.ids.length) { return []; }
   const right = rightOnes(id), of = right.length;
-  return (readJson(scoresFile(it.dataset), scoresShape) ?? []).filter((s) => s.version === it.version && !s.graders && s.model !== `mac/${id}`).flatMap(({ name, cases }) => {
+  return (readJson(scoresFile(it.dataset), scoresShape) ?? []).filter((s) => s.version === it.version && !s.graders && s.model !== modelId(getRun(id))).flatMap(({ name, cases }) => {
     const known = new Map(cases.map((c) => [c.id, c])), mine = it.ids.map((row, n) => { const c = known.get(row); return c && (plain(c.said) === right[n]) === (c.score === 1) ? c.score : null; });
     return mine.includes(null) ? [] : [{ name, right: mine.filter((score) => score === 1).length, of }];
   });
@@ -87,7 +87,7 @@ export function reading(id: string, from = 0, to = Infinity) {
   return { run: id, status: it.status, where: it.where, ...(it.error === null ? null : { error: it.error }), ...(it.made ? { model: it.made } : null), technique: it.settings.technique ?? 'sft', step: last?.step ?? 0, of: it.settings.max_steps, ...(last?.at !== undefined && it.status === 'running' ? { seconds_since_last_step: Math.round(Date.now() / 1000 - last.at) } : null), test_rounds: roundsOf(id), notes: notesOf(id).map(({ step, text }) => ({ step, text })), metrics };
 }
 /** For the page: how far a run is, and what came out. */
-export const detailsOf = (id: string): RunDetails => { const it = getRun(id); return { ...it, ...(it.where !== 'prime' ? { progress: progressOf(file(id, '')), tests: testsOf(file(id, '')) } : { progress: null, tests: null }), points: pointsOf(id).map(({ step, loss, reward }) => ({ step, ...(loss === undefined ? null : { loss }), ...(reward === undefined ? null : { reward }) })), rounds: roundsOf(id), notes: notesOf(id).map(({ step, text }) => ({ step, text })), lines: besides(id) }; };
+export const detailsOf = (id: string): RunDetails => { const it = getRun(id); return { ...it, ...(it.where !== 'prime' ? { progress: progressOf(file(id, '')), tests: testsOf(file(id, '')) } : { progress: null, tests: null }), points: pointsOf(id).map(({ step, loss, reward }) => ({ step, ...(loss === undefined ? null : { loss }), ...(reward === undefined ? null : { reward }) })), rounds: roundsOf(id), notes: notesOf(id).map(({ step, text }) => ({ step, text })), lines: besides(id), asking: ASKED.includes(it.where) && it.status === 'trained' && refused(it) === null ? Math.ceil(2 * mostToAsk(id, [PAGE]) * 100) / 100 : null, refused: it.status === 'trained' ? refused(it) : null }; };
 export function stop(id: string): void {
   const it = getRun(id);
   if (it.where === 'prime' || it.status !== 'running') { throw new Error('This training cannot be stopped from here.'); }
@@ -95,23 +95,53 @@ export function stop(id: string): void {
   stopMac(file(id, ''), Number(it.provider_run));
   save({ ...it, status: 'failed', finished: new Date().toISOString(), error: STOPPED });
 }
-function canBeAsked(id: string): void {
+/** Where a model can be asked from here. */
+const ASKED: ReadonlyArray<Where> = ['mac', 'tinker', 'fireworks'], /** Characters. */ PAGE = 3000;
+/** Fireworks keeps the weights that can be asked for 30 days. */
+function refused({ where, made, finished }: Run): string | null {
+  if (where !== 'fireworks') { return null; }
+  if (!made?.sampler) { return 'It was trained before Groundwork kept what is needed to ask a model at Fireworks.'; }
+  return Date.now() - Date.parse(finished ?? '') > 30 * 86_400_000 ? 'Fireworks lets a model be asked for 30 days after its training, and they are over.' : null;
+}
+/** The trained models that can be asked, and what the scores call one. */
+export const askable = (): Array<Run> => trainedModels().filter((r) => ASKED.includes(r.where) && refused(r) === null);
+export const modelId = ({ where, id }: Run): string => `${where}/${id}`;
+const askedShape = compile(obj({ model: str(), price: obj({ prefill: num(), sample: num() }, open) }, open));
+/** Dollars per million tokens: by the list that was read last, or as it was at the training. */
+export function priceOf(id: string): { prefill: number; sample: number } {
+  const { where } = getRun(id), used = isHost(where) ? readJson(file(id, 'settings.json'), askedShape) : null;
+  return (used && isHost(where) ? priceThere(where, used.model) ?? used.price : null) ?? { prefill: 0, sample: 0 };
+}
+/** Reads the price lists of these models anew. */
+export async function freshPrices(models: ReadonlyArray<string>): Promise<void> {
+  for (const where of new Set(askable().filter((r) => models.includes(modelId(r))).map((r) => r.where))) { if (isHost(where)) { await modelsAt(where); } }
+}
+/** In dollars, for prompts of so many characters. The instructions it was trained with go along with each. */
+export function mostToAsk(id: string, lengths: ReadonlyArray<number>): number {
+  const { prefill, sample } = priceOf(id), system = getRun(id).made?.system?.length ?? 0;
+  return lengths.reduce((sum, length) => sum + ((length + system) / 3 + 60) * prefill + ANSWER * sample, 0) / 1e6;
+}
+function canBeAsked(id: string): Run {
   const it = getRun(id);
-  if (it.where !== 'mac' || it.status !== 'trained') { throw new Error('Only a model that was trained on this Mac can be asked here.'); }
+  if (!ASKED.includes(it.where) || it.status !== 'trained') { throw new Error(`Only a model that was trained ${ASKED.map((w) => `${w === 'mac' ? 'on' : 'at'} ${nameOf(w)}`).join(' or ')} can be asked here.`); }
+  const why = refused(it);
+  if (why !== null) { throw new Error(why); }
+  return it;
 }
 export async function ask(id: string, text: string): Promise<Answer> {
-  canBeAsked(id);
+  const { where } = canBeAsked(id);
   if (!text.trim()) { throw new Error('Write something first.'); }
-  return askMac(file(id, ''), text);
+  return isHost(where) ? askThere(where, file(id, ''), hostKey(where), text) : askMac(file(id, ''), text);
 }
-/** The model of a run that was trained on this Mac goes on with many conversations. It must not have learned from what the person said last in any of them. */
-export async function answersOf(id: string, conversations: ReadonlyArray<Conversation>) {
-  canBeAsked(id);
+/** A trained model goes on with many conversations, and each answer comes with its time and its cost. It must not have learned from what the person said last in any of them. */
+export async function answersOf(id: string, conversations: ReadonlyArray<Conversation>): Promise<Array<{ said: string; seconds: number; cost: number }>> {
+  const { where } = canBeAsked(id);
   if (!conversations.length || conversations.some((c) => c.at(-1)?.role !== 'user' || !c.at(-1)?.content.trim())) { throw new Error('Every conversation has to end with a message of the user.'); }
   const prompts = conversations.map((c) => c.at(-1)?.content ?? '');
   const seen = new Set(readJsonl(file(id, 'dataset/train.jsonl'), exampleShape).map((e) => e.messages.findLast((m) => m.role === 'user')?.content)), known = prompts.filter((p) => seen.has(p)).length;
   if (known) { throw new Error(`It was trained on ${known} of the ${prompts.length} prompts it would be tested with.`); }
-  return answers(file(id, ''), conversations);
+  const said = await (isHost(where) ? answersThere(where, file(id, ''), hostKey(where), conversations) : answers(file(id, ''), conversations)), { prefill, sample } = priceOf(id);
+  return said.map((a) => ({ said: a.said, seconds: a.seconds, cost: ((a.read ?? 0) * prefill + (a.wrote ?? 0) * sample) / 1e6 }));
 }
 export const listRuns = (): Array<Run> => folders(HOME()).filter((id) => existsSync(file(id, 'run.json'))).map(getRun);
 export const trainedModels = (): Array<Run> => listRuns().filter((r) => r.status === 'trained').sort((a, b) => (b.finished ?? '').localeCompare(a.finished ?? ''));
@@ -143,7 +173,7 @@ function madeOf(it: Run, programs?: ReadonlyArray<string>): Made {
   if (where === 'prime') { return { base: it.base_model, ...learned }; }
   return {
     ...(provider_run === null ? null : { name: provider_run }), base: readJson(file(id, 'settings.json'), hostedShape)?.model ?? it.base_model,
-    ...(there?.rank === undefined ? null : { lora: { rank: there.rank } }), ...(there?.format === undefined ? null : { format: there.format }), ...learned,
+    ...(there?.rank === undefined ? null : { lora: { rank: there.rank } }), ...(there?.format === undefined ? null : { format: there.format }), ...(there?.sampler ? { sampler: there.sampler } : null), ...learned,
   };
 }
 const trained = (it: Run): Run => save({ ...it, status: 'trained', made: madeOf(it, it.where === 'prime' ? undefined : it.where === 'mac' ? HERE : THERE[it.where]) });
