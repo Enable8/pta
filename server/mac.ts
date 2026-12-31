@@ -1,9 +1,11 @@
 import { execFileSync, spawn } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
+import { createInterface } from 'node:readline';
 import type { Validator } from '@earendil-works/pi-schema';
 import { DATA, ROOT, readJson } from './files.ts';
-import { answerShape, progressShape, read, testsShape, timedShape } from './shapes.ts';
+import { answerShape, messageOf, progressShape, read, testsShape, timedShape } from './shapes.ts';
 import type { Answer } from './shapes.ts';
 
 /** Training on this Mac. The work is done by mac.py in a process of its own, which goes on when the server stops. */
@@ -31,6 +33,7 @@ export const question = (characters: number, passes: number): string => {
   return `It costs nothing and no record leaves this computer. It takes very roughly ${minutes < 90 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`} and about 6 GB of memory, so the Mac will be slower.${downloaded() ? '' : ' First it downloads the open model, 2.3 GB.'}`;
 };
 export function start(folder: string): number {
+  release();
   const log = openSync(join(folder, 'log.txt'), 'w');
   const child = spawn('uv', args('train', folder), { env, detached: true, stdio: ['ignore', log, log] });
   child.on('error', () => undefined);
@@ -42,9 +45,12 @@ export function start(folder: string): number {
 export function stop(folder: string, pid: number): void { if (alive(folder, pid)) { process.kill(-pid); } }
 
 let asking: Promise<unknown> = Promise.resolve();
-/** One at a time: each loads the model anew, and gives the memory back afterwards. */
-function talk<T>(what: 'ask' | 'score', folder: string, text: string, shape: Validator<T>, minutes: number): Promise<T> {
-  const answer = asking.then(() => new Promise<T>((done, fail) => {
+/** One at a time. */
+function next<T>(work: () => Promise<T>): Promise<T> { const answer = asking.then(work); asking = answer.catch(() => undefined); return answer; }
+/** Loads the model anew, and gives the memory back afterwards. */
+function talk<T>(what: 'score', folder: string, text: string, shape: Validator<T>, minutes: number): Promise<T> {
+  return next(() => new Promise<T>((done, fail) => {
+    release();
     const child = spawn('uv', args(what, folder), { env, timeout: minutes * 60_000, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '', problem = '';
     child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { problem += d; });
@@ -57,10 +63,36 @@ function talk<T>(what: 'ask' | 'score', folder: string, text: string, shape: Val
     });
     child.stdin.end(text);
   }));
-  asking = answer.catch(() => undefined);
-  return answer;
 }
-export const ask = (folder: string, text: string): Promise<Answer> => talk('ask', folder, text, answerShape, 3);
+
+/** The model that is being tried. It stays in memory between questions, because loading takes far longer than answering. */
+type Loaded = { folder: string; child: ChildProcessWithoutNullStreams; problem: string; over: boolean; idle?: NodeJS.Timeout; heard?: ((line: string | null) => void) | undefined };
+let loaded: Loaded | null = null;
+const IDLE = 3 * 60_000;
+/** It ends by itself when nothing more can come, after what it is answering now. */
+function release(): void { const it = loaded; loaded = null; if (it) { clearTimeout(it.idle); it.child.stdin.end(); } }
+function rest(it: Loaded): void { clearTimeout(it.idle); it.idle = setTimeout(() => { if (loaded === it) { release(); } }, IDLE).unref(); }
+/** Loads the model, if it is not there already. */
+export function ready(folder: string): Loaded {
+  if (loaded?.folder === folder && !loaded.over) { rest(loaded); return loaded; }
+  release();
+  const child = spawn('uv', args('ask', folder), { env, stdio: ['pipe', 'pipe', 'pipe'] }), it: Loaded = { folder, child, problem: '', over: false };
+  const end = () => { it.over = true; it.heard?.(null); };
+  createInterface({ input: child.stdout }).on('line', (line) => { if (line.startsWith('{')) { it.heard?.(line); } });
+  child.stderr.on('data', (d) => { it.problem = (it.problem + d).slice(-4000); }); child.stdin.on('error', () => undefined);
+  child.on('error', (error) => { it.problem = messageOf(error); end(); }); child.on('close', end);
+  loaded = it; rest(it);
+  return it;
+}
+export const ask = (folder: string, text: string): Promise<Answer> => next(async () => {
+  const it = ready(folder), late = setTimeout(() => { it.child.kill(); }, 3 * 60_000);
+  clearTimeout(it.idle);
+  try {
+    const line = await new Promise<string | null>((done) => { it.heard = done; it.child.stdin.write(`${JSON.stringify(text)}\n`); });
+    if (line === null) { throw new Error(it.problem.trim().split('\n').at(-1) || 'The model did not answer.'); }
+    return read(answerShape, JSON.parse(line), 'The answer of the model');
+  } finally { clearTimeout(late); it.heard = undefined; if (loaded === it) { rest(it); } }
+});
 export type Conversation = ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>;
 /** What the model says next in each conversation, with the time it took. */
 export const answers = (folder: string, conversations: ReadonlyArray<Conversation>) => talk('score', folder, JSON.stringify(conversations), timedShape, 60);

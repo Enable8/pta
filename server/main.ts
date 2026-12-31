@@ -88,6 +88,7 @@ app.delete('/api/models/:id', (c) => { training.deleteModel(c.req.param('id')); 
 app.all('/api/training', (c) => trainingServer.fetch(c.req.raw));
 app.get('/api/runs/:id', (c) => c.json(training.detailsOf(c.req.param('id'))));
 app.post('/api/runs/:id/stop', (c) => { training.stop(c.req.param('id')); return c.json({}); });
+app.post('/api/runs/:id/ready', (c) => { training.ready(c.req.param('id')); return c.json({}); });
 app.post('/api/runs/:id/ask', async (c) => c.json(await training.ask(c.req.param('id'), String((await c.req.json<{ text: string }>()).text ?? ''))));
 app.get('/api/providers', (c) => c.json({ local: providers.local(), hosted: providers.listProviders() }));
 app.post('/api/providers/:id', async (c) => { await providers.connect(c.req.param('id'), String((await c.req.json<{ key: string }>()).key ?? '')); return c.json({}); });

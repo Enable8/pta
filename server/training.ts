@@ -8,7 +8,7 @@ import { folders, readJson, readJsonl, readJsonlText, safeName, toJsonl, write, 
 import { ANSWER, HOSTS, NEEDS as THERE, answers as answersThere, ask as askThere, goesOn, isHost, missing as missingThere, modelOf as modelThere, modelsAt, plan, priceOf as priceThere, question as hostedQuestion, start as startThere, tested } from './hosted.ts';
 import type { Host } from './hosted.ts';
 import { keyOf } from './providers.ts';
-import { MODEL, MOST_TESTS, NEEDS as HERE, REVISION, alive, answers, ask as askMac, logOf, missing, progressOf, question as macQuestion, start as startMac, stop as stopMac, testsOf } from './mac.ts';
+import { MODEL, MOST_TESTS, NEEDS as HERE, REVISION, alive, answers, ask as askMac, logOf, missing, progressOf, question as macQuestion, ready as readyMac, start as startMac, stop as stopMac, testsOf } from './mac.ts';
 import { run } from './run.ts';
 import { STOPPED, anObject, noteShape, open, pointShape, read, roundsShape, runShape, scoresShape, stringIn } from './shapes.ts';
 import type { Conversation } from './mac.ts';
@@ -128,6 +128,8 @@ function canBeAsked(id: string): Run {
   if (why !== null) { throw new Error(why); }
   return it;
 }
+/** Loads the model while the person still writes. One that lies at a provider has nothing to load here. */
+export function ready(id: string): void { if (!isHost(canBeAsked(id).where)) { readyMac(file(id, '')); } }
 export async function ask(id: string, text: string): Promise<Answer> {
   const { where } = canBeAsked(id);
   if (!text.trim()) { throw new Error('Write something first.'); }
