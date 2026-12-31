@@ -235,7 +235,7 @@ const trainingTools = (await techniques()).map(({ name, description, schema }): 
 // The web
 
 const webSearch = defineTool({
-  name: 'web_search', callers, description: 'Search the web, with up to 10 pages and an extract of each per query. The person sees the queries and the price first and has to say yes, so put all queries you need into one call. The queries leave this computer: never put in anything from the records.',
+  name: 'web_search', callers, description: 'Search the web, with up to 10 pages and an extract of each per query. The person sees the queries first and has to say yes, so put all queries you need into one call. The queries leave this computer: never put in anything from the records.',
   parameters: obj({ queries: arr(str(), { description: 'At most 10' }), provider: oneOf(ENGINE_IDS, { description: 'One that the person connected. If it is not, the error names those that are' }) }),
   async execute({ queries, provider }, api, context) {
     const some = queries.map((q) => q.trim()).filter(Boolean);
@@ -322,7 +322,7 @@ const importFileTool = defineTool({
 // Scores
 
 const scoreModels = defineTool({
-  name: 'score_models', callers, description: 'Measure how models do on a dataset: success, cost and time. The person sees the price and two buttons first, and the result under the tab Benchmark, once finish_step names the dataset as the benchmark. Models answer the test rows of a table, or work on every Harbor task in Docker. In the result, success is a share, and cost (dollars) and seconds are averages for one row or task. Harbor tasks bring their own tests. For free text in a table name `graders`: each model writes a text for every row, every grader gives it points, and success is the mean of all their answers, by weight. Takes minutes.',
+  name: 'score_models', callers, description: 'Measure how models do on a dataset: success, cost and time. The person sees the question with two buttons first, and the result under the tab Benchmark, once finish_step names the dataset as the benchmark. Models answer the test rows of a table, or work on every Harbor task in Docker. In the result, success is a share, and cost (dollars) and seconds are averages for one row or task. Harbor tasks bring their own tests. For free text in a table name `graders`: each model writes a text for every row, every grader gives it points, and success is the mean of all their answers, by weight. Takes minutes.',
   parameters: obj({ dataset, models: arr(str(), { description: 'Ids from list_models' }), instructions: opt(str({ description: 'Table only: what to decide and what each answer means. Every model that was not trained here gets the same. The list of answers is added by itself' })), prompt_column: opt(str({ description: 'Table only: what the model reads' })), answer_column: opt(str({ description: 'Table only: the right answer, from a short list' })), graders: opt(arr(str(), { description: 'Table only: names from list_graders, for free text. Then answer_column is not needed' })) }),
   async execute(order, api, context) {
     await ready(order.dataset);

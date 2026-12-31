@@ -2,7 +2,7 @@
 name: Fireworks, Tinker and Together
 description: What training at these three needs, how to choose settings for mcp__training__sft, rl, opd and agent_rl, their limits, and what was measured there
 ---
-All three teach a model a small add-on (LoRA) from a table dataset. Fireworks and Tinker train by sft, rl and opd from here, Together by sft only. Fireworks and Tinker also train a model on Harbor tasks (agent_rl): the tasks run in Docker on this computer, and the provider lends the model. read_provider names the models that work from here and their prices.
+All three teach a model a small add-on (LoRA) from a table dataset. Fireworks and Tinker train by sft, rl and opd from here, Together by sft only. Fireworks and Tinker also train a model on Harbor tasks (agent_rl): the tasks run in Docker on this computer, and the provider lends the model. read_provider names the models that work from here.
 
 ## Settings for mcp__training__sft
 
@@ -10,7 +10,7 @@ All three teach a model a small add-on (LoRA) from a table dataset. Fireworks an
 - **learning_rate**: 1e-4.
 - **batch_size**: 8.
 - **max_steps** = rows / batch_size x passes. Take 3 passes, or up to 8 below 200 rows. Together works in whole passes, so it rounds.
-- **seq_len**: above the longest prompt and answer together, at about 4 characters per token. At Fireworks and Tinker a longer row stops the training before it starts. Together counts every row as this long, so a high value costs more there.
+- **seq_len**: above the longest prompt and answer together, at about 4 characters per token. At Fireworks and Tinker a longer row stops the training before it starts.
 
 ## Settings for mcp__training__rl and mcp__training__opd
 
@@ -21,7 +21,7 @@ In every step the model answers prompts_per_step prompts, each samples times, an
 - **samples**: 4 or more. In rl a prompt teaches nothing when all its answers are right or all are wrong, so a task the model never or always solves does not train.
 - **prompts_per_step**: 8.
 - **learning_rate**: 1e-4 in the trials below. The cookbooks of both providers take 1e-5 to 4e-5 with far more answers in a step.
-- **teacher_model** (opd): the base model itself together with a teacher_prompt costs nothing on a free model. The untrained model then grades, and reads teacher_prompt in place of the system prompt. Another model as the teacher has to be of the same family, is paid for every answer it reads, and was never tried. At Fireworks a free model cannot be the teacher of another model.
+- **teacher_model** (opd): the base model itself together with a teacher_prompt. The untrained model then grades, and reads teacher_prompt in place of the system prompt. Another model as the teacher has to be of the same family, and was never tried. At Fireworks a free model cannot be the teacher of another model.
 
 ## Settings for mcp__training__agent_rl
 
@@ -35,7 +35,6 @@ In every step the model works on tasks_per_step tasks, samples times each. It wo
 - **seq_len**: the longest conversation of a try, 4096 below. A try that reaches it ends and is judged as it stands.
 - **learning_rate**: 1e-4 below.
 - The time a task gives its agent counts here too. A try that runs out of it is judged by what it left.
-- The most it can cost counts every try as the longest it may get, so on a paid model the question names far more than a run will use.
 - What the model said in each try stays in the folder of the training, under jobs, as conversation.json.
 
 ## What was measured
@@ -71,9 +70,8 @@ Every step sees other tasks, so its reward jumps. Most failed tries ended at the
 
 ## Limits to tell the person
 
-- The question before the start names the most it can cost, and the training does not start above that. A job at Together costs at least $4.
 - At Fireworks and Tinker the training is led from this computer. When it sleeps or stops, the training may be lost.
 - In agent_rl the tasks run in Docker on this computer, four containers at a time. What the tasks say and what their commands print goes to the provider.
 - A free model at Fireworks waits in a queue at every call. A step of sft took half a minute to 4 minutes, a step of rl or opd 1 to 8 minutes, and GLM 5.3 Flash had no free place at all that night.
 - The test rows are answered before and after the training at Fireworks and Tinker. At Together nothing is measured.
-- The trained model stays with the provider. One at Tinker or Fireworks can be asked under Try it, and measured with score_models like the others. Both cost what sampling costs there, and send the questions or rows to the provider. At Tinker that is nothing for the free model. At Fireworks it always costs a little, also for a model that was free to train, and it works for 30 days after the training. One at Together cannot be asked from here yet, and putting it online costs extra.
+- The trained model stays with the provider. One at Tinker or Fireworks can be asked under Try it, and measured with score_models like the others. Both send the questions or rows to the provider. One at Fireworks works for 30 days after the training. One at Together cannot be asked from here yet.
