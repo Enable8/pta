@@ -9,6 +9,10 @@ const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
 writeFileSync(join(DATA, 'uv'), `#!/bin/bash
 folder="\${@: -1}"
 if [[ "$*" == *"mac.py score"* ]]; then cat > "$folder/asked.json"; echo '[{"said":"hello","seconds":1}]'; exit; fi
+if [[ "$*" == *"mac.py ask"* ]]; then
+  echo x >> "$folder/loads"
+  while read -r line; do if [[ "$line" == *break* ]]; then echo "No memory" >&2; exit 1; fi; echo "{\\"before\\":$line,\\"after\\":\\"b\\"}"; done; exit
+fi
 case "$folder" in
   *slow*) sleep 30;;
   *bad*) echo "Row 3 is too long" >&2; exit 1;;
@@ -55,6 +59,18 @@ void test('a trained model goes on with a conversation, but not with one it lear
   await assert.rejects(training.answersOf('unready', [talk]), /Only a model that was trained/);
 });
 const line = (n: number, q: string) => JSON.stringify({ url: `https://example.com/${n}`, q, a: 'x' });
+const loads = () => readFileSync(join(DATA, 'runs/good/loads'), 'utf8').length / 2;
+void test('a model that is tried is loaded once, and again after it broke or something else was asked of it', async () => {
+  training.ready('good');
+  assert.deepEqual(await Promise.all([training.ask('good', 'one\nline'), training.ask('good', 'two')]), [{ before: 'one\nline', after: 'b' }, { before: 'two', after: 'b' }]);
+  assert.equal(loads(), 1);
+  await assert.rejects(training.ask('good', 'break'), /No memory/);
+  assert.equal((await training.ask('good', 'three')).before, 'three');
+  assert.equal(loads(), 2);
+  await training.answersOf('good', [[{ role: 'user', content: 'Hi' }]]);
+  assert.equal((await training.ask('good', 'four')).before, 'four');
+  assert.equal(loads(), 3);
+});
 void test('the benchmark is the test, and nothing in it is trained on', async () => {
   const order = { where: 'mac' as const, base_model: '', prompt_column: 'q', answer_column: 'a', settings: { max_steps: 5, learning_rate: 5e-5, batch_size: 4, seq_len: 512 } };
   for (const name of ['bench', 'learn', 'copied']) { sets.createDataset(name, 'table', name); }

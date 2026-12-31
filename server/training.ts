@@ -8,7 +8,7 @@ import { folders, readJson, readJsonl, readJsonlText, safeName, toJsonl, write, 
 import { HOSTS, NEEDS as THERE, goesOn, isHost, missing as missingThere, modelOf as modelThere, plan, question as hostedQuestion, start as startThere, tested } from './hosted.ts';
 import type { Host } from './hosted.ts';
 import { keyOf } from './providers.ts';
-import { MODEL, MOST_TESTS, NEEDS as HERE, REVISION, alive, answers, ask as askMac, logOf, missing, progressOf, question as macQuestion, start as startMac, stop as stopMac, testsOf } from './mac.ts';
+import { MODEL, MOST_TESTS, NEEDS as HERE, REVISION, alive, answers, ask as askMac, logOf, missing, progressOf, question as macQuestion, ready as readyMac, start as startMac, stop as stopMac, testsOf } from './mac.ts';
 import { run } from './run.ts';
 import { STOPPED, anObject, noteShape, open, pointShape, read, roundsShape, runShape, scoresShape, stringIn } from './shapes.ts';
 import type { Conversation } from './mac.ts';
@@ -99,6 +99,8 @@ function canBeAsked(id: string): void {
   const it = getRun(id);
   if (it.where !== 'mac' || it.status !== 'trained') { throw new Error('Only a model that was trained on this Mac can be asked here.'); }
 }
+/** Loads the model while the person still writes. */
+export function ready(id: string): void { canBeAsked(id); readyMac(file(id, '')); }
 export async function ask(id: string, text: string): Promise<Answer> {
   canBeAsked(id);
   if (!text.trim()) { throw new Error('Write something first.'); }

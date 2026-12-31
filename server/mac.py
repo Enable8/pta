@@ -1,7 +1,7 @@
 """Trains a small open model on this Mac with mlx-lm, and answers with it.
 
   mac.py train <run folder>    reads settings.json, dataset/train.jsonl and test.jsonl; writes progress.json, metrics.jsonl, rounds.json, adapters and, last, tests.json
-  mac.py ask <run folder>      reads a prompt from stdin, prints what the model says before and after the training
+  mac.py ask <run folder>      reads prompts from stdin, one JSON string a line, and prints for each what the model says before and after the training
   mac.py score <run folder>    reads a list of conversations from stdin, prints what the trained model says next in each and how long it took
 """
 import json, math, os, random, sys, time
@@ -55,10 +55,16 @@ def adapters():
 
 
 if sys.argv[1] == "ask":
-    messages = [*settings["system"], {"role": "user", "content": sys.stdin.read()}]
-    before = answer(messages)
+    # Stays until stdin ends, because loading takes far longer than answering. With a scale of 0 the training adds nothing, which is the model before it.
     adapters(), model.eval()
-    print("\n" + json.dumps({"before": before, "after": answer(messages)}))
+    trained = [(layer, layer.scale) for _, layer in model.named_modules() if hasattr(layer, "lora_a")]
+    for line in sys.stdin:
+        messages, said = [*settings["system"], {"role": "user", "content": json.loads(line)}], {}
+        for which, share in (("before", 0), ("after", 1)):
+            for layer, scale in trained:
+                layer.scale = scale * share
+            said[which] = answer(messages)
+        print("\n" + json.dumps(said), flush=True)
     sys.exit()
 
 if sys.argv[1] == "score":
