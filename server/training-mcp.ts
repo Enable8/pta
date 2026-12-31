@@ -66,7 +66,7 @@ const agentRl = obj({
 });
 const samplingOf = ({ max_steps, learning_rate, seq_len, prompts_per_step, samples, max_tokens, temperature = 1 }: Static<typeof rl>) => ({ max_steps, learning_rate, seq_len, batch_size: prompts_per_step, samples, max_tokens, temperature });
 const reads = obj({ run: str({ description: 'The name of the training', pattern: '^[a-z0-9][a-z0-9-]{0,63}$' }), from_step: opt(int({ description: 'Only from this step on' })), to_step: opt(int({ description: 'Only up to this step' })) });
-const ASKS = 'It prepares the training and asks the person, with the price, before anything starts. The event training.progress tells how far it is.';
+const ASKS = 'It prepares the training and asks the person before anything starts. The event training.progress tells how far it is.';
 
 // A call
 

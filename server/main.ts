@@ -110,9 +110,9 @@ app.delete('/api/datasets/:name', (c) => { sets.deleteDataset(c.req.param('name'
 for (const path of ['/api/datasets/:name', '/api/datasets/:name/tasks/*']) { app.use(path, async (c, next) => { await sets.ready(c.req.param('name') ?? ''); return next(); }); }
 app.get('/api/datasets/:name', (c) => {
   const dataset = sets.getDataset(c.req.param('name'));
-  if (dataset.kind === 'harbor') { return c.json({ ...dataset, scorable: true, tasks: sets.listTasks(dataset.name) }); }
+  if (dataset.kind === 'harbor') { return c.json({ ...dataset, tasks: sets.listTasks(dataset.name) }); }
   const rows = sets.readRows(dataset.name), offset = Number(c.req.query('offset') ?? 0);
-  return c.json({ ...dataset, scorable: sets.answerColumns(rows).length > 0 || scores.scoreboard(dataset.name).versions.length > 0, graded: scores.gradedBy(dataset.name), columns: sets.columnsOf(rows), total: rows.length, spread: sets.spreadOf(rows), rows: rows.slice(offset, offset + 100) });
+  return c.json({ ...dataset, graded: scores.gradedBy(dataset.name), columns: sets.columnsOf(rows), total: rows.length, spread: sets.spreadOf(rows), rows: rows.slice(offset, offset + 100) });
 });
 app.get('/api/datasets/:name/versions', (c) => c.json(sets.datasetVersions(c.req.param('name'))));
 app.get('/api/datasets/:name/versions/:id', (c) => c.json(sets.datasetChanges(c.req.param('name'), c.req.param('id'))));

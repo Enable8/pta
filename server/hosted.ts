@@ -1,10 +1,12 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { closeSync, existsSync, openSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { arr, compile, nullable, num, obj, opt, str } from '@earendil-works/pi-schema';
+import type { Validator } from '@earendil-works/pi-schema';
 import { ROOT, readJson } from './files.ts';
-import { open, read } from './shapes.ts';
-import type { Run, Settings } from './shapes.ts';
+import type { Conversation } from './mac.ts';
+import { answerShape, open, read, timedShape } from './shapes.ts';
+import type { Answer, Run, Settings } from './shapes.ts';
 
 /** Training at Fireworks, Tinker and Together. The work is done by hosted.py in a process of its own, which goes on when the server stops. */
 export type Host = Exclude<Run['where'], 'mac' | 'prime'>;
@@ -13,14 +15,15 @@ export const HOSTS: Readonly<Record<Host, { name: string; env: string }>> = {
 };
 export const isHost = (where: string): where is Host => where in HOSTS;
 
-/** Dollars per million tokens. `least` is what a job costs at least. `id`: how the provider calls it, when that differs. */
-interface Model { model: string; id?: string; train: number; prefill: number; sample: number; least?: number }
+/** Dollars per million tokens. `least` is what a job costs at least. `id`: how the provider calls it, when that differs. `asked`: what it costs to ask it after the training, when that differs. */
+interface Price { prefill: number; sample: number }
+interface Model extends Price { model: string; id?: string; train: number; least?: number; asked?: Price }
 const fireworks = (model: string, id: string, prefill: number, sample: number, train: number): Model => ({ model, id: `accounts/fireworks/models/${id}`, prefill, sample, train });
 const together = (model: string, train: number): Model => ({ model, train, prefill: 0, sample: 0, least: 4 });
-/** Read on their pages on 28 December 2026. The two free ones run on spare capacity, one training at a time. */
+/** Read on their pages on 28 and 31 December 2026. The two free ones run on spare capacity, one training at a time, and are free only during the training. */
 const LISTS: Readonly<Record<Exclude<Host, 'tinker'>, ReadonlyArray<Model>>> = {
   fireworks: [
-    fireworks('thinkingmachines/Inkling-2-Small', 'inkling-2-small', 0, 0, 0), fireworks('zai-org/GLM-5.3-Flash', 'glm-5p3-flash', 0, 0, 0),
+    { ...fireworks('thinkingmachines/Inkling-2-Small', 'inkling-2-small', 0, 0, 0), asked: { prefill: 0.3, sample: 1 } }, { ...fireworks('zai-org/GLM-5.3-Flash', 'glm-5p3-flash', 0, 0, 0), asked: { prefill: 2.96, sample: 7.41 } },
     fireworks('Qwen/Qwen4-35B-A3B', 'qwen4-35b-a3b', 0.12, 0.96, 0.65), fireworks('Qwen/Qwen3.6-35B-A3B', 'qwen3p6-35b-a3b', 0.45, 1.335, 2.14), fireworks('Qwen/Qwen3.8-27B', 'qwen3p8-27b', 1.86, 5.595, 4.103),
   ],
   together: [
@@ -30,16 +33,19 @@ const LISTS: Readonly<Record<Exclude<Host, 'tinker'>, ReadonlyArray<Model>>> = {
 };
 const tinkerList = compile(arr(obj({ tinker_id: str(), type: str(), prefill: str(), sample: str(), train: str() }, open)));
 const dollars = (text: string): number => { const n = Number(text.replace('$', '')); if (!text.startsWith('$') || Number.isNaN(n)) { throw new Error(`Tinker names a price that cannot be read: ${text}`); } return n; };
+/** The list of Tinker as it was read last. */
+let listed: ReadonlyArray<Model> = [];
 /** The models that can be trained from here. Tinker changes its list often, so that one is read anew. */
 export async function modelsAt(where: Host): Promise<ReadonlyArray<Model>> {
   if (where !== 'tinker') { return LISTS[where]; }
   const response = await fetch('https://tinker-docs.thinkingmachines.ai/tinker/models.json', { signal: AbortSignal.timeout(15_000) });
   if (!response.ok) { throw new Error(`The price list of Tinker answered with ${response.status}.`); }
-  return read(tinkerList, await response.json(), 'The price list of Tinker').filter((m) => m.type !== 'Base').map((m) => ({ model: m.tinker_id, train: dollars(m.train), prefill: dollars(m.prefill), sample: dollars(m.sample) }));
+  listed = read(tinkerList, await response.json(), 'The price list of Tinker').filter((m) => m.type !== 'Base').map((m) => ({ model: m.tinker_id, train: dollars(m.train), prefill: dollars(m.prefill), sample: dollars(m.sample) }));
+  return listed;
 }
 
-/** The longest answer to a test row, in tokens. */
-const ANSWER = 1000;
+/** The longest answer to a test row or to a question, in tokens. */
+export const ANSWER = 1000;
 export interface Size { examples: number; characters: number; tests: number; testCharacters: number; /** After which steps the test rows are answered on the way. Without it there is nothing to count, and they are answered before and after only. */ testAt?: ReadonlyArray<number> | undefined; settings: Settings }
 /** What hosted.py gets, with the most it may cost. It counts the tokens exactly and does not start above that. */
 export async function plan(where: Host, name: string, base: string, { examples, characters, tests, testCharacters, testAt, settings }: Size) {
@@ -83,20 +89,38 @@ export const missing = (): string | null => (onPath('uv') ? null : 'Training the
 export const NEEDS: Readonly<Record<Host, ReadonlyArray<string>>> = {
   fireworks: ['fireworks-ai[training]==1.2.49', 'tinker-cookbook==0.8.5', 'tinker==0.43.0'], tinker: ['tinker-cookbook==0.8.5', 'tinker==0.43.0'], together: ['together==3.7.0'],
 };
+const args = (where: Host, ...rest: Array<string>) => ['run', '--no-project', '--python', '3.12', ...NEEDS[where].flatMap((n) => ['--with', n]), 'python', join(ROOT, 'server/hosted.py'), ...rest];
+const envOf = (where: Host, key: string) => { const { PATH = '', HOME = '' } = process.env; return { PATH, HOME, HF_HUB_DISABLE_TELEMETRY: '1', [HOSTS[where].env]: key }; };
 export function start(where: Host, folder: string, key: string): number {
-  const { PATH = '', HOME = '' } = process.env, log = openSync(join(folder, 'log.txt'), 'w');
-  const child = spawn('uv', ['run', '--no-project', '--python', '3.12', ...NEEDS[where].flatMap((n) => ['--with', n]), 'python', join(ROOT, 'server/hosted.py'), folder], {
-    env: { PATH, HOME, HF_HUB_DISABLE_TELEMETRY: '1', [HOSTS[where].env]: key }, detached: true, stdio: ['ignore', log, log],
-  });
+  const log = openSync(join(folder, 'log.txt'), 'w');
+  const child = spawn('uv', args(where, 'train', folder), { env: envOf(where, key), detached: true, stdio: ['ignore', log, log] });
   child.on('error', () => undefined);
   closeSync(log);
   child.unref();
   if (!child.pid) { throw new Error('uv is not installed. It runs the training: https://docs.astral.sh/uv'); }
   return child.pid;
 }
-/** `job` is the training as the provider calls it, `format` how tinker-cookbook writes a chat down for it. */
-const made = compile(obj({ model: str(), job: opt(nullable(str())), rank: opt(num()), format: opt(str()) }, open));
+/** `job` is the training as the provider calls it, `format` how tinker-cookbook writes a chat down for it, `sampler` the weights that Fireworks can ask. */
+const made = compile(obj({ model: str(), job: opt(nullable(str())), rank: opt(num()), format: opt(str()), sampler: opt(nullable(str())) }, open));
 /** The trained model there, once it is done. */
 export const modelOf = (folder: string) => readJson(join(folder, 'model.json'), made);
 /** A job at Together goes on when our process ends. */
 export const goesOn = (folder: string): boolean => existsSync(join(folder, 'job.json'));
+
+/** Several can ask at the same time: the model runs there, and only the tokens are made here. */
+function talk<T>(what: 'ask' | 'score', where: Host, folder: string, key: string, text: string, shape: Validator<T>, minutes: number): Promise<T> {
+  return new Promise((done, fail) => {
+    const child = execFile('uv', args(where, what, folder), { env: envOf(where, key), timeout: minutes * 60_000, maxBuffer: 20_000_000 }, (error, out, problem) => {
+      if (error) { fail(new Error(error.killed ? `${HOSTS[where].name} did not answer in ${minutes} minutes.` : missing() ?? (problem.trim().split('\n').at(-1) || 'The model did not answer.'))); return; }
+      let said: T;
+      try { said = read(shape, JSON.parse(out.trim().split('\n').at(-1) ?? ''), 'The answer of the model'); } catch (error_) { fail(error_); return; }
+      done(said);
+    });
+    child.stdin?.on('error', () => undefined).end(text);
+  });
+}
+export const ask = (where: Host, folder: string, key: string, text: string): Promise<Answer> => talk('ask', where, folder, key, text, answerShape, 3);
+/** What the trained model says next in each conversation, with the time and the tokens it took. */
+export const answers = (where: Host, folder: string, key: string, conversations: ReadonlyArray<Conversation>) => talk('score', where, folder, key, JSON.stringify(conversations), timedShape, 60);
+/** Dollars per million tokens to ask a model, by the name the provider has for it. Null: it is not in the list, or the list was not read yet. */
+export const priceOf = (where: Host, model: string): Price | null => { const it = (where === 'tinker' ? listed : LISTS[where]).find((m) => (m.id ?? m.model) === model); return it?.asked ?? it ?? null; };

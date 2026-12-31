@@ -152,8 +152,8 @@ export const checksShape = compile(map(check));
 const spread = obj({ column: str(), values: arr(tuple([str(), num()])) }, open);
 export type Spread = Static<typeof spread>;
 const datasetPage = union([
-  obj({ ...dataset, kind: lit('table'), scorable: bool(), /** The graders of the last measurement. None: the exact answer. */ graded: nullable(arr(str())), columns: arr(str()), total: num(), spread: arr(spread), rows: arr(row) }, open),
-  obj({ ...dataset, kind: lit('harbor'), scorable: bool(), tasks: arr(task) }, open),
+  obj({ ...dataset, kind: lit('table'), /** The graders of the last measurement. None: the exact answer. */ graded: nullable(arr(str())), columns: arr(str()), total: num(), spread: arr(spread), rows: arr(row) }, open),
+  obj({ ...dataset, kind: lit('harbor'), tasks: arr(task) }, open),
 ]);
 export type DatasetPage = Static<typeof datasetPage>;
 export const datasetPageShape = compile(datasetPage);
@@ -217,7 +217,7 @@ const pastTraining = obj({
 }, open);
 /** What somebody needs to use a trained model later, wherever it lies. What is not known is left out. */
 const made = obj({
-  name: opt(str()), /** The folder of the add-on on this Mac. */ folder: opt(str()),
+  name: opt(str()), /** The folder of the add-on on this Mac. */ folder: opt(str()), /** The saved weights that Fireworks can ask, for 30 days. */ sampler: opt(str()),
   /** The base model as that place calls it. */ base: str(), revision: opt(str()), lora: opt(obj({ rank: num(), layers: opt(num()), scale: opt(num()) }, open)),
   /** How a chat is written down for it, as a renderer of tinker-cookbook. */ format: opt(str()), /** The instructions in every example it learned from. */ system: opt(str()),
   /** The first one first. A model can go through several, each with its own technique and dataset. */ trainings: arr(pastTraining),
@@ -234,7 +234,7 @@ const point = obj({ step: num(), /** When, in seconds. */ at: opt(num()), loss: 
 const round = obj({ step: num(), right: num(), of: num(), done: num() }, open), note = obj({ step: num(), text: str() }, open);
 /** How an existing model did on the rows this training is tested with. */
 const line = obj({ name: str(), right: num(), of: num() }, open);
-const runSchema = obj(run, open), runDetails = obj({ ...run, progress: nullable(progress), tests: nullable(tests), points: arr(point), rounds: arr(round), notes: arr(note), lines: arr(line) }, open), answer = obj({ before: str(), after: str() }, open);
+const runSchema = obj(run, open), runDetails = obj({ ...run, progress: nullable(progress), tests: nullable(tests), points: arr(point), rounds: arr(round), notes: arr(note), lines: arr(line), /** The most a question of a page costs, in dollars. Null: the model cannot be asked from here. */ asking: nullable(num()), /** Why it cannot be asked any more. */ refused: nullable(str()) }, open), answer = obj({ before: str(), after: str() }, open);
 export type Settings = Static<typeof settings>;
 export type Run = Static<typeof runSchema>;
 export type Made = Static<typeof made>;
@@ -246,7 +246,7 @@ export type Note = Static<typeof note>;
 export type Line = Static<typeof line>;
 /** What a model says before and after its training. */
 export type Answer = Static<typeof answer>;
-export const runShape = compile(runSchema), runsShape = compile(arr(runSchema)), runDetailsShape = compile(runDetails), progressShape = compile(progress), testsShape = compile(tests), pointShape = compile(point), roundsShape = compile(arr(obj({ step: num(), said: arr(str()) }, open))), noteShape = compile(note), answerShape = compile(answer), timedShape = compile(arr(obj({ said: str(), seconds: num() }, open)));
+export const runShape = compile(runSchema), runsShape = compile(arr(runSchema)), runDetailsShape = compile(runDetails), progressShape = compile(progress), testsShape = compile(tests), pointShape = compile(point), roundsShape = compile(arr(obj({ step: num(), said: arr(str()) }, open))), noteShape = compile(note), answerShape = compile(answer), timedShape = compile(arr(obj({ said: str(), seconds: num(), /** Tokens, where they cost. */ read: opt(num()), wrote: opt(num()) }, open)));
 
 // Chats
 
