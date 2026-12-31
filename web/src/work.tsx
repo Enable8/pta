@@ -5,6 +5,7 @@ import { Conversations, useConversation } from './api.ts';
 import { Back, Fold, Text, count } from './bits.tsx';
 import { Icon } from './icons.tsx';
 import { Face, TeamMap } from './map.tsx';
+import type { Held } from './map.tsx';
 import { SYSTEMS } from './touched.ts';
 
 type Call = Extract<Block, { type: 'call' }>;
@@ -125,19 +126,19 @@ export function JobRow({ job, agent, onOpen, card = false }: { job: Job; agent: 
     </button>
   );
 }
-/** The map holds this many pieces of work. Older ones are a list below it. */
-const ON_MAP = 8, VIEW = 'team-view';
-export function Board({ agents, jobs, items, live, sizes, onOpen, onDataset }: { agents: Array<Agent>; jobs: Array<Job>; items: Array<Item>; live: Live; sizes: ReadonlyMap<string, string>; onOpen: (job: Job) => void; onDataset: (name: string) => void }) {
-  const [view, see] = useState(() => (localStorage.getItem(VIEW) === 'list' ? 'list' : 'map')), map = view === 'map';
+const VIEW = 'team-view';
+export function Board({ agents, jobs, items, live, held, onOpen, onDataset }: { agents: Array<Agent>; jobs: Array<Job>; items: Array<Item>; live: Live; held: ReadonlyMap<string, Held>; onOpen: (job: Job) => void; onDataset: (name: string) => void }) {
+  const [view, see] = useState(() => (localStorage.getItem(VIEW) === 'list' ? 'list' : 'map')), map = view === 'map', [tools, setTools] = useState<HTMLElement | null>(null);
   const all = useContext(Conversations), agent = (id: string) => agents.find((a) => a.id === id);
-  const busy = (j: Job) => j.state === 'working' || j.state === 'watching', now = jobs.filter(busy), recent = new Set(map ? [...now, ...jobs.filter((j) => !busy(j)).reverse()].slice(0, Math.max(ON_MAP, now.length)) : now);
-  const before = jobs.filter((j) => !recent.has(j)).reverse(), free = agents.filter((a) => a.id !== 'lead' && !jobs.some((j) => j.agent === a.id));
+  const busy = (j: Job) => j.state === 'working' || j.state === 'watching', now = jobs.filter(busy);
+  // The map holds all the work. The list names what is under way, and what came before it below.
+  const before = map ? [] : jobs.filter((j) => !busy(j)).reverse(), free = agents.filter((a) => a.id !== 'lead' && !jobs.some((j) => j.agent === a.id));
   const talks = [{ items, live }, ...jobs.flatMap((j) => all.get(j.conversation ?? Number.NaN) ?? [])], steps = talks.reduce((n, t) => n + stepsIn(t.items), 0);
   return (
     <div className="pane-in">
       <header className="title with-status"><div><h2>{now.length ? `${count(now.length, 'agent')} at work` : live.busy ? 'The lead is at work' : jobs.length ? 'Nobody is working right now' : 'The team is ready'}</h2>{map && steps > 0 && <p>{count(steps, 'step')}, {spent(talks.reduce((usd, t) => usd + t.live.cost, 0))} at list prices</p>}</div>
-        <div className="tabs">{([['map', 'Map'], ['list', 'List']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => { localStorage.setItem(VIEW, id); see(id); }}>{name}</button>)}</div></header>
-      {map ? <TeamMap agents={agents} jobs={jobs.filter((j) => recent.has(j))} items={items} live={live} sizes={sizes} onOpen={onOpen} onDataset={onDataset} /> : <div className="rows">
+        <div className="tabs"><span className="map-zoom" ref={setTools} />{([['map', 'Map'], ['list', 'List']] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => { localStorage.setItem(VIEW, id); see(id); }}>{name}</button>)}</div></header>
+      {map ? <TeamMap agents={agents} jobs={jobs} items={items} live={live} held={held} tools={tools} onOpen={onOpen} onDataset={onDataset} /> : <div className="rows">
         <div className="job"><Face /><span className="job-main"><b>{agent('lead')?.name}</b><span>The conversation with you</span>{(live.busy || now.length > 0) && <span className="shimmer">{live.busy ? doing(items, live) : `Waiting for ${now.map((j) => agent(j.agent)?.name.toLowerCase()).join(' and ')}`}</span>}<small>{count(stepsIn(items), 'step')}, {spent(live.cost)} at list prices</small></span><Status state={live.busy ? 'working' : 'rests'} /></div>
         {now.map((j) => <JobRow key={j.call} job={j} agent={agent(j.agent)} onOpen={() => onOpen(j)} />)}
       </div>}

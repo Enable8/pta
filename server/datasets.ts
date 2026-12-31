@@ -135,6 +135,21 @@ function fill(record: JsonObject | undefined, columns: Record<string, string>): 
 }
 /** The records and links behind the rows or tasks of a dataset. */
 export const sourcesBehind = (name: string): Array<string> => (getDataset(name).kind === 'table' ? readRows(name).flatMap((row) => row.sources) : Object.values(sourcesOf(name)).flat());
+/** Sites that are a place with a logo here. A link to any other site counts as the web. */
+const SITES: Record<string, string> = { 'github.com': 'github', 'huggingface.co': 'huggingface', 'www.kaggle.com': 'kaggle', 'hub.harborframework.com': 'harbor' };
+const placeOf = (source: string): string | undefined => /^([a-z0-9-]+):(?!\/)/.exec(source)?.[1] ?? (URL.canParse(source) ? SITES[new URL(source).hostname] ?? 'web' : undefined);
+/** Where what a dataset holds came from, the place of most rows first: a hub, the systems its records lie in, and the sites of its public links. The page asks every few seconds, so the sources are read again only once their file has changed. */
+const origins = new Map<string, { stamp: string; of: Array<string> }>();
+export function originsOf({ name, kind, from }: Dataset): Array<string> {
+  if (from) { return [from.hub]; }
+  const file = kind === 'table' ? rowsFile(name) : sourcesFile(name), at = existsSync(file) ? statSync(file) : undefined, stamp = `${at?.mtimeMs} ${at?.size}`, known = origins.get(file);
+  if (known?.stamp === stamp) { return known.of; }
+  const count = new Map<string, number>();
+  for (const place of sourcesBehind(name).map(placeOf)) { if (place !== undefined) { count.set(place, (count.get(place) ?? 0) + 1); } }
+  const of = [...count].sort(([, a], [, b]) => b - a).map(([place]) => place);
+  origins.set(file, { stamp, of });
+  return of;
+}
 const usedIn = (name: string, besides?: string) => new Set([...sourcesBehind(name), ...(besides === undefined ? [] : sourcesBehind(besides))]);
 /** A file with one JSON object per line. Empty lines do not count. */
 const linesOf = (text: string): Array<[number: number, line: JsonObject]> => text.split('\n').flatMap((line, n) => {

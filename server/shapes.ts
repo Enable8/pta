@@ -120,7 +120,8 @@ export type From = Static<typeof from>;
 const dataset = { name: str(), description: str(), created: str(), from: opt(from) }, kind = oneOf(['table', 'harbor']), datasetSchema = obj({ ...dataset, kind }, open);
 export type Kind = Static<typeof kind>;
 export type Dataset = Static<typeof datasetSchema>;
-export const datasetShape = compile(datasetSchema), datasetsShape = compile(arr(obj({ ...dataset, kind, size: num() }, open)));
+/** `origins`: where what it holds came from, the place of most rows first. The id of a hub or of a connected system, or `web` for other sites. */
+export const datasetShape = compile(datasetSchema), datasetsShape = compile(arr(obj({ ...dataset, kind, size: num(), origins: arr(str()) }, open)));
 
 export type Row = { id: string; sources: Array<string> } & JsonObject;
 const row = unsafe<Row>(obj({ id: str(), sources: arr(str()) }, open));
