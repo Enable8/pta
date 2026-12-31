@@ -23,6 +23,11 @@ export async function connectionOf({ integration }: Through): Promise<Connection
   const it = all.connections.find((c) => c.provider_config_key === integration && c.tags?.['end_user_id'] === me());
   return it && { id: it.connection_id, broken: Boolean(it.errors?.length) };
 }
+/** Asks for the connection that is saved, not for the person: a login made under another name still works. */
+export async function worksStill({ integration }: Through, id: string): Promise<boolean> {
+  const all = await call(`/connections?${new URLSearchParams({ connectionId: id }).toString()}`, connections);
+  return all.connections.some((c) => c.connection_id === id && c.provider_config_key === integration && !c.errors?.length);
+}
 const integrations = compile(obj({ data: arr(obj({ unique_key: str() }, open)) }, open)), link = compile(obj({ data: obj({ connect_link: str() }, open) }, open)), anything = compile(json);
 /** The page of Nango where the person signs in. It asks for what else a system needs, such as an address. */
 export async function linkFor({ integration, scopes, client, managed }: Through, again?: string): Promise<string> {

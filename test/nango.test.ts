@@ -9,10 +9,16 @@ import type { JsonObject } from '../server/shapes.ts';
 
 /** A stand-in for Nango, with its names and its `input` around what a tool takes. It never marks what reads. */
 const schema = fromJsonSchema<JsonObject>({ type: 'object', properties: { input: { $ref: '#/definitions/In' }, goal: { type: 'string' } }, required: ['input', 'goal'], definitions: { In: { type: 'object', properties: { query: { type: 'string' } } } } });
-let works = true;
+let works = true, busy = 0, calls = 0, now = 0, most = 0;
 const handler = createMcpHandler(() => {
   const it = new McpServer({ name: 'nango', version: '1.0.0' });
-  for (const name of ['search-tickets', 'delete-user']) { it.registerTool(`zendesk__${name}`, { description: name, inputSchema: schema }, (args) => ({ content: [{ type: 'text', text: works ? JSON.stringify(args['input']) : 'refused' }], isError: !works })); }
+  for (const name of ['search-tickets', 'delete-user']) { it.registerTool(`zendesk__${name}`, { description: name, inputSchema: schema }, async (args) => {
+    calls++; now++; most = Math.max(most, now);
+    await new Promise((go) => { setTimeout(go, 5); });
+    now--;
+    if (busy > 0) { busy--; return { content: [{ type: 'text', text: "Quota exceeded for quota metric 'Total Query Cost'" }], isError: true }; }
+    return { content: [{ type: 'text', text: works ? JSON.stringify(args['input']) : 'refused' }], isError: !works };
+  }); }
   return it;
 });
 interface Kept { connection_id: string; provider_config_key: string; tags: { end_user_id: string }; errors: Array<unknown> }
@@ -33,7 +39,7 @@ async function answer(request: Request): Promise<Response> {
 }
 const close = await new Promise<() => void>((ready) => { const it = serve({ port: 0, hostname: '127.0.0.1', fetch: answer }, ({ port }) => { home = `http://127.0.0.1:${port}`; ready(() => it.close()); }); });
 const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
-Object.assign(process.env, { DATA_DIR: DATA, NANGO_HOST: home, NANGO_API_KEY: 'the-key' });
+Object.assign(process.env, { DATA_DIR: DATA, NANGO_HOST: home, NANGO_API_KEY: 'the-key', WAIT_MS: '2' });
 for (const name of ['GOOGLE_CLIENT_ID', 'GITHUB_CLIENT_ID']) { delete process.env[name]; }
 const mcp = await import('../server/mcp.ts'), { loginState } = await import('../server/mcp-login.ts');
 after(async () => { await mcp.closeMcp(); await handler.close(); close(); rmSync(DATA, { recursive: true }); });
@@ -79,6 +85,29 @@ void test('a login that broke says so, and works again after signing in', async 
   works = true; ours.errors = [];
   assert.equal((await loginState(login.state, nothing)).done, true);
   assert.equal(mcp.listMcp()[0]?.error, null);
+});
+void test('calls wait when a system says it is too much, and only a few run at once', async () => {
+  calls = 0; most = 0; busy = 10;
+  const all = await Promise.all(Array.from({ length: 30 }, search));
+  assert.deepEqual([all.length, calls, busy], [30, 40, 0]);
+  assert.ok(most <= 8, `${most} at once`);
+  busy = 1000; calls = 0;
+  await assert.rejects(search(), /Quota exceeded/);
+  assert.equal(calls, 5);
+  busy = 0;
+  assert.equal(mcp.listMcp()[0]?.error, null, 'that is no lost login');
+});
+void test('a login filed under another name still counts, and an answer clears an old error', async () => {
+  const [, ours] = kept;
+  assert.ok(ours);
+  works = false; ours.errors = [{ type: 'auth' }];
+  await assert.rejects(search(), /Sign in again/);
+  ours.errors = []; ours.tags.end_user_id = 'before';
+  await assert.rejects(search(), /refused/);
+  works = true;
+  await search();
+  assert.equal(mcp.listMcp()[0]?.error, null);
+  ours.tags.end_user_id = 'local';
 });
 void test('removing it ends the login of this person alone, also when it is gone there already', async () => {
   await mcp.removeMcp('zendesk');
