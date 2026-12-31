@@ -33,11 +33,12 @@ const Pair = ({ before, after, right }: Answer & { right?: string }) => <div cla
 export function TryIt({ run }: { run: RunDetails }) {
   const [text, setText] = useState(''), [asked, set] = useState<Answer & { prompt: string } | null>(null);
   const tests = run.tests ?? [], right = (which: 'before' | 'after') => tests.filter((t) => same(t[which], t.right)).length;
-  const away = run.where !== 'mac' && <p className="text">{run.id} is trained and lies {PLACES[run.where]}. It cannot be asked from here yet.</p>;
+  const away = run.asking === null && <p className="text">{run.id} is trained and lies {PLACES[run.where]}. {run.refused ?? 'It cannot be asked from here yet.'}</p>;
   if (run.tests === null && away) { return away; }
   return (
     <>
       {away || <Composer hint="Write what the model should answer" text={text} setText={setText} onSend={async (prompt) => set({ prompt, ...(await api(`/runs/${run.id}/ask`, answerShape, { text: prompt })) })} />}
+      {run.asking !== null && run.asking > 0 && <p className="soft">A question of a page costs at most about ${run.asking.toFixed(2)} {PLACES[run.where]}. The model answers twice, as it was before the training and as it is now.</p>}
       {asked && <article className="card case"><div className="value">{asked.prompt}</div><Pair {...asked} /></article>}
       <section><h3>Test rows</h3>{tests.length === 0 ? <p className="soft">The dataset had no test rows, so nothing was measured.</p> : <>
         <p>The same answer as the record: {right('before')} of {tests.length} before training, {right('after')} of {tests.length} after. The model never saw these rows.</p>

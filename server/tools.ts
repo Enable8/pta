@@ -24,7 +24,7 @@ import type { Sandbox } from './sandbox.ts';
 import { ENGINE_IDS, chosen, searchWeb } from './search.ts';
 import { anObject, fieldIn, isObject, read, stringIn, question } from './shapes.ts';
 import type { Agent, CustomTool, JobState, JsonObject, JsonValue, ToolRow } from './shapes.ts';
-import { answersOf, file } from './training.ts';
+import { answersOf, file, freshPrices, priceOf } from './training.ts';
 import { writeJson } from './files.ts';
 import { callTechnique, techniques } from './training-mcp.ts';
 
@@ -211,7 +211,7 @@ const checkTasks = defineTool({
 
 const readProvider = defineTool({
   name: 'read_provider', description: 'What a training provider can do: techniques, models, data, price, and whether training there works from here yet. "local" is this Mac.', parameters: obj({ provider: oneOf(IDS) }), replay: 'safe',
-  async execute({ provider }) { return show({ ...about(provider), ...(isHost(provider) ? { from_here: { note: 'Base models for the tools mcp__training__*, with dollars per million tokens', models: await modelsAt(provider) } } : null) }); },
+  async execute({ provider }) { return show({ ...about(provider), ...(isHost(provider) ? { from_here: { note: 'Base models for the tools mcp__training__*, with dollars per million tokens. `asked` is what asking the model costs after the training, when that differs', models: await modelsAt(provider) } } : null) }); },
 });
 export const Approval = defineSignal({ name: 'groundwork.approval', version: 1, schema: obj({ yes: bool() }) });
 /**
@@ -326,6 +326,7 @@ const scoreModels = defineTool({
   parameters: obj({ dataset, models: arr(str(), { description: 'Ids from list_models' }), instructions: opt(str({ description: 'Table only: what to decide and what each answer means. Every model that was not trained here gets the same. The list of answers is added by itself' })), prompt_column: opt(str({ description: 'Table only: what the model reads' })), answer_column: opt(str({ description: 'Table only: the right answer, from a short list' })), graders: opt(arr(str(), { description: 'Table only: names from list_graders, for free text. Then answer_column is not needed' })) }),
   async execute(order, api, context) {
     await ready(order.dataset);
+    await freshPrices(order.models);
     const plan = prepareScores(order), answer = await api.readSignal(Approval, 'answer', context);
     if (!answer) {
       await api.details({ question: plan.question }, context);
@@ -335,7 +336,11 @@ const scoreModels = defineTool({
     return { ...show(await score(plan, codeIn(async () => await sandboxOf(api, context) ?? await newSandbox(api, context)), context.abortSignal)), details: { dataset: order.dataset } };
   },
 });
-const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or be asked by a grader. Those that start with "mac/" were trained here.', parameters: obj({}), replay: 'safe', async execute() { return show(candidates()); } });
+const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or be asked by a grader. Those of the type "trained here" were trained in Groundwork, on this Mac or at the provider their id starts with.', parameters: obj({}), replay: 'safe', async execute() {
+  // Without the newest list, the prices of the training stand.
+  await freshPrices(candidates().map((c) => c.id)).catch(() => undefined);
+  return show(candidates());
+} });
 
 const listGradersTool = defineTool({ name: 'list_graders', description: 'The graders in Groundwork: each asks a model questions, or is a script.', parameters: obj({}), replay: 'safe', async execute() { return show(listGraders()); } });
 const saveGraderTool = defineTool({
@@ -366,11 +371,14 @@ const tryGradersTool = defineTool({
 
 const MOST_ASKED = 50;
 const askTrained = defineTool({
-  name: 'ask_trained_model', description: `Ask a model that was trained on this Mac, and read what it answers. It is free. Each conversation is asked on its own, at most ${MOST_ASKED} in one call. Put them in one call, because every call loads the model anew. To go on with a conversation, send it again with the answer and your next message. An answer ends after 400 tokens, about 300 words. What the model was trained on is refused: ask it test rows or something new.`,
+  name: 'ask_trained_model', description: `Ask a model that was trained here, on this Mac or at Tinker, and read what it answers. It works only while asking is free, so never for one at Fireworks. Each conversation is asked on its own, at most ${MOST_ASKED} in one call. Put them in one call, because every call loads the model anew. To go on with a conversation, send it again with the answer and your next message. An answer ends after 400 tokens, about 300 words, or at Tinker after 1000. What the model was trained on is refused: ask it test rows or something new.`,
   parameters: obj({ name: str({ description: 'Name of the trained model, from list_models' }), conversations: arr(arr(obj({ role: oneOf(['user', 'assistant']), content: str() })), { description: 'Each is a list of messages and ends with one of the user' }) }), replay: 'safe',
   async execute({ name, conversations }) {
     if (conversations.length > MOST_ASKED) { throw new Error(`Ask at most ${MOST_ASKED} conversations in one call.`); }
-    return show((await answersOf(name.replace(/^mac\//, ''), conversations)).map((a) => a.said));
+    const id = name.split('/').at(-1) ?? '', { prefill, sample } = priceOf(id);
+    // Nobody is asked here, so it may not cost.
+    if (prefill > 0 || sample > 0) { throw new Error('Asking this model costs money. The person can ask it under Try it, or measure it with score_models, which names the price first.'); }
+    return show((await answersOf(id, conversations)).map((a) => a.said));
   },
 });
 
