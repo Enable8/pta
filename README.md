@@ -82,7 +82,7 @@ You talk with one agent, the lead. It takes you through five steps.
 | --- | --- | --- |
 | **1. Goal** | The lead turns your sentence into a clear job, and picks the kind of model it needs | Say what a good answer looks like |
 | **2. Benchmark** | The agents build a test from real cases and run today's models on it | See quality, price and speed side by side |
-| **3. Dataset** | They collect the examples your model learns from, and check them | Look through them and correct what is wrong |
+| **3. Dataset** | They collect the examples your model learns from, and check them | Go through them and mark what is not right |
 | **4. Training** | Your model trains, on your Mac or at a training provider | Approve the plan and the price |
 | **5. Try it** | You see answers from before and after training | Ask it anything, then keep it or train again |
 

@@ -152,8 +152,8 @@ export const checksShape = compile(map(check));
 const spread = obj({ column: str(), values: arr(tuple([str(), num()])) }, open);
 export type Spread = Static<typeof spread>;
 const datasetPage = union([
-  obj({ ...dataset, kind: lit('table'), scorable: bool(), /** The graders of the last measurement. None: the exact answer. */ graded: nullable(arr(str())), columns: arr(str()), total: num(), spread: arr(spread), rows: arr(row) }, open),
-  obj({ ...dataset, kind: lit('harbor'), scorable: bool(), tasks: arr(task) }, open),
+  obj({ ...dataset, kind: lit('table'), /** The graders of the last measurement. None: the exact answer. */ graded: nullable(arr(str())), columns: arr(str()), total: num(), spread: arr(spread), rows: arr(row) }, open),
+  obj({ ...dataset, kind: lit('harbor'), tasks: arr(task) }, open),
 ]);
 export type DatasetPage = Static<typeof datasetPage>;
 export const datasetPageShape = compile(datasetPage);
