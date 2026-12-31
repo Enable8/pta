@@ -37,12 +37,12 @@ export function Datasets() {
 }
 
 /** A dataset as it lies beside a conversation, and on a page of its own. */
-export function DatasetBody({ name, task, scores = false, onTask, onBack }: { name: string; /** Opens on the scoreboard. */ scores?: boolean; task: string | undefined; onTask: (task: string | undefined) => void; onBack?: () => void }) {
-  const [offset, move] = useState(0), [open, show] = useState<string | null>(null), [view, look] = useState<'history' | 'scores' | null>(scores ? 'scores' : null);
+export function DatasetBody({ name, task, scores = false, onTask, onBack }: { name: string; /** Shows the scoreboard in its place. */ scores?: boolean; task: string | undefined; onTask: (task: string | undefined) => void; onBack?: () => void }) {
+  const [offset, move] = useState(0), [open, show] = useState<string | null>(null), [view, look] = useState<'history' | null>(null);
   const { data, error } = useApi(`/datasets/${name}?offset=${offset}`, datasetPageShape, 4000);
   if (task) { return <TaskView key={task} dataset={name} task={task} onBack={() => onTask(undefined)} />; }
   if (view === 'history') { return <History dataset={name} onBack={() => look(null)} />; }
-  if (view === 'scores' && data) { return <Scoreboard dataset={name} kind={data.kind} onBack={() => look(null)} />; }
+  if (scores && data) { return <Scoreboard dataset={name} kind={data.kind} />; }
   const table = data?.kind === 'table' ? data : null, { columns, total, rows } = table ?? { columns: [], total: 0, rows: [] }, at = rows.findIndex((r) => r.id === open), row = at < 0 ? undefined : rows[at];
   if (row) { return (
     <div className="pane-in">
@@ -57,7 +57,7 @@ export function DatasetBody({ name, task, scores = false, onTask, onBack }: { na
   return (
     <div className="pane-in is-wide">
       {onBack && <Back to="Datasets" onClick={onBack} />}
-      <header className="title"><div className="title-line"><h2>{name}</h2><div className="buttons"><button type="button" className="btn" onClick={() => look('history')}>History</button>{data?.scorable && <button type="button" className="btn" onClick={() => look('scores')}>Scoreboard</button>}</div></div>{data && <p>{data.description}</p>}{data && <p>{data.kind === 'table' ? count(total, 'row') : count(data.tasks.length, 'task')}. Made on {day(data.created)}.{data.kind === 'harbor' ? ' Graded by its own tests.' : data.graded && ` Graded by ${data.graded.join(', ') || 'exact answer'}.`}{data.from && <> Read from <a className="link" href={pageOf(data.from)} target="_blank" rel="noreferrer">{data.from.hub === 'harbor' ? 'Harbor Hub' : 'Hugging Face'}, version {data.from.version.replace('sha256:', '').slice(0, 7)}</a></>}</p>}{!data && !error && <p className="soft shimmer">Reading</p>}</header><Failed error={error} />
+      <header className="title"><div className="title-line"><h2>{name}</h2><div className="buttons"><button type="button" className="btn" onClick={() => look('history')}>History</button></div></div>{data && <p>{data.description}</p>}{data && <p>{data.kind === 'table' ? count(total, 'row') : count(data.tasks.length, 'task')}. Made on {day(data.created)}.{data.kind === 'harbor' ? ' Graded by its own tests.' : data.graded && ` Graded by ${data.graded.join(', ') || 'exact answer'}.`}{data.from && <> Read from <a className="link" href={pageOf(data.from)} target="_blank" rel="noreferrer">{data.from.hub === 'harbor' ? 'Harbor Hub' : 'Hugging Face'}, version {data.from.version.replace('sha256:', '').slice(0, 7)}</a></>}</p>}{!data && !error && <p className="soft shimmer">Reading</p>}</header><Failed error={error} />
       {table && (total === 0 ? <p className="soft">No rows yet. They appear here as they are added.</p> : <>
         <div className="table"><table>
           <thead><tr><th>Row</th>{columns.map((c) => <th key={c}>{c}</th>)}<th>From</th></tr></thead>
