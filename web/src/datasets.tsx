@@ -48,20 +48,20 @@ const focusQuietly = (it: HTMLInputElement | null) => it?.focus({ preventScroll:
 const short = (text: string) => text.length <= 60 && !text.includes('\n'), long = (text: string) => text.length > 900 || text.split('\n').length > 12;
 
 /** A dataset as it lies beside a conversation, and on a page of its own. */
-export function DatasetBody({ name, task, scores = false, onTask, onBack, judging }: { name: string; /** Opens on the scoreboard. */ scores?: boolean; task: string | undefined; onTask: (task: string | undefined) => void; onBack?: () => void; judging?: Judging }) {
+export function DatasetBody({ name, task, scores = false, onTask, onBack, judging }: { name: string; /** Shows the scoreboard in its place. */ scores?: boolean; task: string | undefined; onTask: (task: string | undefined) => void; onBack?: () => void; judging?: Judging }) {
   // `open`: nothing chosen yet, a row, or all rows.
-  const [offset, move] = useState(0), [open, show] = useState<string | null>(), [full, unfold] = useState<string | null>(null), [view, look] = useState<'history' | 'scores' | null>(scores ? 'scores' : null);
+  const [offset, move] = useState(0), [open, show] = useState<string | null>(), [full, unfold] = useState<string | null>(null), [view, look] = useState<'history' | null>(null);
   const { data, error } = useApi(`/datasets/${name}?offset=${offset}`, datasetPageShape, 4000);
   const table = data?.kind === 'table' ? data : null, { columns, total, rows } = table ?? { columns: [], total: 0, rows: [] };
   const chosen = open === undefined && judging && total <= SMALL ? rows[0]?.id : open, at = rows.findIndex((r) => r.id === chosen), row = at < 0 ? undefined : rows[at];
-  const marks = judging?.marks ?? NO_MARKS, shown = task || view ? undefined : row?.id;
+  const marks = judging?.marks ?? NO_MARKS, shown = task || view || scores ? undefined : row?.id;
   useEffect(() => { if (judging && shown !== undefined && !marks.seen.includes(shown)) { judging.mark({ ...marks, seen: [...marks.seen, shown] }); } }, [judging, marks, shown]);
   // A new row starts at its top, also when the last one was read to its end.
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => { card.current?.parentElement?.scrollTo(0, 0); }, [shown]);
   if (task) { return <TaskView key={task} dataset={name} task={task} onBack={() => onTask(undefined)} />; }
   if (view === 'history') { return <History dataset={name} onBack={() => look(null)} />; }
-  if (view === 'scores' && data) { return <Scoreboard dataset={name} kind={data.kind} onBack={() => look(null)} />; }
+  if (scores && data) { return <Scoreboard dataset={name} kind={data.kind} />; }
   if (row) {
     // A column with longer texts gets a part of its own, in every row alike. What is short in all rows stands in one line above them, so that a short answer is seen at once.
     const texts = columns.filter((c) => rows.some((r) => !short(cell(r[c])))), parts = texts.length ? texts : columns, facts = columns.filter((c) => !parts.includes(c) && cell(row[c]) !== '');
@@ -89,7 +89,7 @@ export function DatasetBody({ name, task, scores = false, onTask, onBack, judgin
   return (
     <div className="pane-in is-wide">
       {onBack && <Back to="Datasets" onClick={onBack} />}
-      <header className="title"><div className="title-line"><h2>{name}</h2><div className="buttons"><button type="button" className="btn" onClick={() => look('history')}>History</button>{data?.scorable && <button type="button" className="btn" onClick={() => look('scores')}>Scoreboard</button>}</div></div>{data && <p>{data.description}</p>}{data && <p>{data.kind === 'table' ? count(total, 'row') : count(data.tasks.length, 'task')}. Made on {day(data.created)}.{data.kind === 'harbor' ? ' Graded by its own tests.' : data.graded && ` Graded by ${data.graded.join(', ') || 'exact answer'}.`}{data.from && <> Read from <a className="link" href={pageOf(data.from)} target="_blank" rel="noreferrer">{data.from.hub === 'harbor' ? 'Harbor Hub' : 'Hugging Face'}, version {data.from.version.replace('sha256:', '').slice(0, 7)}</a></>}</p>}{!data && !error && <p className="soft shimmer">Reading</p>}</header><Failed error={error} />
+      <header className="title"><div className="title-line"><h2>{name}</h2><div className="buttons"><button type="button" className="btn" onClick={() => look('history')}>History</button></div></div>{data && <p>{data.description}</p>}{data && <p>{data.kind === 'table' ? count(total, 'row') : count(data.tasks.length, 'task')}. Made on {day(data.created)}.{data.kind === 'harbor' ? ' Graded by its own tests.' : data.graded && ` Graded by ${data.graded.join(', ') || 'exact answer'}.`}{data.from && <> Read from <a className="link" href={pageOf(data.from)} target="_blank" rel="noreferrer">{data.from.hub === 'harbor' ? 'Harbor Hub' : 'Hugging Face'}, version {data.from.version.replace('sha256:', '').slice(0, 7)}</a></>}</p>}{!data && !error && <p className="soft shimmer">Reading</p>}</header><Failed error={error} />
       {table && (total === 0 ? <p className="soft">No rows yet. They appear here as they are added.</p> : <>
         <div className="table"><table>
           <thead><tr><th>Row</th>{columns.map((c) => <th key={c}>{c}</th>)}<th>From</th></tr></thead>
