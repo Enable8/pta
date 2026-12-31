@@ -1,6 +1,8 @@
-"""Trains a model at Fireworks, Tinker or Together from this computer. The key comes in the environment.
+"""Trains a model at Fireworks, Tinker or Together from this computer, and answers with one at Fireworks or Tinker. The key comes in the environment.
 
-  hosted.py <run folder>    reads settings.json, dataset/train.jsonl and test.jsonl; writes progress.json, metrics.jsonl, rounds.json, tests.json and, last, model.json
+  hosted.py train <run folder>    reads settings.json, dataset/train.jsonl and test.jsonl; writes progress.json, metrics.jsonl, rounds.json, tests.json and, last, model.json
+  hosted.py ask <run folder>      reads a prompt from stdin, prints what the model says before and after the training
+  hosted.py score <run folder>    reads a list of conversations from stdin, prints what the trained model says next in each, how long it took and how many tokens it read and wrote
 
 Fireworks and Tinker lend the GPUs, and the training loop runs here: sft on the rows' answers, or rl and opd on answers the model writes itself.
 agent_rl has tasks.json in place of the rows: the model works on Harbor tasks in Docker on this computer, and learns from the tries that went better.
@@ -10,7 +12,7 @@ import json, math, os, random, signal, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-folder = Path(sys.argv[1])
+mode, folder = sys.argv[1], Path(sys.argv[2])
 settings = json.loads((folder / "settings.json").read_text())
 RANK = 16  # The size of the add-on.
 where, name, steps, batch, longest = settings["where"], settings["model"], settings["max_steps"], settings["batch_size"], settings["seq_len"]
@@ -43,8 +45,6 @@ def stopped(*_):
     # uv passes the signal on, so it comes twice, and the second would break off the closing of the session at the host.
     signal.signal(signal.SIGTERM, lambda *_: None)
     raise SystemExit("You stopped it.")
-
-signal.signal(signal.SIGTERM, stopped)
 
 
 def together():
@@ -90,24 +90,80 @@ def together():
         raise
 
 
-def loop():
-    from tinker_cookbook import model_info, renderers
+def format_of(chat):
+    """The records hold answers without thoughts, so the model answers without thinking where it can."""
+    from tinker_cookbook import model_info
+    names = model_info.get_recommended_renderer_names(chat)
+    return next((n for n in names if "disable" in n), next((n for n in names if "low" in n), names[0]))
+
+def writer(chat, format=None):
+    from tinker_cookbook import renderers
     from tinker_cookbook.tokenizer_utils import get_tokenizer
+    return renderers.get_renderer(format or format_of(chat), get_tokenizer(chat))
+
+def words(renderer):
+    """How a chat becomes tokens for the model, and its tokens become text again."""
+    from tinker_cookbook.renderers import get_text_content
+    return (lambda messages: renderer.build_generation_prompt(messages).to_ints()), (lambda tokens: get_text_content(renderer.parse_response(list(tokens))[0]).strip())
+
+def lender():
+    """The library of the host, and what opens a session there."""
+    if where == "fireworks":
+        from fireworks.training import sdk as kit
+        return kit, lambda: kit.FiretitanServiceClient(api_key=os.environ["FIREWORKS_API_KEY"], base_url="https://api.fireworks.ai/training/v1/serverless")
+    import tinker as kit
+    return kit, kit.ServiceClient
+
+def leave(service):
+    """An open session keeps a place at Fireworks, and a free model allows only one."""
+    if where == "fireworks":
+        service.delete_training_session()
+        service.close()
+    else:
+        service.close("errored" if sys.exc_info()[0] else "success").result()
+
+
+def talk():
+    """Asks the saved model. The chat is written down as in the training, so it answers as it did to the test rows."""
+    from concurrent.futures import ThreadPoolExecutor
+    made, given = json.loads((folder / "run.json").read_text())["made"], sys.stdin.read()
+    renderer = writer(settings["chat"], made.get("format"))
+    (ask, read), (kit, connect) = words(renderer), lender()
+    system = [{"role": "system", "content": made["system"]}] if made.get("system") else []
+    how = kit.SamplingParams(max_tokens=settings["answer"], temperature=0.0, stop=renderer.get_stop_sequences())
+
+    def say(model, messages):
+        start, prompt = time.monotonic(), ask([*system, *messages])
+        tokens = model.sample(prompt=kit.ModelInput.from_ints(prompt), num_samples=1, sampling_params=how).result().sequences[0].tokens
+        return {"said": read(tokens), "seconds": time.monotonic() - start, "read": len(prompt), "wrote": len(tokens)}
+
+    def opened(**which):
+        return service.create_sampling_client(**which, tokenizer=renderer.tokenizer) if where == "fireworks" else service.create_sampling_client(**which).result()
+
+    service = connect()
+    try:
+        trained = opened(model_path=made["sampler"] if where == "fireworks" else made["name"])
+        with ThreadPoolExecutor(6) as pool:
+            if mode == "score":
+                return list(pool.map(lambda messages: say(trained, messages), json.loads(given)))
+            untrained = opened(base_model=name)
+            before, after = pool.map(lambda model: say(model, [{"role": "user", "content": given}])["said"], [untrained, trained])
+            return {"before": before, "after": after}
+    except kit.TinkerError if where == "tinker" else Exception as error:  # Fireworks has no one kind for its errors.
+        said = getattr(getattr(error, "response", None), "text", "") or str(error)
+        if isinstance(error, kit.NotFoundError) if where == "tinker" else "not found" in said:
+            sys.exit(f"{where.capitalize()} no longer has this model. Its weights were deleted there or have expired.")
+        sys.exit(f"{where.capitalize()} did not answer: {' '.join(said.split())[:300]}")
+    finally:
+        leave(service)
+
+
+def loop():
     chat = settings["chat"]  # The name at Hugging Face, which decides how a chat is written down.
-
-    def format_of(of):
-        """The records hold answers without thoughts, so the model answers without thinking where it can."""
-        names = model_info.get_recommended_renderer_names(of)
-        return next((n for n in names if "disable" in n), next((n for n in names if "low" in n), names[0]))
-
-    def writer(of):
-        return renderers.get_renderer(format_of(of), get_tokenizer(of))
-
     renderer = writer(chat)
     technique, many, room, other = settings.get("technique") or "sft", settings.get("samples", 1), settings.get("max_tokens", 0), settings.get("teacher")
     tasks = json.loads((folder / "tasks.json").read_text()) if technique == "agent_rl" else None
-    ask = lambda messages: renderer.build_generation_prompt(messages).to_ints()
-    read = lambda tokens: renderers.get_text_content(renderer.parse_response(list(tokens))[0]).strip()
+    ask, read = words(renderer)
 
     def taught(messages):
         """What the teacher reads: its own instructions in place of the model's."""
@@ -149,13 +205,8 @@ def loop():
     if cost / 1e6 > settings["most"]:
         sys.exit(f"It could cost ${cost / 1e6:.2f}, more than the ${settings['most']:.2f} you agreed to. Nothing was started.")
 
-    if where == "fireworks":
-        from fireworks.training import sdk as kit
-        connect = lambda: kit.FiretitanServiceClient(api_key=os.environ["FIREWORKS_API_KEY"], base_url="https://api.fireworks.ai/training/v1/serverless")
-    else:
-        import tinker as kit
-        connect = kit.ServiceClient
-    service, aside = connect(), None
+    kit, connect = lender()
+    service, aside, sampler = connect(), None, None
     tensor = lambda values, kind: kit.TensorData(data=values, dtype=kind, shape=[len(values)])
 
     def datum(n):
@@ -165,9 +216,11 @@ def loop():
 
     def now(label):
         """The model as it is at this moment, to be asked. Before the first step the add-on does nothing, so this is the untrained model too."""
+        nonlocal sampler
         if where == "tinker":  # Nothing is kept there under a name.
             return client.save_weights_and_get_sampling_client().result()
-        return service.create_sampling_client(model_path=client.save_weights_for_sampler(label).result().path, tokenizer=renderer.tokenizer)
+        sampler = client.save_weights_for_sampler(label).result().path
+        return service.create_sampling_client(model_path=sampler, tokenizer=renderer.tokenizer)
 
     def scored(prompt, tokens, logprobs, marks):
         """What the model wrote after a prompt, and for each of its tokens how much likelier it should become."""
@@ -322,17 +375,16 @@ def loop():
                 last = max((c for c in account.list_training_session_checkpoints(session) if c.get("promotable")), key=lambda c: c["createTime"])
                 made = account.promote_session_checkpoint(name=last["name"], output_model_id=settings["name"], base_model=name).get("name", settings["name"])
     finally:
-        # An open session keeps a place there, and a free model allows only one.
-        if where == "fireworks":
-            service.delete_training_session()
-            service.close()
-            if aside:
-                aside.close()
-        else:
-            service.close("errored" if sys.exc_info()[0] else "success").result()
+        leave(service)
+        if aside:
+            aside.close()
     put("tests.json", [{"prompt": m["name"] if tasks else m[-2]["content"], "right": "1" if tasks else m[-1]["content"], "before": b, "after": a} for m, b, a in zip(tests, before, after)])
-    return {"model": made, "job": session, "rank": RANK, "format": format_of(chat)}
+    return {"model": made, "job": session, "rank": RANK, "format": format_of(chat), "sampler": sampler}
 
 
 if __name__ == "__main__":
-    put("model.json", together() if where == "together" else loop())
+    if mode == "train":
+        signal.signal(signal.SIGTERM, stopped)
+        put("model.json", together() if where == "together" else loop())
+    else:
+        print("\n" + json.dumps(talk()))

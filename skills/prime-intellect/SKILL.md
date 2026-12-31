@@ -6,7 +6,7 @@ From its documentation, read on 23 and 24 December 2026, and the help of its CLI
 
 ## What it does
 
-- Hosted training rents whole GPUs by the hour and trains all weights of the model. The older cheap adapter service is retired.
+- Hosted training trains all weights of the model. The older adapter service is retired.
 - Hosted SFT is a beta that Prime Intellect has to enable for the account. Runs need a funded wallet.
 - Any Hugging Face model that its trainer supports can be the base.
 
@@ -20,6 +20,5 @@ From its documentation, read on 23 and 24 December 2026, and the help of its CLI
 
 ## Limits to tell the person
 
-- A run has no spending limit of its own. It ends after its last step.
 - The trained weights stay there in a raw form. A copy in the usual Hugging Face form has to be requested from its support. Team accounts can put a checkpoint online there.
 - **Harbor tasks cannot be sent from here yet.** Prime Intellect takes RL tasks from a registry with images that are built in advance, not from a folder. Training from here works for table datasets only.

@@ -6,6 +6,7 @@ import { Conversations, mainOf, send, useApi, useConversations } from './api.ts'
 import { DatasetBody } from './datasets.tsx';
 import { Icon } from './icons.tsx';
 import { Face, sizeOf } from './map.tsx';
+import type { Marks } from './marks.ts';
 import { Training, TryIt } from './run.tsx';
 import { STEPS, finishedOf, jobsNow } from './steps.ts';
 import type { StepId } from './steps.ts';
@@ -53,7 +54,9 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
   const jobs = useMemo(() => jobsNow(given, run, (conversation) => all.get(conversation)), [given, run, all]), job = beside?.kind === 'job' ? jobs.find((j) => j.call === beside.call) : undefined, working = jobs.filter((j) => j.state === 'working');
   const done = run?.status === 'trained' ? { ...told, training: { result: '', name: run.id } } : told;
   const card = (call: string) => { const it = jobs.find((j) => j.call === call); return it && <JobRow card job={it} agent={agent(it.agent)} onOpen={() => show({ kind: 'job', call })} />; };
-  const pane = useRef<HTMLDivElement>(null), where = JSON.stringify(beside);
+  const pane = useRef<HTMLDivElement>(null), where = JSON.stringify(beside), [marks, mark] = useState<Record<string, Marks>>({}), [sent, keep] = useState<Record<string, string>>({});
+  // What was marked in a dataset goes to the lead as a message of the person. What was sent last is kept, so that the same is not sent twice.
+  const say = (name: string, said: string) => { fail(null); send(`/chats/${id}/messages`, { text: said }).then(() => keep((all) => ({ ...all, [name]: said })), (error_: unknown) => fail(messageOf(error_))); };
   useEffect(() => { pane.current?.scrollTo(0, 0); }, [where]);
   const questions = [{ who: null, agent: undefined, calls: live.calls }, ...jobs.flatMap((j) => (j.conversation === null ? [] : [{ who: agent(j.agent)?.name ?? j.agent, agent: j.agent, calls: all.get(j.conversation)?.live.calls ?? [] }]))]
     .flatMap(({ who, agent: from, calls }) => calls.filter((c) => c.status === 'sleeping' && c.task !== null && stringIn(c.details, 'question')).map((c) => ({ ...c, who, from })));
@@ -96,7 +99,7 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
             {beside.kind === 'step' ? <div className="pane-in"><header className="title"><h2>{nameOf(beside.step)}</h2></header>
                 {run && beside.step === 'training' ? <Training run={run} /> : run && beside.step === 'try' ? <TryIt key={run.id} run={run} /> : <p className="text">{done[beside.step]?.result || gone}</p>}</div>
               : beside.kind === 'dataset' ? <>{tab === 'dataset' && files.length > 1 && <div className="tabs is-files">{files.map((name) => <button type="button" key={name} aria-pressed={beside.name === name} onClick={() => dataset(name)}>{name}</button>)}</div>}
-                <DatasetBody key={`${beside.name} ${beside.scores ?? false}`} name={beside.name} scores={beside.scores ?? false} task={beside.task} onTask={(task) => show({ kind: 'dataset', name: beside.name, task })} /></>
+                <DatasetBody key={`${beside.name} ${beside.scores ?? false}`} name={beside.name} scores={beside.scores ?? false} task={beside.task} onTask={(task) => show({ kind: 'dataset', name: beside.name, task })} judging={{ marks: marks[beside.name], mark: (now) => mark((all) => ({ ...all, [beside.name]: now })), told: sent[beside.name], tell: (said) => say(beside.name, said) }} /></>
               : <>{job && job.conversation !== null && <JobView key={job.call} job={job} agent={agent(job.agent)} card={card} onBack={() => show({ kind: 'team' })} onDataset={dataset} />}
                 {/* Behind one piece of work the team stays as it was left: how its map was zoomed, moved and opened. */}
                 {agents && <Activity mode={job && job.conversation !== null ? 'hidden' : 'visible'}><Board agents={agents} jobs={jobs} items={items} live={live} held={held} onOpen={(j) => show({ kind: 'job', call: j.call })} onDataset={dataset} /></Activity>}</>}

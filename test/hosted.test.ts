@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -8,6 +8,7 @@ import { after, test } from 'node:test';
 const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
 writeFileSync(join(DATA, 'uv'), `#!/bin/bash
 folder="\${@: -1}"
+if [[ "$*" == *"hosted.py score"* ]]; then echo "$TINKER_API_KEY$FIREWORKS_API_KEY" > "$folder/key.txt"; echo '[{"said":"2","seconds":1,"read":1000,"wrote":100}]'; exit; fi
 echo "$FIREWORKS_API_KEY$TOGETHER_API_KEY" > "$folder/key.txt"
 case "$folder" in
   *job*) if [ -f "$folder/job.json" ]; then echo '{"model":"me/job","job":"ft-1","rank":16}' > "$folder/model.json"; else echo '{"id":"ft-1"}' > "$folder/job.json"; fi;;
@@ -17,7 +18,7 @@ esac
 `);
 chmodSync(join(DATA, 'uv'), 0o755);
 Object.assign(process.env, { DATA_DIR: DATA, PATH: `${DATA}:${process.env.PATH}`, FIREWORKS_API_KEY: 'key-f', TOGETHER_API_KEY: 'key-t', TINKER_API_KEY: '' });
-const sets = await import('../server/datasets.ts'), training = await import('../server/training.ts'), hosted = await import('../server/hosted.ts');
+const sets = await import('../server/datasets.ts'), training = await import('../server/training.ts'), hosted = await import('../server/hosted.ts'), scores = await import('../server/scores.ts');
 after(() => rmSync(DATA, { recursive: true, force: true }));
 async function until(look: () => boolean) { for (let i = 0; i < 200; i++) { if (look()) { return; } await new Promise((r) => { setTimeout(r, 25); }); } throw new Error('It never happened.'); }
 
@@ -106,4 +107,48 @@ void test('agent_rl says what a step does, counts every try as the longest it ma
   const path = process.env.PATH;
   process.env.PATH = join(DATA, 'nowhere');
   try { await assert.rejects(told('fireworks', 'thinkingmachines/Inkling-2-Small', { technique: 'agent_rl' }), /Harbor and Docker are not installed here/); } finally { process.env.PATH = path; }
+});
+const order = (model: string) => ({ dataset: 'odd', models: [model], prompt_column: 'q', answer_column: 'a' });
+void test('a model at Tinker is measured like the others, and the question names its price and where the rows go', async () => {
+  const saved = (id: string, sample: number, where = 'tinker') => {
+    mkdirSync(join(DATA, 'runs', id), { recursive: true });
+    writeFileSync(join(DATA, 'runs', id, 'settings.json'), JSON.stringify({ model: 'a/b', price: { train: 0, prefill: sample / 2, sample } }));
+    writeFileSync(join(DATA, 'runs', id, 'run.json'), JSON.stringify({ id, where, dataset: 'rows', base_model: 'a/b', examples: 1, settings: { max_steps: 1, learning_rate: 1, batch_size: 1, seq_len: 1 }, created: '2026-12-31T00:00:00.000Z', status: 'trained', provider_run: 'x', finished: '2026-12-31T00:00:00.000Z', error: null, made: { name: 'tinker://x', base: 'a/b', system: 'x'.repeat(3000), trainings: [] } }));
+  };
+  sets.createDataset('odd', 'table', 'Odd');
+  await sets.addRows('odd', Array.from({ length: 8 }, (_, n) => ({ data: { q: `q${n}`, a: n % 2 ? '1' : '2', split: n ? 'train' : 'test' }, sources: [] })));
+  saved('nothing', 0); saved('paid', 20); saved('elsewhere', 0, 'together');
+  assert.match(scores.prepareScores(order('tinker/nothing')).question, /No model is paid\. It sends the rows to Tinker\./);
+  // One row: 1061 tokens read at $10, with its instructions, and at most 1000 written at $20 a million: $0.0306.
+  const plan = scores.prepareScores(order('tinker/paid'));
+  assert.match(plan.question, /at most about \$0\.03 at list prices.* sends the rows to Tinker\./);
+  assert.throws(() => scores.prepareScores(order('together/elsewhere')), /cannot be measured/);
+  // A page and its instructions, answered twice.
+  assert.deepEqual(['nothing', 'paid', 'elsewhere'].map((id) => training.detailsOf(id).asking), [0, 0.09, null]);
+  await assert.rejects(training.ask('nothing', 'Hi'), /Tinker is not connected/);
+  process.env.TINKER_API_KEY = 'key-i';
+  const [result] = await scores.score(plan, async () => '');
+  assert.ok('success' in result, JSON.stringify(result));
+  assert.deepEqual([result.name, result.success, result.cost], ['paid', 1, 0.012]);
+  assert.equal(readFileSync(join(DATA, 'runs/paid/key.txt'), 'utf8').trim(), 'key-i');
+});
+void test('asking at Fireworks costs money after a free training, and ends after 30 days', async () => {
+  const saved = (id: string, days: number, more: object) => {
+    mkdirSync(join(DATA, 'runs', id), { recursive: true });
+    writeFileSync(join(DATA, 'runs', id, 'settings.json'), JSON.stringify({ model: 'accounts/fireworks/models/inkling-2-small', price: { train: 0, prefill: 0, sample: 0 } }));
+    const at = new Date(Date.now() - days * 86_400_000).toISOString();
+    writeFileSync(join(DATA, 'runs', id, 'run.json'), JSON.stringify({ id, where: 'fireworks', dataset: 'rows', base_model: 'a/b', examples: 1, settings: { max_steps: 1, learning_rate: 1, batch_size: 1, seq_len: 1 }, created: at, status: 'trained', provider_run: 'x', finished: at, error: null, made: { name: 'x', base: 'a/b', trainings: [], ...more } }));
+  };
+  saved('fresh', 29, { sampler: 'me/run/after' }); saved('over', 31, { sampler: 'me/run/after' }); saved('unkept', 1, {});
+  const plan = scores.prepareScores(order('fireworks/fresh'));
+  assert.match(plan.question, /It costs at most about \$0\.01 .* sends the rows to Fireworks\./);
+  const [result] = await scores.score(plan, async () => '');
+  assert.ok('success' in result, JSON.stringify(result));
+  // 1000 tokens read at $0.30 and 100 written at $1 a million.
+  assert.deepEqual([result.cost, readFileSync(join(DATA, 'runs/fresh/key.txt'), 'utf8').trim()], [0.0004, 'key-f']);
+  assert.deepEqual(['fresh', 'over', 'unkept'].map((id) => training.detailsOf(id).asking), [0.01, null, null]);
+  assert.match(training.detailsOf('over').refused ?? '', /for 30 days/);
+  await assert.rejects(training.ask('over', 'Hi'), /for 30 days/);
+  await assert.rejects(training.ask('unkept', 'Hi'), /was trained before/);
+  assert.throws(() => scores.prepareScores(order('fireworks/over')), /cannot be measured/);
 });

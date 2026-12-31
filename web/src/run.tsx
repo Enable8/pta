@@ -31,14 +31,18 @@ export function Training({ run }: { run: RunDetails }) {
 /** What the model says before and after the training, side by side and without a verdict. */
 const Pair = ({ before, after, right }: Answer & { right?: string }) => <div className="pair">{([['Before training', before], ['After training', after]] as const).map(([name, said]) => <section key={name}><h3>{name}{right !== undefined && (same(said, right) ? ', the same as the record' : ', different')}</h3><div className="value">{said || '(nothing)'}</div></section>)}</div>;
 export function TryIt({ run }: { run: RunDetails }) {
-  const [text, setText] = useState(''), [asked, set] = useState<Answer & { prompt: string } | null>(null);
+  const [text, setText] = useState(''), [asked, set] = useState<{ prompt: string; said?: Answer } | null>(null);
+  // Loading takes longer than answering, so it starts with the first letter.
+  const write = (next: string) => { if (!text && next) { send(`/runs/${run.id}/ready`, {}).catch(() => undefined); } setText(next); };
+  const ask = async (prompt: string) => { set({ prompt }); try { set({ prompt, said: await api(`/runs/${run.id}/ask`, answerShape, { text: prompt }) }); } catch (error) { set(null); throw error; } };
   const tests = run.tests ?? [], right = (which: 'before' | 'after') => tests.filter((t) => same(t[which], t.right)).length;
-  const away = run.where !== 'mac' && <p className="text">{run.id} is trained and lies {PLACES[run.where]}. It cannot be asked from here yet.</p>;
+  const away = run.asking === null && <p className="text">{run.id} is trained and lies {PLACES[run.where]}. {run.refused ?? 'It cannot be asked from here yet.'}</p>;
   if (run.tests === null && away) { return away; }
   return (
     <>
-      {away || <Composer hint="Write what the model should answer" text={text} setText={setText} onSend={async (prompt) => set({ prompt, ...(await api(`/runs/${run.id}/ask`, answerShape, { text: prompt })) })} />}
-      {asked && <article className="card case"><div className="value">{asked.prompt}</div><Pair {...asked} /></article>}
+      {away || <Composer hint="Write what the model should answer" text={text} setText={write} onSend={ask} />}
+      {run.asking !== null && run.asking > 0 && <p className="soft">A question of a page costs at most about ${run.asking.toFixed(2)} {PLACES[run.where]}. The model answers twice, as it was before the training and as it is now.</p>}
+      {asked && <article className="card case"><div className="value">{asked.prompt}</div>{asked.said ? <Pair {...asked.said} /> : <p className="now" role="status"><span className="shimmer">Answering</span></p>}</article>}
       <section><h3>Test rows</h3>{tests.length === 0 ? <p className="soft">The dataset had no test rows, so nothing was measured.</p> : <>
         <p>The same answer as the record: {right('before')} of {tests.length} before training, {right('after')} of {tests.length} after. The model never saw these rows.</p>
         <div className="tests">{tests.map((t, n) => <article className="card case" key={n}><div className="value">{t.prompt}</div><p className="soft">The record says: {t.right}</p><Pair {...t} /></article>)}</div></>}</section>

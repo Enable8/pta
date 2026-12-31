@@ -7,7 +7,7 @@ Taken from the official skills of the five providers, read on 28 December 2026, 
 ## Before you search
 
 - Look in the connected systems and in your skills first. The web is for what they cannot answer: a term of the field, a rule, a public standard, how others do a task.
-- Every call costs money and asks the person. Think of all queries you need, and put them into one call.
+- Every call asks the person. Think of all queries you need, and put them into one call.
 - Queries leave this computer. Never put in names, texts or numbers from the connected systems.
 
 ## Writing queries
