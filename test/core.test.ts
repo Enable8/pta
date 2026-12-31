@@ -35,6 +35,13 @@ void test('only records that are here can be named', async () => {
   assert.equal((await sets.addRows('cases', [{ data: { a: 1 }, sources: ['gmail:m-0001'] }], records)).length, 1);
   assert.equal((await sets.addRows('cases', [{ data: { a: 2 }, sources: ['gmail:m-0001'] }])).length, 1, 'the dataset has the record now');
 });
+void test('a dataset says where its rows came from', async () => {
+  sets.createDataset('came', 'table', 'Came');
+  assert.deepEqual(sets.originsOf(sets.getDataset('came')), []);
+  await sets.addRows('came', [{ data: { a: 'one' }, sources: ['gmail:m-0001'] }], records);
+  sets.importLines('came', ['https://example.com/a', 'https://github.com/a/b/commit/1', 'https://github.com/a/b/commit/2'].map((url) => JSON.stringify({ url, text: 'two' })).join('\n'), { a: '{text}' }, '{url}', 10);
+  assert.deepEqual(sets.originsOf(sets.getDataset('came')), ['github', 'gmail', 'web'], 'most rows first');
+});
 void test('the split keeps groups together and is the same each time', async () => {
   sets.createDataset('groups', 'table', 'Groups');
   await sets.addRows('groups', Array.from({ length: 100 }, (_, i) => ({ data: { who: `p${i % 25}`, n: i }, sources: [] })));

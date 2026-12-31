@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Activity, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { agentsShape, datasetsShape, messageOf, runDetailsShape, stringIn } from '../../server/shapes.ts';
 import type { ChatInfo } from '../../server/shapes.ts';
@@ -67,7 +67,7 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
   const holds: Record<StepId, boolean> = { goal: Boolean(done.goal), benchmark: Boolean(done.benchmark), dataset: files.length > 0 || Boolean(done.dataset), training: Boolean(told.run ?? done.training), try: run?.status === 'trained' || Boolean(done.try) };
   const tab: StepId | 'team' = beside?.kind === 'step' ? beside.step : beside?.kind === 'dataset' ? (beside.scores ? 'benchmark' : 'dataset') : 'team';
   const open = (step: StepId) => { if (step === 'dataset' && files.length) { dataset(files[0]); } else if (step === 'benchmark' && measured) { show({ kind: 'dataset', name: measured, scores: true }); } else { show({ kind: 'step', step }); } };
-  const sizes = useMemo(() => new Map((known ?? []).map((d) => [d.name, sizeOf(d.kind, d.size)])), [known]);
+  const held = useMemo(() => new Map((known ?? []).map((d) => [d.name, { size: sizeOf(d.kind, d.size), origins: d.origins }])), [known]);
   return (
     <Conversations value={all}><div className={beside ? 'project has-pane' : 'project'}>
       <header className="head">
@@ -100,8 +100,9 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
                 {run && beside.step === 'training' ? <Training run={run} /> : run && beside.step === 'try' ? <TryIt key={run.id} run={run} /> : <p className="text">{done[beside.step]?.result || gone}</p>}</div>
               : beside.kind === 'dataset' ? <>{tab === 'dataset' && files.length > 1 && <div className="tabs is-files">{files.map((name) => <button type="button" key={name} aria-pressed={beside.name === name} onClick={() => dataset(name)}>{name}</button>)}</div>}
                 <DatasetBody key={`${beside.name} ${beside.scores ?? false}`} name={beside.name} scores={beside.scores ?? false} task={beside.task} onTask={(task) => show({ kind: 'dataset', name: beside.name, task })} judging={{ marks: marks[beside.name], mark: (now) => mark((all) => ({ ...all, [beside.name]: now })), told: sent[beside.name], tell: (said) => say(beside.name, said) }} /></>
-              : job && job.conversation !== null ? <JobView key={job.call} job={job} agent={agent(job.agent)} card={card} onBack={() => show({ kind: 'team' })} onDataset={dataset} />
-              : agents && <Board agents={agents} jobs={jobs} items={items} live={live} sizes={sizes} onOpen={(j) => show({ kind: 'job', call: j.call })} onDataset={dataset} />}
+              : <>{job && job.conversation !== null && <JobView key={job.call} job={job} agent={agent(job.agent)} card={card} onBack={() => show({ kind: 'team' })} onDataset={dataset} />}
+                {/* Behind one piece of work the team stays as it was left: how its map was zoomed, moved and opened. */}
+                {agents && <Activity mode={job && job.conversation !== null ? 'hidden' : 'visible'}><Board agents={agents} jobs={jobs} items={items} live={live} held={held} onOpen={(j) => show({ kind: 'job', call: j.call })} onDataset={dataset} /></Activity>}</>}
           </div>
         </aside>
       )}

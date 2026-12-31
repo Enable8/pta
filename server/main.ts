@@ -104,7 +104,7 @@ app.delete('/api/search/:id', (c) => { search.disconnectEngine(c.req.param('id')
 app.get('/api/hubs/huggingface/parts', async (c) => c.json(await hubs.partsOf(c.req.query('id') ?? '')));
 app.get('/api/hubs/:hub', async (c) => c.json(await find.searchDatasets(read(hubShape, c.req.param('hub'), 'The hub'), c.req.query('q') ?? '')));
 app.post('/api/hubs/:hub', async (c) => { const { id, part } = await c.req.json<{ id: string; part?: string }>(); return c.json(await sets.importDataset(read(hubShape, c.req.param('hub'), 'The hub'), String(id), part)); });
-app.get('/api/datasets', (c) => c.json(sets.listDatasets()));
+app.get('/api/datasets', (c) => c.json(sets.listDatasets().map((d) => ({ ...d, origins: sets.originsOf(d) }))));
 // Before the line below: a public dataset need not be read to be deleted.
 app.delete('/api/datasets/:name', (c) => { sets.deleteDataset(c.req.param('name')); return c.json({}); });
 for (const path of ['/api/datasets/:name', '/api/datasets/:name/tasks/*']) { app.use(path, async (c, next) => { await sets.ready(c.req.param('name') ?? ''); return next(); }); }

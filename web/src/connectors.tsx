@@ -10,8 +10,8 @@ import { Icon } from './icons.tsx';
 import { Log } from './log.tsx';
 import { Link, go } from './main.tsx';
 import { Params } from './params.tsx';
+import { DARK } from './touched.ts';
 
-const DARK = new Set(['github', 'zendesk', 'workday', 'notion']);
 /** Where a system sends the person back to after the login. An app that is registered there has to name it. */
 const BACK = `${location.origin.replace('//localhost', '//127.0.0.1')}/signed-in/mcp`;
 

@@ -4,6 +4,10 @@ import type { Block, Item } from '../../server/shapes.ts';
 type Call = Extract<Block, { type: 'call' }>;
 export const SYSTEMS: Record<string, string> = { gmail: 'Gmail', outlook: 'Outlook', slack: 'Slack', salesforce: 'Salesforce', zendesk: 'Zendesk', sap: 'SAP', workday: 'Workday', github: 'GitHub', confluence: 'Confluence', notion: 'Notion', linear: 'Linear', servicenow: 'ServiceNow' };
 const HUBS: Record<string, string> = { huggingface: 'Hugging Face', harbor: 'Harbor Hub', kaggle: 'Kaggle' };
+/** What a place outside is called, by the id it has in the source of a row and in the name of its logo. */
+export const PLACES: Record<string, string> = { ...SYSTEMS, ...HUBS, web: 'The web' };
+/** Logos drawn in black, which have to turn light in the dark. */
+export const DARK = new Set(['github', 'zendesk', 'workday', 'notion']);
 const WRITES = new Set(['create_dataset', 'commit_dataset', 'import_file', 'import_dataset', 'split_rows']), TESTS = new Set(['shell', 'check_task', 'score_models', 'profile_dataset', 'ask_trained_model']);
 
 /** A system or place outside, or a dataset here. */
