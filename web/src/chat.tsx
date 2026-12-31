@@ -6,6 +6,8 @@ import { Conversations, mainOf, send, useApi, useConversations } from './api.ts'
 import { DatasetBody } from './datasets.tsx';
 import { Icon } from './icons.tsx';
 import { Face, sizeOf } from './map.tsx';
+import { startOf } from './marks.ts';
+import type { Marks } from './marks.ts';
 import { Training, TryIt } from './run.tsx';
 import { STEPS, finishedOf, jobsNow } from './steps.ts';
 import type { StepId } from './steps.ts';
@@ -53,7 +55,9 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
   const jobs = useMemo(() => jobsNow(given, run, (conversation) => all.get(conversation)), [given, run, all]), job = beside?.kind === 'job' ? jobs.find((j) => j.call === beside.call) : undefined, working = jobs.filter((j) => j.state === 'working');
   const done = run?.status === 'trained' ? { ...told, training: { result: '', name: run.id } } : told;
   const card = (call: string) => { const it = jobs.find((j) => j.call === call); return it && <JobRow card job={it} agent={agent(it.agent)} onOpen={() => show({ kind: 'job', call })} />; };
-  const pane = useRef<HTMLDivElement>(null), where = JSON.stringify(beside);
+  const pane = useRef<HTMLDivElement>(null), where = JSON.stringify(beside), foot = useRef<HTMLDivElement>(null), [marks, mark] = useState<Record<string, Marks>>({});
+  // What was marked in a dataset goes into the box, where the person reads it and sends it. A newer one takes the place of the last.
+  const tell = (name: string, said: string) => { setText((was) => (was.trim() && !was.startsWith(startOf(name)) ? `${was.trim()}\n\n${said}` : said)); foot.current?.querySelector('textarea')?.focus(); };
   useEffect(() => { pane.current?.scrollTo(0, 0); }, [where]);
   const questions = [{ who: null, agent: undefined, calls: live.calls }, ...jobs.flatMap((j) => (j.conversation === null ? [] : [{ who: agent(j.agent)?.name ?? j.agent, agent: j.agent, calls: all.get(j.conversation)?.live.calls ?? [] }]))]
     .flatMap(({ who, agent: from, calls }) => calls.filter((c) => c.status === 'sleeping' && c.task !== null && stringIn(c.details, 'question')).map((c) => ({ ...c, who, from })));
@@ -79,7 +83,7 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
             {live.note && <p className="error">{live.note}</p>}{error && <p className="error" role="alert">{error}</p>}
           </div>
         </Scroll>
-        <div className="foot">
+        <div className="foot" ref={foot}>
           {ready && (questions.length ? <p className="now is-you"><i className="dot" />A question waits for you</p>
             : live.busy || working.length ? <p className="now"><i className="dot is-on" /><span className="shimmer">{live.busy ? doing(items, live) : `${working.map((j) => agent(j.agent)?.name).join(' and ')} ${working.length === 1 ? 'is' : 'are'} working`}</span><button type="button" className="link" onClick={() => show(working.length === 1 ? { kind: 'job', call: working[0].call } : { kind: 'team' })}>See the work</button></p> : null)}
           <Composer busy={live.busy || working.length > 0} hint={live.busy || working.length ? 'Add something while they work' : 'Ask, or say what should be different'} text={text} setText={setText} onStop={() => act('stop')} onSend={(t) => send(`/chats/${id}/messages`, { text: t })} />
@@ -96,7 +100,7 @@ export function ChatPage({ id, info }: { id: string; info: ChatInfo | undefined 
             {beside.kind === 'step' ? <div className="pane-in"><header className="title"><h2>{nameOf(beside.step)}</h2></header>
                 {run && beside.step === 'training' ? <Training run={run} /> : run && beside.step === 'try' ? <TryIt key={run.id} run={run} /> : <p className="text">{done[beside.step]?.result || gone}</p>}</div>
               : beside.kind === 'dataset' ? <>{tab === 'dataset' && files.length > 1 && <div className="tabs is-files">{files.map((name) => <button type="button" key={name} aria-pressed={beside.name === name} onClick={() => dataset(name)}>{name}</button>)}</div>}
-                <DatasetBody key={`${beside.name} ${beside.scores ?? false}`} name={beside.name} scores={beside.scores ?? false} task={beside.task} onTask={(task) => show({ kind: 'dataset', name: beside.name, task })} /></>
+                <DatasetBody key={`${beside.name} ${beside.scores ?? false}`} name={beside.name} scores={beside.scores ?? false} task={beside.task} onTask={(task) => show({ kind: 'dataset', name: beside.name, task })} judging={{ marks: marks[beside.name], mark: (now) => mark((all) => ({ ...all, [beside.name]: now })), tell: (said) => tell(beside.name, said) }} /></>
               : job && job.conversation !== null ? <JobView key={job.call} job={job} agent={agent(job.agent)} card={card} onBack={() => show({ kind: 'team' })} onDataset={dataset} />
               : agents && <Board agents={agents} jobs={jobs} items={items} live={live} sizes={sizes} onOpen={(j) => show({ kind: 'job', call: j.call })} onDataset={dataset} />}
           </div>
