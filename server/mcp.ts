@@ -2,11 +2,12 @@ import { Client, SdkHttpError, StreamableHTTPClientTransport, UnauthorizedError 
 import { arr, bool, compile, nullable, obj, opt, str } from '@earendil-works/pi-schema';
 import type { Static } from '@earendil-works/pi-schema';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { checkAddress, checkHeader, fetchThere, headersWith } from './address.ts';
 import { ROOT, freeName, readJson, writeJson } from './files.ts';
 import { awaitLogin, beginLogin, login, renewLogin } from './mcp-login.ts';
 import type { Login } from './mcp-login.ts';
-import { connectionOf, disconnect, linkFor, openSession } from './nango.ts';
+import { connectionOf, disconnect, linkFor, openSession, worksStill } from './nango.ts';
 import { anObject, connectorsShape, fieldAt, isObject, json, mcpEditShape, messageOf, open, read, stringIn } from './shapes.ts';
 import type { Connector, JsonObject, JsonValue, McpLogin, McpServer } from './shapes.ts';
 import { me, mine } from './who.ts';
@@ -149,8 +150,7 @@ export async function editMcp(id: string, body: unknown): Promise<McpServer> {
 }
 /** Nango knows whether a login still works. Its tools are listed either way. */
 async function signedThere(id: string, connection: string): Promise<void> {
-  const it = await connectionOf(throughOf(id));
-  if (it?.id !== connection || it.broken) { throw new Error(AGAIN); }
+  if (!(await worksStill(throughOf(id), connection))) { throw new Error(AGAIN); }
 }
 export async function refreshMcp(id: string): Promise<McpServer> {
   const it = find(id), checked = new Date().toISOString();
@@ -173,20 +173,45 @@ export function toolNames(all: ReadonlyArray<Stored>): Array<{ server: Stored; t
     return { server: it, tool, name };
   }));
 }
+/** Systems count calls by the minute. When one says it is too much, all calls to it wait, and then try again. */
+const AT_ONCE = 8, WAITS = [5, 10, 20, 40].map((s) => s * Number(process.env['WAIT_MS'] ?? 1000));
+const lanes = new Map<string, { free: number; queue: Array<() => void>; until: number }>();
+const tooMuch = (text: string) => /too.many.request|rate.?limit|quota exceeded|resource.exhausted/i.test(text);
+type Answer = Awaited<ReturnType<Client['callTool']>>;
+const textOf = (it: Answer) => it.content.map((c) => (c.type === 'text' ? c.text : c.type === 'resource' && 'text' in c.resource ? c.resource.text : `[${c.type}, not shown]`)).join('\n');
+async function patiently(name: string, signal: AbortSignal | undefined, ask: () => Promise<Answer>): Promise<Answer> {
+  const lane = lanes.get(name) ?? { free: AT_ONCE, queue: [], until: 0 };
+  lanes.set(name, lane);
+  if (lane.free > 0) { lane.free--; } else { await new Promise<void>((go) => { lane.queue.push(go); }); }
+  try {
+    for (let n = 0; ; n++) {
+      signal?.throwIfAborted();
+      while (lane.until > Date.now()) { await sleep(lane.until - Date.now(), undefined, { signal }); }
+      const wait = WAITS[n];
+      try {
+        const it = await ask();
+        if (wait === undefined || !it.isError || !tooMuch(textOf(it))) { return it; }
+      } catch (error) { if (wait === undefined || !(error instanceof SdkHttpError && error.status === 429)) { throw error; } }
+      lane.until = Math.max(lane.until, Date.now() + wait);
+    }
+  } finally { const next = lane.queue.shift(); if (next) { next(); } else { lane.free++; } }
+}
 /** `data`: the answer as JSON, when it is JSON. Many servers send that as text. */
 export async function resultOf(id: string, tool: string, args: JsonObject, signal: AbortSignal | undefined): Promise<{ text: string; data: JsonValue | undefined }> {
   const it = servers().find((s) => s.id === id);
   if (!it) { throw new Error(`The person has not added "${id}". They can add it on the page Connectors.`); }
   if (!it.tools.some((t) => t.name === tool && t.reads)) { throw new Error(`${it.name} has no reading tool "${tool}". There are: ${it.tools.filter((t) => t.reads).map((t) => t.name).join(', ')}.`); }
-  let result: Awaited<ReturnType<Client['callTool']>>;
-  try { result = await (await clientOf(it)).callTool(it.nango === undefined ? { name: tool, arguments: args } : { name: `${throughOf(id).integration}__${tool}`, arguments: { input: args, goal: 'Read records for a dataset', intent: 'Read records' } }, { timeout: 120_000, ...(signal ? { signal } : null) }); } catch (error) {
+  let result: Answer;
+  try { result = await patiently(nameOf(id), signal, async () => (await clientOf(it)).callTool(it.nango === undefined ? { name: tool, arguments: args } : { name: `${throughOf(id).integration}__${tool}`, arguments: { input: args, goal: 'Read records for a dataset', intent: 'Read records' } }, { timeout: 120_000, ...(signal ? { signal } : null) })); } catch (error) {
+    if (error instanceof SdkHttpError && error.status === 429) { throw new Error(`${it.name}: too many calls. Wait a minute, then go on.`, { cause: error }); }
     // The next call connects again. This one is not repeated: it may have done its work.
     await drop(nameOf(id));
     throw new Error(`${it.name}: ${why(error, it)}`, { cause: error });
   }
-  const text = result.content.map((c) => (c.type === 'text' ? c.text : c.type === 'resource' && 'text' in c.resource ? c.resource.text : `[${c.type}, not shown]`)).join('\n') || (result.structuredContent === undefined ? 'It gave no text.' : JSON.stringify(result.structuredContent));
-  if (result.isError && it.nango !== undefined) { await signedThere(id, it.nango).catch((error: unknown) => { put(id, { error: messageOf(error) }); throw new Error(`${it.name}: ${messageOf(error)}`, { cause: error }); }); }
+  const text = textOf(result) || (result.structuredContent === undefined ? 'It gave no text.' : JSON.stringify(result.structuredContent));
+  if (result.isError && it.nango !== undefined && !tooMuch(text)) { await signedThere(id, it.nango).catch((error: unknown) => { put(id, { error: messageOf(error) }); throw new Error(`${it.name}: ${messageOf(error)}`, { cause: error }); }); }
   if (result.isError) { throw new Error(text.slice(0, 5000)); }
+  if (it.error !== null) { put(id, { error: null }); }
   let data: unknown = result.structuredContent;
   try { data = JSON.parse(text); } catch { /* Then it is text. */ }
   return { text, data: anObject.check(data) || Array.isArray(data) ? read(jsonShape, data, 'The answer') : undefined };

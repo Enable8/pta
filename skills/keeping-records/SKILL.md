@@ -26,6 +26,8 @@ for (let i = 0; i < ids.length; i += 8) {
 }
 ```
 
+Fetch with `keep`, so that a script that fails loses nothing. Stop each script after 8 minutes. To continue in the next one, `store()` only the ids that are done, never the records: a value over 256 KB stops the script. When a system says it is too much, the calls wait and try again by themselves, so write no retries for that.
+
 Keep at most 2000 records unless your task says otherwise. A system that asks the person before each call cannot be used in a script: call it directly, with large pages.
 
 ## Search, count and choose
