@@ -5,7 +5,7 @@ import { CodemodeSandbox } from '@earendil-works/pi-codemode';
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode';
 import { catchUp, columnsOf, createDataset, draftOf, getDataset, importDataset, importLines, importRecords, listDatasets, listTasks, partsOf, profile, readRows, ready, recordsIn, split, toMount } from './datasets.ts';
 import { folderOf, putFolder, takeFolder } from './mount.ts';
-import { searchDatasets } from './find.ts';
+import { search } from './find.ts';
 import { checkTask } from './run.ts';
 import { IN_SANDBOX, NEVER, SANDBOX, happened, noteCall, tally } from './calls.ts';
 import type { Did } from './calls.ts';
@@ -191,7 +191,7 @@ const profileDataset = defineTool({
 const hub = oneOf(['huggingface', 'harbor'], { description: 'huggingface has tables, harbor has RL tasks' }), searched = oneOf(['huggingface', 'harbor', 'kaggle'], { description: 'huggingface and kaggle have tables, harbor has RL tasks' });
 const findDatasetsTool = defineTool({
   name: 'find_datasets', description: 'Search the public datasets of Hugging Face, Harbor Hub or Kaggle, by meaning as well as by words. Spelling is corrected, and `searched` says to what. The closest come first, and not every one fits, so judge them by their description. Of Kaggle only the title is known, and import_dataset does not take its datasets: give the person the link https://www.kaggle.com/datasets/ with the id. The words you search for leave this computer, so never put in anything from the records.', parameters: obj({ hub: searched, text: str({ description: 'What the person looks for, a name or a link' }) }), replay: 'safe',
-  async execute({ hub, text }) { const { searched, found } = await searchDatasets(hub, text); return show({ searched, found: found.map((d) => short({ ...d }, 300)) }); },
+  async execute({ hub, text }) { const { searched, found } = await search.find(hub, text); return show({ searched, found: found.map((d) => short({ ...d }, 300)) }); },
 });
 const importDatasetTool = defineTool({
   name: 'import_dataset', callers, description: 'Add a public dataset from Hugging Face or Harbor Hub. Nothing is copied: the dataset here points to the exact version of today, and its rows or tasks are read from there. They cannot be changed, but split_rows works. Of a large table about 10,000 rows or 50 MB are read, spread evenly. Can take minutes.',
