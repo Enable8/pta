@@ -97,6 +97,7 @@ app.post('/api/runs/:id/ask', async (c) => c.json(await training.ask(c.req.param
 app.get('/api/providers', (c) => c.json({ local: providers.local(), hosted: providers.listProviders() }));
 app.post('/api/providers/:id', async (c) => { await providers.connect(c.req.param('id'), String((await c.req.json<{ key: string }>()).key ?? '')); return c.json({}); });
 app.delete('/api/providers/:id', (c) => { providers.disconnect(c.req.param('id')); return c.json({}); });
+app.post('/api/providers/:id/sign-in', async (c) => c.json(await providers.signIn(c.req.param('id'))));
 
 app.get('/api/sandboxes', (c) => c.json(sandboxes.listSandboxes()));
 app.post('/api/sandboxes/:id', async (c) => { await sandboxes.connectSandbox(c.req.param('id'), String((await c.req.json<{ key: string }>()).key ?? '')); return c.json({}); });

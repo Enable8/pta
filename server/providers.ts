@@ -1,17 +1,22 @@
 import { join } from 'node:path';
+import { arr, compile, nullable, obj, opt, str } from '@earendil-works/pi-schema';
+import type { Validator } from '@earendil-works/pi-schema';
 import { ROOT, readJson, readMarkdown, writeJson } from './files.ts';
 import { missing } from './mac.ts';
-import { texts } from './shapes.ts';
-import type { About, Provider as ProviderPage } from './shapes.ts';
+import { awaitLogin } from './mcp-login.ts';
+import { open, read, texts } from './shapes.ts';
+import type { About, McpLogin, Provider as ProviderPage } from './shapes.ts';
 import { LOGIN, mine } from './who.ts';
 
 /** Where models can be trained. Connecting means: the provider itself accepted the key. */
 export interface Keyed { id: string; name: string; logo: string; keys: string; env: string }
-interface Provider extends Keyed { check: string; header: 'bearer' | 'x-api-key' }
+/** `signIn`: the person can also approve in the browser, and the provider hands the key over itself. */
+interface Provider extends Keyed { check: string; header: 'bearer' | 'x-api-key'; signIn?: true }
 const PROVIDERS: ReadonlyArray<Provider> = [
   { id: 'prime', name: 'Prime Intellect', logo: 'prime.jpg', keys: 'https://app.primeintellect.ai/dashboard/tokens', env: 'PRIME_API_KEY', check: 'https://api.primeintellect.ai/api/v1/user/whoami', header: 'bearer' },
   { id: 'fireworks', name: 'Fireworks', logo: 'fireworks.svg', keys: 'https://app.fireworks.ai/settings/users/api-keys', env: 'FIREWORKS_API_KEY', check: 'https://api.fireworks.ai/v1/accounts', header: 'bearer' },
   { id: 'together', name: 'Together AI', logo: 'together.svg', keys: 'https://api.together.ai/settings/api-keys', env: 'TOGETHER_API_KEY', check: 'https://api.together.ai/v1/models', header: 'bearer' },
+  { id: 'runpod', name: 'RunPod', logo: 'runpod.png', keys: 'https://console.runpod.io/user/settings', env: 'RUNPOD_API_KEY', check: 'https://api.runpod.io/v2/account', header: 'bearer', signIn: true },
   { id: 'tinker', name: 'Tinker', logo: 'tinker.png', keys: 'https://tinker-console.thinkingmachines.ai/keys', env: 'TINKER_API_KEY', check: 'https://tinker.thinkingmachines.dev/services/tinker-prod/api/v1/get_server_capabilities', header: 'x-api-key' },
 ];
 const FILE = () => mine('provider-keys.json');
@@ -34,7 +39,7 @@ export const IDS = ['local', ...PROVIDERS.map((p) => p.id)];
 export const about = (id: string): About => readMarkdown(join(ROOT, 'providers', `${id}.md`));
 
 /** The key itself never goes to the page. */
-export const listProviders = (): Array<ProviderPage> => PROVIDERS.map(({ id, name, logo, keys, env }) => ({ id, name, logo, keys, env, about: about(id), connected: connectionOf({ id, env }) }));
+export const listProviders = (): Array<ProviderPage> => PROVIDERS.map(({ id, name, logo, keys, env, signIn }) => ({ id, name, logo, keys, env, signIn: signIn === true, about: about(id), connected: connectionOf({ id, env }) }));
 
 /** This computer. It needs no key, so there is nothing to connect. */
 export const local = () => ({ about: about('local'), missing: missing() });
@@ -59,3 +64,37 @@ export async function connect(id: string, text: string): Promise<void> {
   await saveKey(it, text, async (key) => (await fetch(it.check, { headers: it.header === 'bearer' ? { authorization: `Bearer ${key}` } : { 'x-api-key': key }, redirect: 'error', signal: AbortSignal.timeout(15_000) })).status);
 }
 export const disconnect = (id: string): void => removeKey(find(id).id);
+
+// Signing in at RunPod in the browser, the way its own `flash login` does: a request is made, the person approves it on RunPod's page, and RunPod hands the key over once.
+
+const RUNPOD = 'https://api.runpod.io/graphql', APPROVE = 'https://console.runpod.io/flash/login?request=';
+const startedShape = compile(obj({ data: obj({ createFlashAuthRequest: obj({ id: str() }, open) }, open) }, open));
+const askedShape = compile(obj({ data: obj({ flashAuthRequestStatus: obj({ status: str(), apiKey: opt(nullable(str())) }, open) }, open) }, open));
+const refusedShape = compile(obj({ errors: arr(obj({ message: str() }, open), { minItems: 1 }) }, open));
+/** Null when RunPod has no answer now: no network, too many questions, or a fault of its own. */
+async function runpod<T>(shape: Validator<T>, query: string, variables: Record<string, string> = {}): Promise<T | null> {
+  const response = await fetch(RUNPOD, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }), redirect: 'error', signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  if (!response || response.status === 429 || response.status >= 500) { return null; }
+  const body: unknown = await response.json().catch(() => null);
+  if (refusedShape.check(body)) { throw new Error(`RunPod: ${body.errors[0]?.message ?? 'no reason given'}`); }
+  return read(shape, body, 'The answer of RunPod');
+}
+/** Where the person approves, and the state that the page asks about (`loginState`). The request stays here, because whoever has it gets the key. */
+export async function signIn(id: string): Promise<{ login: McpLogin }> {
+  const it = find(id);
+  if (!it.signIn) { throw new Error(`${it.name} has no sign-in in the browser. Paste a key.`); }
+  const started = await runpod(startedShape, 'mutation { createFlashAuthRequest { id } }');
+  if (!started) { throw new Error(`${it.name} could not be reached.`); }
+  const request = started.data.createFlashAuthRequest.id;
+  return { login: await awaitLogin(APPROVE + encodeURIComponent(request), async () => {
+    const asked = await runpod(askedShape, 'query($id: String!) { flashAuthRequestStatus(flashAuthRequestId: $id) { status apiKey } }', { id: request });
+    // Without an answer the page asks again, until this server forgets the sign-in.
+    if (!asked) { return false; }
+    const { status, apiKey } = asked.data.flashAuthRequestStatus;
+    // RunPod made this key itself, so it is saved without asking again.
+    if (apiKey && (status === 'APPROVED' || status === 'CONSUMED')) { save({ ...stored(), [it.id]: apiKey }); return true; }
+    if (status === 'DENIED') { throw new Error(`The sign-in was refused at ${it.name}.`); }
+    if (status === 'EXPIRED' || status === 'CONSUMED') { throw new Error(`The sign-in at ${it.name} ran out. Start it again.`); }
+    return false;
+  }) };
+}
