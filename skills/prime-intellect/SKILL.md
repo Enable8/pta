@@ -2,7 +2,7 @@
 name: Prime Intellect
 description: What training at Prime Intellect needs, how to choose settings for mcp__training__sft, and its limits
 ---
-From its documentation, read on 23 and 24 December 2026, and the help of its CLI 0.36.1. Nobody here has run a training there yet, so treat the settings as a start, not as proven.
+From its documentation, read on 23 and 24 December 2026, and the help of its CLI 0.36.1. Treat the settings as a start, not as proven.
 
 ## What it does
 
