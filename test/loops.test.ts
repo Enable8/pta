@@ -57,6 +57,10 @@ class ServiceClient:
         if model_path == "tinker://gone": raise NotFoundError("404")
         return done(Saved("new" if model_path else "old"))
     def create_lora_training_client(self, **given): return done(Client())
+    def create_training_client_from_state(self, path, base_model):
+        if path == "tinker://gone": raise NotFoundError("404")
+        (pathlib.Path(sys.argv[2]) / "from").write_text(f"{path} {base_model}")
+        return done(Client())
     def close(self, status):
         stop()
         (pathlib.Path(sys.argv[2]) / "closed").write_text(status)
@@ -67,13 +71,19 @@ fake('fireworks/training/__init__.py', '');
 fake('fireworks/training/sdk.py', `import pathlib, sys
 from tinker import *
 class Trained(Client):
+    def load_state(self, path):
+        (pathlib.Path(sys.argv[2]) / "from").write_text(path)
+        return done(None)
+    def save_state(self, name): return done(It(path=f"me/run-1/{name}"))
     def save_weights_for_sampler(self, label): return done(It(path=f"me/run/{label}"))
 class Gone(Exception):
     response = It(text="sampler checkpoint 'me/run/gone' was not found on this host")
 class FiretitanServiceClient:
     training_session_name = "session"
     def __init__(self, api_key, base_url): pass
-    def create_lora_training_client(self, **given): return Trained()
+    def create_lora_training_client(self, **given):
+        (pathlib.Path(sys.argv[2]) / "rank").write_text(str(given["rank"]))
+        return Trained()
     def create_sampling_client(self, tokenizer, model_path=None, base_model=None):
         if model_path == "me/run/gone": raise Gone("400")
         return Saved("new" if model_path else "old")
@@ -93,7 +103,7 @@ function loop(name: string, more: object) {
   writeFileSync(join(folder, 'dataset/train.jsonl'), lines(['one', 'yes'], ['two', 'no'], ['six', 'maybe'])); writeFileSync(join(folder, 'test.jsonl'), lines(['ten', 'yes'], ['ice', 'no']));
   writeFileSync(join(folder, 'settings.json'), JSON.stringify({ where: 'tinker', name, model: 'm', chat: 'm', max_steps: 5, batch_size: 3, seq_len: 64, learning_rate: 1e-4, answer: 10, price: { train: 0, prefill: 0, sample: 0 }, most: 0, ...more }));
   const it = spawnSync('python3', ['server/hosted.py', 'train', folder], { encoding: 'utf8', env: { PATH: process.env.PATH, FIREWORKS_API_KEY: 'key', PYTHONPATH: join(DATA, 'py'), PYTHONDONTWRITEBYTECODE: '1' } });
-  return { it, has: (file: string) => existsSync(join(folder, file)), told: (file: string) => read(anything, JSON.parse(text(file)), file), steps: () => text('metrics.jsonl').trim().split('\n').map((l) => { const { at, ...rest } = read(anObject, JSON.parse(l), 'A step'); assert.equal(typeof at, 'number'); return rest; }) };
+  return { it, text, has: (file: string) => existsSync(join(folder, file)), told: (file: string) => read(anything, JSON.parse(text(file)), file), steps: () => text('metrics.jsonl').trim().split('\n').map((l) => { const { at, ...rest } = read(anObject, JSON.parse(l), 'A step'); assert.equal(typeof at, 'number'); return rest; }) };
 }
 const said = (...steps: Array<number>) => steps.map((step) => ({ step, said: ['yes', 'yes'] }));
 
@@ -144,11 +154,11 @@ void test('the tests on the way count in the most it may cost', { skip }, () => 
   assert.equal(loop('two', priced).it.status, 0);
   assert.match(loop('six', { ...priced, test_at: [1, 2, 3, 4] }).it.stderr, /more than the .* you agreed to/);
 });
-function talk(mode: 'ask' | 'score', name: string, input: string, where = 'tinker') {
+function talk(mode: 'ask' | 'score', name: string, input: string, where = 'tinker', more: object = {}) {
   const folder = join(DATA, `saved-${where}-${name}`);
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'settings.json'), JSON.stringify({ where, model: 'm', chat: 'm', max_steps: 1, batch_size: 1, seq_len: 64, answer: 10 }));
-  writeFileSync(join(folder, 'run.json'), JSON.stringify({ made: { name: `tinker://${name}`, sampler: `me/run/${name}`, base: 'm', format: 'plain' } }));
+  writeFileSync(join(folder, 'run.json'), JSON.stringify({ made: { name: `tinker://${name}`, sampler: `me/run/${name}`, base: 'm', format: 'plain', ...more } }));
   const { stdout, stderr } = spawnSync('python3', ['server/hosted.py', mode, folder], { encoding: 'utf8', input, env: { PATH: process.env.PATH, FIREWORKS_API_KEY: 'key', PYTHONPATH: join(DATA, 'py'), PYTHONDONTWRITEBYTECODE: '1' } });
   return { said: stdout ? read(anything, JSON.parse(stdout), 'The answer') : null, stderr, closed: readFileSync(join(folder, 'closed'), 'utf8') };
 }
@@ -166,6 +176,21 @@ void test('a training at Fireworks keeps its last weights, which are asked witho
   assert.partialDeepStrictEqual(told('model.json'), { model: 'accounts/me/models/kept', sampler: 'me/run/after' });
   assert.deepEqual(talk('ask', 'here', 'Hi', 'fireworks'), { said: { before: 'old', after: 'new' }, stderr: '', closed: 'deleted' });
   assert.deepEqual(talk('ask', 'gone', 'Hi', 'fireworks'), { said: null, stderr: 'Fireworks no longer has this model. Its weights were deleted there or have expired.\n', closed: 'deleted' });
+});
+void test('a training goes on from the weights of an earlier one, which then stand for the model before it', { skip }, () => {
+  const begun = { path: 'tinker://first', rank: 8, format: 'plain' }, { it, text, told } = loop('on', { start: begun });
+  assert.equal(it.status, 0, it.stderr);
+  assert.equal(text('from'), 'tinker://first m', 'the base model is named, so its price stays the one that was said');
+  assert.partialDeepStrictEqual(told('model.json'), { start: 'tinker://first', rank: 8 });
+  const there = loop('on-fireworks', { where: 'fireworks', free: true, start: { ...begun, path: 'me/run-1/state' } });
+  assert.equal(there.it.status, 0, there.it.stderr);
+  assert.deepEqual([there.text('from'), there.text('rank')], ['me/run-1/state', '8']);
+  assert.partialDeepStrictEqual(there.told('model.json'), { start: 'me/run/before', sampler: 'me/run/after', state: 'me/run-1/state' });
+  assert.deepEqual(talk('ask', 'on', 'Hi', 'tinker', { start: 'tinker://first' }).said, { before: 'new', after: 'new' }, 'the untrained model is not asked');
+  const gone = loop('lost', { start: { path: 'tinker://gone' } });
+  assert.deepEqual([gone.it.status, gone.text('closed')], [1, 'errored']);
+  assert.match(gone.it.stderr, /no longer has the model it was to go on from/);
+  assert.equal(loop('anew', {}).has('from'), false);
 });
 void test('on this Mac every row is trained on in every pass', { skip }, () => {
   const source = readFileSync('server/mac.py', 'utf8'), from = source.indexOf('def batches('), code = source.slice(from, source.indexOf('\nput("progress.json"', from));

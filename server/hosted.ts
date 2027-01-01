@@ -79,12 +79,12 @@ export async function plan(where: Host, name: string, base: string, { examples, 
 export const tested = (at: ReadonlyArray<number> | undefined): string => (at?.length ? `. It answers the test rows before, ${at.length === 1 ? 'once' : `${at.length} times`} on the way, and after` : '');
 /** What comes before the first step of a rejection sampling. */
 export const picking = ({ samples, max_tokens, graders, threshold }: Pick<Settings, 'samples' | 'max_tokens' | 'graders' | 'threshold'>): string => `. Before that it answers every prompt ${samples} times with at most ${max_tokens} tokens, and it learns only from the answers that ${graders?.length ? `get at least ${threshold} of 1 from ${graders.join(', ')}` : 'equal the one in the row'}`;
-export function question(where: Host, { most, epochs, max_steps, model, technique = 'sft', batch_size, samples, max_tokens, max_turns, teacher, test_at, graders, threshold }: Awaited<ReturnType<typeof plan>>): string {
+export function question(where: Host, { most, epochs, max_steps, model, technique = 'sft', batch_size, samples, max_tokens, max_turns, teacher, test_at, graders, threshold }: Awaited<ReturnType<typeof plan>>, from?: string): string {
   const long = where === 'together' ? `${epochs} ${epochs === 1 ? 'pass' : 'passes'}` : `${max_steps} steps`;
   const each = `. In each step it answers ${batch_size} prompts ${samples} times with at most ${max_tokens} tokens, and learns from `;
   const tries = `. In each step it works on ${batch_size} tasks ${samples} times each, with at most ${max_turns} answers of ${max_tokens} tokens for a try, and learns from the tries that went better than the others`;
-  const how = { sft: '', rl: `${each}the answers that equal the one in the row`, opd: `${each}how ${teacher ? teacher.chat : 'the untrained model with the teacher\'s instructions'} grades them`, agent_rl: tries, rejection_sampling: picking({ samples, max_tokens, graders, threshold }) }[technique];
-  return `trains ${model} for ${long}${how}${tested(test_at)}${how || test_at?.length ? '. It' : ' and'} costs ${most > 0 ? `at most $${most.toFixed(2)}` : 'nothing: this model is free there'}.${where === 'together' ? '' : ' This computer has to stay awake until it is done.'}`;
+  const how = { sft: '', rl: `${each}the answers that equal the one in the row`, opd: `${each}how ${teacher ? teacher.chat : `${from === undefined ? 'the untrained model' : `"${from}"`} with the teacher's instructions`} grades them`, agent_rl: tries, rejection_sampling: picking({ samples, max_tokens, graders, threshold }) }[technique];
+  return `${from === undefined ? '' : `goes on from "${from}", `}trains ${model} for ${long}${how}${tested(test_at)}${how || test_at?.length ? '. It' : ' and'} costs ${most > 0 ? `at most $${most.toFixed(2)}` : 'nothing: this model is free there'}.${where === 'together' ? '' : ' This computer has to stay awake until it is done.'}`;
 }
 
 const onPath = (program: string): boolean => (process.env.PATH ?? '').split(delimiter).some((p) => existsSync(join(p, program)));
@@ -103,8 +103,8 @@ export function start(where: Host, folder: string, key: string): number {
   if (!child.pid) { throw new Error('uv is not installed. It runs the training: https://docs.astral.sh/uv'); }
   return child.pid;
 }
-/** `job` is the training as the provider calls it, `format` how tinker-cookbook writes a chat down for it, `sampler` the weights that Fireworks can ask. */
-const made = compile(obj({ model: str(), job: opt(nullable(str())), rank: opt(num()), format: opt(str()), sampler: opt(nullable(str())) }, open));
+/** `job` is the training as the provider calls it, `format` how tinker-cookbook writes a chat down for it, `sampler` the weights that Fireworks can ask, `state` those that a training there can go on from, `start` those that this one went on from. */
+const made = compile(obj({ model: str(), job: opt(nullable(str())), rank: opt(num()), format: opt(str()), sampler: opt(nullable(str())), state: opt(nullable(str())), start: opt(str()) }, open));
 /** The trained model there, once it is done. */
 export const modelOf = (folder: string) => readJson(join(folder, 'model.json'), made);
 /** A job at Together goes on when our process ends. */

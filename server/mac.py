@@ -25,6 +25,7 @@ from kept import chosen
 LORA = {"rank": 8, "dropout": 0.0, "scale": 20.0}
 LAYERS = 16
 folder = Path(sys.argv[2])
+began = folder / "start"  # The add-on of the model that this training goes on from, when there is one.
 settings = json.loads((folder / "settings.json").read_text())
 on = settings.get("on")
 # The Ministral files split words wrongly without this correction.
@@ -96,16 +97,19 @@ def reply(it):
             sent = said
     return {"said": sent, "read": part.prompt_tokens, "wrote": part.generation_tokens, "end": part.finish_reason}
 
-def adapters():
+def adapters(home=folder / "adapters"):
     """Puts on what the training left."""
     global temperature
     if not on:
-        return utils.load_adapters(model, str(folder / "adapters"))
-    temperature = json.loads((folder / "adapters/adapter_config.json").read_text())["temperature"]
-    return model.load_weights(str(folder / "adapters/adapters.safetensors"), strict=False)
+        return utils.load_adapters(model, str(home))
+    temperature = json.loads((home / "adapter_config.json").read_text())["temperature"]
+    return model.load_weights(str(home / "adapters.safetensors"), strict=False)
 
 
 if sys.argv[1] == "ask" and on:
+    if began.exists():
+        adapters(began)
+        published = dict(tree_flatten(model.trainable_parameters()))
     sides = {"before": (published, temperature)}
     adapters(), model.eval()
     sides["after"] = (dict(tree_flatten(model.trainable_parameters())), temperature)
@@ -119,13 +123,16 @@ if sys.argv[1] == "ask" and on:
     sys.exit()
 
 if sys.argv[1] == "ask":
-    # Stays until stdin ends, because loading takes far longer than answering. With a scale of 0 the training adds nothing, which is the model before it.
+    # Stays until stdin ends, because loading takes far longer than answering. With a scale of 0 the training adds nothing, which is the model before it. One that went on from another has the weights of both.
     adapters(), model.eval()
     trained = [(layer, layer.scale) for _, layer in model.named_modules() if hasattr(layer, "lora_a")]
+    sides = [list(mx.load(str(home / "adapters.safetensors")).items()) for home in (began, folder / "adapters")] if began.exists() else None
     for line in sys.stdin:
         messages, said = [*settings["system"], {"role": "user", "content": json.loads(line)}], {}
         for which, share in (("before", 0), ("after", 1)):
-            for layer, scale in trained:
+            if sides:
+                model.load_weights(sides[share], strict=False)
+            for layer, scale in [] if sides else trained:
                 layer.scale = scale * share
             said[which] = answer(messages)
         print("\n" + json.dumps(said), flush=True)
@@ -188,6 +195,15 @@ def good_ones(lines):
     mx.clear_cache()
     return [[*lines[n][:-1], {"role": "assistant", "content": text}] for n, text in chosen(folder, put, settings, [m[-1]["content"].strip() for m in lines], groups)]
 
+if began.exists():
+    # Before anything is answered, so that a rejection sampling samples the earlier model. Only the weights come along, in the size they have. The optimizer starts anew, because the rows and the learning rate can be others.
+    if not on:
+        size = json.loads((began / "adapter_config.json").read_text())
+        LORA, LAYERS = size["lora_parameters"], size["num_layers"]
+        model.freeze()
+    adapters(began)
+    if {name for name, _ in tree_flatten(model.trainable_parameters())} != set(mx.load(str(began / "adapters.safetensors"))):
+        sys.exit("The weights of the earlier training do not fit this model.")
 data, lines, picks = [], rows("dataset/train.jsonl"), settings.get("technique") == "rejection_sampling"
 if picks:
     lines = good_ones(lines)
@@ -200,9 +216,11 @@ for n, messages in enumerate(lines, 1):
     if len(tokens) > longest:  # Cutting would remove the end, and that is the answer.
         sys.exit(f"Row {n} has {len(tokens)} tokens, more than the limit of {longest}. Raise seq_len or leave the row out.")
     data.append((tokens, start, settings["answers"].index(messages[-1]["content"])) if on else (tokens, len(start)))
-# What a decision model does not learn from: afterwards it shows how sure the model may be. Few rows are all needed for the training.
-held = data[::10][:100] if on and len(data) >= 100 else []
-data = [row for n, row in enumerate(data) if n % 10 or n // 10 >= len(held)]
+# What a decision model does not learn from, now or before: afterwards it shows how sure the model may be. Few rows are all needed for the training.
+known = set(json.loads((folder / "earlier.json").read_text())["prompts"]) if began.exists() else set()
+fresh = [n for n, messages in enumerate(rows("dataset/train.jsonl")) if messages[-2]["content"] not in known]
+apart = set(fresh[::10][:100]) if on and len(fresh) >= 100 else set()
+held, data = [data[n] for n in sorted(apart)], [row for n, row in enumerate(data) if n not in apart]
 
 tests, at, rounds = rows("test.jsonl"), settings.get("test_at"), []
 
@@ -245,7 +263,7 @@ class Progress(TrainingCallback):
 # Qwen3.5 has layers that go through a text token by token. mlx-lm trains them in Python, one token after the other. MLX does it in one go, with the same result.
 gated_delta.gated_delta_ops = lambda *given: tuple(mx.fast.gated_delta_update(*given))
 mx.random.seed(0), np.random.seed(0)
-if not on:
+if not on and not began.exists():
     model.freeze()
     utils.linear_to_lora_layers(model, LAYERS, LORA)
 def own_loss(model, batch, lengths):

@@ -38,10 +38,10 @@ function Marks({ notes, x, right, top, base, over, point }: { notes: Array<Mark>
 }
 
 const SHOWN = 3;
-/** The dotted lines: what the untrained model and a few existing ones got on the same rows. */
+/** The dotted lines: what the model before the training and a few existing ones got on the same rows. */
 function namesOf(run: RunDetails, width: number) {
   const others = run.lines.filter((l) => l.of > 0).sort((a, b) => b.right / b.of - a.right / a.of), untrained = run.rounds.find((r) => r.step === 0 && r.of > 0 && r.done >= r.of), of = run.rounds[0]?.of, most = width < 420 ? 18 : 24;
-  return [...others.slice(0, SHOWN), ...(untrained ? [{ ...untrained, name: 'Untrained' }] : [])].map((l) => ({ ...l, says: `${l.name.length > most ? `${l.name.slice(0, most - 1)}…` : l.name}, ${tidy(l.right)}${l.of === of ? '' : ` of ${l.of}`}` }));
+  return [...others.slice(0, SHOWN), ...(untrained ? [{ ...untrained, name: run.continues?.run ?? 'Untrained' }] : [])].map((l) => ({ ...l, says: `${l.name.length > most ? `${l.name.slice(0, most - 1)}…` : l.name}, ${tidy(l.right)}${l.of === of ? '' : ` of ${l.of}`}` }));
 }
 /** Every test on the benchmark during the training, with the interval it leaves open, and what other models got on the same rows. */
 function Rounds({ run, notes, width, end, over, point }: { run: RunDetails; notes: Array<Mark> } & Look) {

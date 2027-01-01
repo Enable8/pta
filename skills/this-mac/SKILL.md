@@ -39,6 +39,10 @@ For a goal that is a decision there are also two decision models, made by Jared 
 
 The open model first answers every prompt **samples** times, 4 to begin with, and then learns from the good answers as in sft, so the other settings are the same. **max_steps** counts good answers in place of rows. **seq_len** has to hold the prompt and max_tokens together. Kev cannot be trained this way, and it cannot be the grader here either, because two models at once do not fit. Short answers are mostly copies of each other, and a copy is kept once.
 
+## Going on from an earlier model (continue_from)
+
+Any finished model from this Mac can go on, decision models too. Start with a low learning rate. With Granite 4.1 3B and 18 made-up rows, two trainings in a row at 2e-5 kept what the model knew and added the new rows. At 1e-4 one gave garbage on the way and forgot the earlier rows, but a new training at 1e-4 on the same rows ended just as badly. That was one run each.
+
 ## What was measured
 
 The LLM trainings below, and the settings above, are from before 2 January 2027. Until then each row also taught the filler token after its answer, which weighed most in short answers. Loss from before and after that day cannot be compared.

@@ -29,10 +29,12 @@ const OLD = 'A training starts only after the person said yes to its price. That
 // The parameters
 
 const name = str({ description: 'Lowercase letters, digits and hyphens. The trained model gets this name' });
+const continue_from = opt(str({ description: 'The name of a finished model that was trained here. The training goes on from its weights, at the same place and with the same base_model, and makes a new model. Without it, the training starts from the base model' }));
 const every = {
   dataset: str({ description: 'The table dataset to learn from. Rows whose "split" is "test" are kept out of the training' }),
   benchmark: opt(str({ description: 'The dataset that is the benchmark. Its rows are the test, and training rows that are also in it are refused. A table needs the same prompt and answer columns' })),
   base_model: str({ description: `Hugging Face id, for example Qwen/Qwen3-4B. For Fireworks, Together and Tinker one that the provider trains from here. For this Mac one of these LLMs: ${MODELS.filter((m) => !m.on).map((m) => m.id).join(', ')}. Or one of these decision models, which choose from the values of the answer column and say how likely each is: ${MODELS.filter((m) => m.on).map((m) => m.id).join(', ')}` }),
+  continue_from,
   prompt_column: str({ description: 'The column the model reads' }),
   answer_column: str({ description: 'The column with the right answer' }),
   system_prompt: opt(str({ description: 'Said to the model before every prompt, in the training and in the test. For a decision model the question about the text' })),
@@ -60,13 +62,13 @@ const rejection = obj({
   max_tokens: sampled.max_tokens, temperature: sampled.temperature,
   batch_size: int({ description: 'Good answers in one step' }),
 });
-const opd = obj({ ...sampled, teacher_model: str({ description: 'The model it learns from: a larger one of the same family that the provider offers, or the base model itself, which then teaches untrained and needs a teacher_prompt' }), teacher_prompt: opt(str({ description: 'Said to the teacher before every prompt, in place of the system prompt' })) });
+const opd = obj({ ...sampled, teacher_model: str({ description: 'The model it learns from: a larger one of the same family that the provider offers, or the base model itself: then the model teaches as it is before this training, and needs a teacher_prompt' }), teacher_prompt: opt(str({ description: 'Said to the teacher before every prompt, in place of the system prompt' })) });
 /** Practice on Harbor tasks: the model works in a container, one script at a time, and the tests of the task say how well it did. */
 const agentRl = obj({
   name, where: oneOf(['tinker', 'fireworks'], { description: 'Where it trains. The containers run in Docker on this computer' }),
   dataset: str({ description: 'The Harbor dataset whose tasks it practises on. Every task must have passed its check' }),
   benchmark: opt(str({ description: 'The Harbor dataset that is the benchmark. Its tasks are the test, and practice tasks that are also in it are refused' })),
-  base_model: str({ description: 'Hugging Face id of a model that the provider trains from here' }),
+  base_model: str({ description: 'Hugging Face id of a model that the provider trains from here' }), continue_from,
   max_steps: every.max_steps, learning_rate: every.learning_rate,
   tasks_per_step: int({ description: 'Tasks in one step' }),
   samples: int({ description: 'Tries of each task in a step' }),
@@ -90,6 +92,8 @@ async function train(technique: string, given: Omit<TaskOrder, 'settings'>, sett
     const graders = gradersFor(settings, where);
     await ready(given.dataset);
     if (given.benchmark !== undefined) { await ready(given.benchmark); }
+    // What an older model learned from is looked up in its dataset, which may be gone.
+    if (given.continue_from !== undefined) { await ready(getRun(given.continue_from).dataset).catch(() => undefined); }
     prepare({ ...given, settings });
     keepGraders(id, graders);
     writeJson(file(id, 'order.json'), order);
