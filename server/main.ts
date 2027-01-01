@@ -13,7 +13,7 @@ let lock: ReturnType<typeof holdData>;
 try { lock = holdData(); } catch (error) { console.error(messageOf(error)); process.exit(1); }
 const [chats, sets, team, tools, custom, graders, mcp, triggers, training, providers, scores, hubs, find, search, sandboxes, logins, calls, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./team.ts'), import('./tools.ts'), import('./custom.ts'), import('./graders.ts'), import('./mcp.ts'), import('./triggers.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./find.ts'), import('./search.ts'), import('./sandbox.ts'), import('./mcp-login.ts'), import('./calls.ts'), import('./shapes.ts')]), local = await import('./local-models.ts');
 
-const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'), { headersOf, signInFor } = await import('./app.ts'), trainingServer = (await import('./training-mcp.ts')).handler, { endpoint, endpointOf, turn } = await import('./endpoint.ts'), { tellEnded, tellOnTheWay, training: inTraining } = await import('./listening.ts');
+const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'), { headersOf, signInFor } = await import('./app.ts'), trainingServer = (await import('./training-mcp.ts')).handler, { endpoint, endpointOf, turn } = await import('./endpoint.ts'), { gradeWaiting } = await import('./grading.ts'), { tellEnded, tellOnTheWay, training: inTraining } = await import('./listening.ts');
 const PORT = Number(process.env.PORT || 4320), HOME = `http://127.0.0.1:${PORT}`, BACK = `${HOME}/signed-in/mcp`;
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const app = new Hono();
@@ -160,6 +160,7 @@ app.get('/*', serveStatic({ path: join(ROOT, 'web/dist/index.html') }));
 everyone(() => { for (const chat of chats.listChats()) { chats.openChat(chat.id).catch((error: unknown) => console.error(`Chat "${chat.title}" cannot be opened:`, error)); } });
 setInterval(() => everyone(() => void training.refresh().catch((error: unknown) => console.error('Training:', messageOf(error)))), 60_000);
 setInterval(() => everyone(() => void tellEnded().catch((error: unknown) => console.error('Training:', messageOf(error)))), 10_000);
+setInterval(() => everyone(() => void gradeWaiting().catch((error: unknown) => console.error('Grading:', messageOf(error)))), 5000);
 setInterval(() => everyone(() => void tellOnTheWay().catch((error: unknown) => console.error('Training:', messageOf(error)))), 10_000);
 setInterval(() => everyone(() => void triggers.tick().catch((error: unknown) => console.error('Triggers:', messageOf(error)))), 60_000);
 

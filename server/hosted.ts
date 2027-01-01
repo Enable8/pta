@@ -51,7 +51,7 @@ export interface Size { examples: number; characters: number; tests: number; tes
 export async function plan(where: Host, name: string, base: string, { examples, characters, tests, testCharacters, testAt, settings }: Size) {
   const all = await modelsAt(where), it = all.find((m) => m.model === base);
   if (!it) { throw new Error(`${HOSTS[where].name} cannot train "${base}" from here. It can train: ${all.map((m) => m.model).join(', ')}.`); }
-  const { max_steps, batch_size, seq_len, technique = 'sft', samples = 4, max_tokens = 256, max_turns = 10, temperature = 1, teacher_model, teacher_prompt } = settings, epochs = Math.max(1, Math.round((max_steps * batch_size) / examples));
+  const { max_steps, batch_size, seq_len, technique = 'sft', samples = 4, max_tokens = 256, max_turns = 10, temperature = 1, teacher_model, teacher_prompt } = settings, picks = technique === 'rejection_sampling', epochs = Math.max(1, Math.round((max_steps * batch_size) / examples));
   if (technique !== 'sft' && where === 'together') { throw new Error('Together AI trains from here only on rows with their answers (sft).'); }
   const agent = technique === 'agent_rl', lacks = agent ? ['Harbor', 'Docker'].filter((program) => !onPath(program.toLowerCase())) : [];
   if (lacks.length) { throw new Error(`The model works on the tasks with Harbor in Docker on this computer, and ${lacks.join(' and ')} ${lacks.length > 1 ? 'are' : 'is'} not installed here.`); }
@@ -64,9 +64,10 @@ export async function plan(where: Host, name: string, base: string, { examples, 
   const row = characters / 3 / examples + 60, tokens = where === 'together' ? examples * epochs * seq_len : row * (Math.ceil((max_steps * batch_size) / examples) * examples);
   // In rl and opd every answer is asked for and trained on, and in opd the teacher reads it too.
   const read = technique === 'opd' ? (row + (teacher_prompt?.length ?? 0) / 3 + max_tokens) * (other ?? it).prefill : 0;
+  // In rejection_sampling every prompt is answered once, and nobody knows which answers it will train on, so they are counted as the longest allowed.
   // Nobody knows how long a try at a task gets. It is counted as the longest that hosted.py lets through: every turn reads seq_len tokens and writes max_tokens.
   const tried = max_steps * batch_size * samples, turn = seq_len * it.prefill + max_tokens * it.sample;
-  const learned = technique === 'sft' ? tokens * it.train : agent ? tried * max_turns * (turn + seq_len * it.train) : tried * (row * it.prefill + max_tokens * it.sample + (row + max_tokens) * it.train + read);
+  const learned = technique === 'sft' ? tokens * it.train : picks ? examples * samples * (row * it.prefill + max_tokens * it.sample) + max_steps * batch_size * seq_len * it.train : agent ? tried * max_turns * (turn + seq_len * it.train) : tried * (row * it.prefill + max_tokens * it.sample + (row + max_tokens) * it.train + read);
   const asked = agent ? 2 * tests * samples * max_turns * turn : (2 + (testAt?.length ?? 0)) * ((testCharacters / 3 + 60 * tests) * it.prefill + tests * ANSWER * it.sample);
   const most = Math.max(it.least ?? 0, Math.ceil((learned + asked) / 10_000) / 100);
   return {
@@ -76,11 +77,13 @@ export async function plan(where: Host, name: string, base: string, { examples, 
 }
 /** Said before a yes, because each test on the way takes time and may cost. */
 export const tested = (at: ReadonlyArray<number> | undefined): string => (at?.length ? `. It answers the test rows before, ${at.length === 1 ? 'once' : `${at.length} times`} on the way, and after` : '');
-export function question(where: Host, { most, epochs, max_steps, model, technique = 'sft', batch_size, samples, max_tokens, max_turns, teacher, test_at }: Awaited<ReturnType<typeof plan>>): string {
+/** What comes before the first step of a rejection sampling. */
+export const picking = ({ samples, max_tokens, graders, threshold }: Pick<Settings, 'samples' | 'max_tokens' | 'graders' | 'threshold'>): string => `. Before that it answers every prompt ${samples} times with at most ${max_tokens} tokens, and it learns only from the answers that ${graders?.length ? `get at least ${threshold} of 1 from ${graders.join(', ')}` : 'equal the one in the row'}`;
+export function question(where: Host, { most, epochs, max_steps, model, technique = 'sft', batch_size, samples, max_tokens, max_turns, teacher, test_at, graders, threshold }: Awaited<ReturnType<typeof plan>>): string {
   const long = where === 'together' ? `${epochs} ${epochs === 1 ? 'pass' : 'passes'}` : `${max_steps} steps`;
   const each = `. In each step it answers ${batch_size} prompts ${samples} times with at most ${max_tokens} tokens, and learns from `;
   const tries = `. In each step it works on ${batch_size} tasks ${samples} times each, with at most ${max_turns} answers of ${max_tokens} tokens for a try, and learns from the tries that went better than the others`;
-  const how = { sft: '', rl: `${each}the answers that equal the one in the row`, opd: `${each}how ${teacher ? teacher.chat : 'the untrained model with the teacher\'s instructions'} grades them`, agent_rl: tries }[technique];
+  const how = { sft: '', rl: `${each}the answers that equal the one in the row`, opd: `${each}how ${teacher ? teacher.chat : 'the untrained model with the teacher\'s instructions'} grades them`, agent_rl: tries, rejection_sampling: picking({ samples, max_tokens, graders, threshold }) }[technique];
   return `trains ${model} for ${long}${how}${tested(test_at)}${how || test_at?.length ? '. It' : ' and'} costs ${most > 0 ? `at most $${most.toFixed(2)}` : 'nothing: this model is free there'}.${where === 'together' ? '' : ' This computer has to stay awake until it is done.'}`;
 }
 

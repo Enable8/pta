@@ -25,7 +25,7 @@ const local = (model: string): string | null => runOf(model)?.id ?? null;
 const baseOf = (model: string) => MODELS.find((m) => m.id === model);
 /** It picks an answer and writes nothing, also after a training here. */
 const picks = (model: string): boolean => decider(model) !== undefined || (baseOf(model) ?? baseOf(runOf(model)?.base_model ?? ''))?.on !== undefined;
-const about = (id: string) => decider(id) ?? deciderHere(id) ?? known(id);
+export const about = (id: string) => decider(id) ?? deciderHere(id) ?? known(id);
 export const candidates = (): Array<{ id: string; type: 'llm' | 'decision' | 'trained here' | 'base model on this Mac' | 'decision model on this Mac'; input: number; output: number }> => [
   ...[...new Set([LEAD.model, ...LEAD.models])].map((id) => { const { cost } = known(id); return { id, type: 'llm' as const, input: cost.input, output: cost.output }; }),
   ...deciders().map(({ id, cost }) => ({ id, type: 'decision' as const, input: cost.input, output: cost.output })),
@@ -44,7 +44,7 @@ const priced = (most: number, sent: string, to: ReadonlyArray<string>, others: R
   return places ? `${to.length || most > 0 ? `It costs at most about $${Math.max(most, 0.01).toFixed(2)} at list prices, usually far less, and` : 'No model is paid. It'} sends ${sent} to ${places}.` : 'It costs nothing and no record leaves this computer.';
 };
 /** In dollars. Each text goes along with the prompt and the questions of the grader. An LLM also writes, and may be asked twice. */
-function mostToGrade({ model, prompt, questions }: Asking, lengths: ReadonlyArray<number>): number {
+export function mostToGrade({ model, prompt, questions }: Asking, lengths: ReadonlyArray<number>): number {
   const { cost } = about(model), own = prompt.length + JSON.stringify(questions).length + 1000;
   return lengths.reduce((sum, length) => sum + ((own + length) / 3) * cost.input + (decider(model) ? 0 : LLM_TOKENS * cost.output), 0) * (decider(model) ? 1 : LLM_TRIES) / 1e6;
 }

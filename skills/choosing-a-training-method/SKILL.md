@@ -35,6 +35,14 @@ Ask what comes out. If you can write down all possible answers before you see a 
 
 From here, examples train with sft, and practice comes in two forms. rl takes a table whose answer column holds the one right answer. agent_rl takes Harbor tasks: the model works on each task several times in a container, one script at a time, and tries that earn more from the tests of the task become more likely. It runs at Tinker or Fireworks with the containers in Docker on this computer, every task must have passed its check, and the tasks of the benchmark are not practised on. opd is neither: the model learns to choose its words as a teacher model would.
 
+rejection_sampling stands between the two. The model answers every prompt several times before the training, the good answers are kept, and it learns from them as from examples. Good is what equals the answer column, or what the graders of the project give enough points. Choose it when
+
+- there are prompts but few or no good answers, and graders that were tried on texts of known quality, or
+- there is one right answer, and the model should learn from its own way to it, and
+- the model is right some of the time. Never right leaves nothing to learn from, and always right teaches nothing new.
+
+It makes the model do reliably what it can already do sometimes. It does not teach what the model never gets right: for that it needs examples.
+
 When both would work, choose examples. When there are few examples and a good check, choose practice. The two combine well: examples first, then practice.
 
 ## Say what is known

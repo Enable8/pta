@@ -14,11 +14,13 @@ from pathlib import Path
 import mlx.core as mx, mlx.optimizers as optim, numpy as np
 from huggingface_hub import snapshot_download
 from mlx.utils import tree_flatten
-from mlx_lm import generate, load, stream_generate
+from mlx_lm import batch_generate, generate, load, stream_generate
 from mlx_lm.models import gated_delta
 from mlx_lm.sample_utils import make_sampler
 from mlx_lm.tuner import trainer, utils
 from mlx_lm.tuner.callbacks import TrainingCallback
+
+from kept import chosen
 
 LORA = {"rank": 8, "dropout": 0.0, "scale": 20.0}
 LAYERS = 16
@@ -169,8 +171,27 @@ steps, batch, longest = settings["max_steps"], settings["batch_size"], settings[
 if not on:
     chat = tokenizer.apply_chat_template([{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}], enable_thinking=False)
     end = next(token for token in reversed(chat) if token in tokenizer.eos_token_ids)
-data = []
-for n, messages in enumerate(rows("dataset/train.jsonl"), 1):
+
+def good_ones(lines):
+    """Rejection sampling: the model answers every prompt several times, and the good answers (kept.py) take the place of the one in the row."""
+    many, room, prompts, groups = settings["samples"], settings["max_tokens"], [prompt_of(messages[:-1]) for messages in lines], []
+    for n, prompt in enumerate(prompts, 1):
+        if len(prompt) + room > longest:
+            sys.exit(f"Row {n} has {len(prompt) + room} tokens with the longest answer, more than the limit of {longest}. Raise seq_len or leave the row out.")
+    mx.random.seed(0)
+    for start in range(0, len(prompts), 8):
+        put("progress.json", {"step": 0, "phase": "sampling", "done": start, "of": len(prompts)})
+        # Eight answers at a time are faster than one, and still fit in the memory.
+        said = batch_generate(model, tokenizer, [p for p in prompts[start:start + 8] for _ in range(many)], max_tokens=room, sampler=make_sampler(settings.get("temperature", 1.0)), completion_batch_size=8, return_token_ids=True)
+        each = [(text.strip(), text.strip(), len(tokens) < room) for text, tokens in zip(said.texts, said.token_ids)]
+        groups += [each[n:n + many] for n in range(0, len(each), many)]
+    mx.clear_cache()
+    return [[*lines[n][:-1], {"role": "assistant", "content": text}] for n, text in chosen(folder, put, settings, [m[-1]["content"].strip() for m in lines], groups)]
+
+data, lines, picks = [], rows("dataset/train.jsonl"), settings.get("technique") == "rejection_sampling"
+if picks:
+    lines = good_ones(lines)
+for n, messages in enumerate(lines, 1):
     if on:
         tokens, start = decide.written(tokenizer, messages[:-1], settings["answers"])
     else:
@@ -227,13 +248,17 @@ mx.random.seed(0), np.random.seed(0)
 if not on:
     model.freeze()
     utils.linear_to_lora_layers(model, LAYERS, LORA)
+def own_loss(model, batch, lengths):
+    """mlx-lm also counts the token after the end, which only fills up the row. In a short answer that would be much of what is learned."""
+    return trainer.default_loss(model, batch, lengths - mx.array([0, 1]))
+
 rate = settings["learning_rate"]
 schedule = utils.build_schedule({"name": "cosine_decay", "arguments": [rate, steps, rate / 10], "warmup": min(20, steps // 10)})
 (folder / "adapters").mkdir(exist_ok=True)
 config = {"fine_tune_type": "lora", "num_layers": LAYERS, "lora_parameters": LORA}
 put("adapters/adapter_config.json", config)
 put("progress.json", {"step": 0, "phase": "training"})
-trainer.train(model=model, optimizer=optim.Adam(learning_rate=schedule), train_dataset=data, training_callback=Progress(), **({"loss": decide.loss, "iterate_batches": partial(batches, gather=decide.gather)} if on else {"iterate_batches": batches}), args=trainer.TrainingArgs(
+trainer.train(model=model, optimizer=optim.Adam(learning_rate=schedule), train_dataset=data, training_callback=Progress(), **({"loss": decide.loss, "iterate_batches": partial(batches, gather=decide.gather)} if on else {"loss": own_loss, "iterate_batches": batches}), args=trainer.TrainingArgs(
     # Without grad_checkpoint a Mac with 24 GB runs out of memory within seconds.
     batch_size=min(batch, len(data)), iters=steps, steps_per_report=1, steps_per_save=10**9, max_seq_length=longest + 33, grad_checkpoint=True, adapter_file=str(folder / "adapters/adapters.safetensors")))
 

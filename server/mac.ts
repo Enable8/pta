@@ -61,9 +61,12 @@ export const logOf = (folder: string): string => { try { return readFileSync(joi
 export function alive(folder: string, pid: number): boolean {
   try { return execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' }).includes(folder); } catch { return false; }
 }
-export const question = (model: string, characters: number, passes: number): string => {
-  const it = modelHere(model), { gb, speed, memory } = it, minutes = Math.max(2, Math.ceil((characters / 4 / speed / 60) * passes));
-  return `It costs nothing and no record leaves this computer. It takes very roughly ${minutes < 90 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`} and about ${memory} GB of memory, so the Mac will be slower.${downloaded(it) ? '' : ` First it downloads the open model, ${gb} GB.`}`;
+/** Tokens a second while a model writes several answers at once. Measured with Qwen3 4B. */
+const WRITES = 200;
+/** `writes`: the tokens it writes itself before it learns. `graded`: graders read them, and what that costs and sends is said apart. */
+export const question = (model: string, characters: number, passes: number, writes = 0, graded = false): string => {
+  const it = modelHere(model), { gb, speed, memory } = it, minutes = Math.max(2, Math.ceil((characters / 4 / speed / 60) * passes + writes / WRITES / 60));
+  return `${graded ? 'The training itself costs nothing and runs on this computer.' : 'It costs nothing and no record leaves this computer.'} It takes very roughly ${minutes < 90 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`} and about ${memory} GB of memory, so the Mac will be slower.${downloaded(it) ? '' : ` First it downloads the open model, ${gb} GB.`}`;
 };
 export function start(folder: string): number {
   release();

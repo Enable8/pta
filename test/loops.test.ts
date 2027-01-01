@@ -114,6 +114,30 @@ void test('rl also keeps how the prompts went, and free text has no rounds', { s
   assert.deepEqual(steps()[0], { step: 1, reward: 1 / 3, all_right: 0, all_wrong: 1 / 3, tokens: 2.5, cut_off: 0.5 });
   assert.equal(has('rounds.json'), false);
 });
+const picks = { technique: 'rejection_sampling', samples: 4, max_tokens: 4, temperature: 1 };
+void test('rejection_sampling keeps each good answer once, and learns from those alone', { skip }, () => {
+  const { it, told, steps } = loop('picks', picks);
+  assert.equal(it.status, 0, it.stderr);
+  // "yes" and "no" come twice each. The third row wants "maybe".
+  assert.deepEqual(told('kept.json'), { asked: 12, passed: 4, kept: 2, prompts: 3, solved: 2, cut_off: 0, ungraded: 0 });
+  assert.deepEqual(steps().map((s) => s['step']), [1, 2, 3, 4, 5]);
+});
+void test('without a good answer nothing is trained, and one that was cut off is none', { skip }, () => {
+  // "yes" has 3 tokens and "no" 2, so only "no" comes to its end.
+  const cut = loop('cut', { ...picks, max_tokens: 3 });
+  assert.deepEqual([cut.it.status, cut.told('kept.json')], [0, { asked: 12, passed: 2, kept: 1, prompts: 3, solved: 1, cut_off: 6, ungraded: 0 }]);
+  const none = loop('none', { ...picks, max_tokens: 2 });
+  assert.match(none.it.stderr, /None of the 12 answers was good enough.*nothing was trained\. 12 were cut off at 2 tokens/);
+  assert.deepEqual([none.it.status, none.has('metrics.jsonl'), none.has('closed')], [1, false, true]);
+});
+void test('graders decide by the threshold, an answer without a grade is not kept, and a broken grader ends it', { skip }, () => {
+  const by = { ...picks, graders: ['g'], threshold: 0.7 }, graded = (name: string, ...grades: Array<object>) => { mkdirSync(join(DATA, name), { recursive: true }); writeFileSync(join(DATA, name, 'grades.jsonl'), grades.map((g) => `${JSON.stringify(g)}\n`).join('')); return loop(name, by); };
+  const { it, told } = graded('judged', ...[0.7, 0.69, null, 1, 0, 0.9].map((score) => ({ score })));
+  assert.equal(it.status, 0, it.stderr);
+  assert.deepEqual(told('answers.json'), [0, 1, 2].flatMap((row) => ['yes', 'no'].map((text) => ({ row, said: text }))));
+  assert.deepEqual(told('kept.json'), { asked: 12, passed: 6, kept: 3, prompts: 3, solved: 3, cut_off: 0, ungraded: 1 });
+  assert.match(graded('unjudged', { error: 'No login' }).it.stderr, /The answers could not be graded: No login/);
+});
 void test('the tests on the way count in the most it may cost', { skip }, () => {
   // The two test rows have 6 tokens, and each answer at most 10: 26 tokens a round at $1 a million, before and after $0.000052.
   const priced = { price: { train: 0, prefill: 1, sample: 1 }, most: 0.00006 };
