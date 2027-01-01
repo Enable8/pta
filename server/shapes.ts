@@ -250,7 +250,7 @@ const keyed = {
   env: str(),
   connected: nullable(oneOf(['key', 'env'])),
 };
-/** `signIn`: the person can approve in the browser instead of pasting a key. */
+/** `signIn`: the person can approve in the browser, and is shown a new key to paste. */
 const provider = obj({ ...keyed, about, signIn: bool() }, open),
   searchProvider = obj({ ...keyed, about: str(), price: str() }, open);
 const providers = obj({ local: obj({ about, missing: nullable(str()) }, open), hosted: arr(provider) }, open);

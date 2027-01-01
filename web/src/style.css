@@ -990,16 +990,12 @@ a.provider-name:hover b {
 h1.provider-name {
   font: 500 20px/28px var(--font);
 }
-.provider form,
-.provider-wait {
+.provider form {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding-left: 46px;
-}
-.provider-wait .soft {
-  flex: 1;
 }
 .provider form .link {
   margin-left: 6px;

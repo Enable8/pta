@@ -1,11 +1,9 @@
 import { join } from 'node:path';
-import { arr, compile, nullable, obj, opt, str } from '@earendil-works/pi-schema';
-import type { Validator } from '@earendil-works/pi-schema';
+import { compile, obj, str } from '@earendil-works/pi-schema';
 import { ROOT, readJson, readMarkdown, writeJson } from './files.ts';
 import { missing } from './mac.ts';
-import { awaitLogin } from './mcp-login.ts';
 import { open, read, texts } from './shapes.ts';
-import type { About, McpLogin, Provider as ProviderPage } from './shapes.ts';
+import type { About, Provider as ProviderPage } from './shapes.ts';
 import { LOGIN, mine } from './who.ts';
 
 /** Where models can be trained. Connecting means: the provider itself accepted the key. */
@@ -16,7 +14,7 @@ export interface Keyed {
   keys: string;
   env: string;
 }
-/** `signIn`: the person can also approve in the browser, and the provider hands the key over itself. */
+/** `signIn`: the person can approve in the browser, and the provider then shows a new key to paste. */
 interface Provider extends Keyed {
   check: string;
   header: 'bearer' | 'x-api-key';
@@ -152,75 +150,23 @@ export async function connect(id: string, text: string): Promise<void> {
 }
 export const disconnect = (id: string): void => removeKey(find(id).id);
 
-// Signing in at RunPod in the browser, the way its own `flash login` does: a request is made, the person approves it on RunPod's page, and RunPod hands the key over once.
-
-const RUNPOD = 'https://api.runpod.io/graphql',
-  APPROVE = 'https://console.runpod.io/flash/login?request=';
 const startedShape = compile(obj({ data: obj({ createFlashAuthRequest: obj({ id: str() }, open) }, open) }, open));
-const askedShape = compile(
-  obj(
-    { data: obj({ flashAuthRequestStatus: obj({ status: str(), apiKey: opt(nullable(str())) }, open) }, open) },
-    open,
-  ),
-);
-const refusedShape = compile(obj({ errors: arr(obj({ message: str() }, open), { minItems: 1 }) }, open));
-/** Null when RunPod has no answer now: no network, too many questions, or a fault of its own. */
-async function runpod<T>(
-  shape: Validator<T>,
-  query: string,
-  variables: Record<string, string> = {},
-): Promise<T | null> {
-  const response = await fetch(RUNPOD, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ query, variables }),
-    redirect: 'error',
-    signal: AbortSignal.timeout(15_000),
-  }).catch(() => null);
-  if (!response || response.status === 429 || response.status >= 500) {
-    return null;
-  }
-  const body: unknown = await response.json().catch(() => null);
-  if (refusedShape.check(body)) {
-    throw new Error(`RunPod: ${body.errors[0]?.message ?? 'no reason given'}`);
-  }
-  return read(shape, body, 'The answer of RunPod');
-}
-/** Where the person approves, and the state that the page asks about (`loginState`). The request stays here, because whoever has it gets the key. */
-export async function signIn(id: string): Promise<{ login: McpLogin }> {
+/** Where the person approves at RunPod, as for its own `flash login`. RunPod makes a key then and shows it there once, to be pasted here. It tells nobody else, so there is nothing to wait for. */
+export async function signIn(id: string): Promise<{ url: string }> {
   const it = find(id);
   if (!it.signIn) {
     throw new Error(`${it.name} has no sign-in in the browser. Paste a key.`);
   }
-  const started = await runpod(startedShape, 'mutation { createFlashAuthRequest { id } }');
-  if (!started) {
+  const response = await fetch('https://api.runpod.io/graphql', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ query: 'mutation { createFlashAuthRequest { id } }' }),
+    redirect: 'error',
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => null);
+  if (!response?.ok) {
     throw new Error(`${it.name} could not be reached.`);
   }
-  const request = started.data.createFlashAuthRequest.id;
-  return {
-    login: await awaitLogin(APPROVE + encodeURIComponent(request), async () => {
-      const asked = await runpod(
-        askedShape,
-        'query($id: String!) { flashAuthRequestStatus(flashAuthRequestId: $id) { status apiKey } }',
-        { id: request },
-      );
-      // Without an answer the page asks again, until this server forgets the sign-in.
-      if (!asked) {
-        return false;
-      }
-      const { status, apiKey } = asked.data.flashAuthRequestStatus;
-      // RunPod made this key itself, so it is saved without asking again.
-      if (apiKey && (status === 'APPROVED' || status === 'CONSUMED')) {
-        save({ ...stored(), [it.id]: apiKey });
-        return true;
-      }
-      if (status === 'DENIED') {
-        throw new Error(`The sign-in was refused at ${it.name}.`);
-      }
-      if (status === 'EXPIRED' || status === 'CONSUMED') {
-        throw new Error(`The sign-in at ${it.name} ran out. Start it again.`);
-      }
-      return false;
-    }),
-  };
+  const { data } = read(startedShape, await response.json().catch(() => null), 'The answer of RunPod');
+  return { url: `https://console.runpod.io/flash/login?request=${encodeURIComponent(data.createFlashAuthRequest.id)}` };
 }

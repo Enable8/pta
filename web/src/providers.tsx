@@ -1,10 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { messageOf, providersShape } from '../../server/shapes.ts';
+import { messageOf, providersShape, signInShape } from '../../server/shapes.ts';
 import type { About, Provider } from '../../server/shapes.ts';
-import { send, useApi } from './api.ts';
+import { api, send, useApi } from './api.ts';
 import { Back, Failed, Text } from './bits.tsx';
-import { useLogin } from './connectors.tsx';
 import { Icon } from './icons.tsx';
 import { Link, go } from './main.tsx';
 
@@ -59,7 +58,7 @@ function Details({ name, about: { meta, body }, children }: { name: string; abou
   );
 }
 
-/** Either the button to connect, or the sign with a button that forgets the key. A key from the environment is not ours to forget. Where the provider signs in through the browser, Connect opens its page and waits for the approval there; a key can still be pasted. */
+/** Either the button to connect, or the sign with a button that forgets the key. A key from the environment is not ours to forget. Where the provider signs in through the browser, Connect also opens its page, which shows a key to paste here. */
 function Row({
   it,
   label,
@@ -89,34 +88,20 @@ function Row({
       wait(false);
     }
   };
-  // `away`: the person is at the provider's page. Each sign-in has a number, so one that was given up stops asking.
-  const [away, leave] = useState(false),
-    turn = useRef(0),
-    login = useLogin();
-  const stop = () => {
-    turn.current += 1;
-    leave(false);
-  };
   const signIn = async () => {
-    const mine = (turn.current += 1),
-      gone = () => turn.current !== mine;
-    leave(true);
+    // Opened before anything is asked: a browser opens a window only right after a click.
+    const at = window.open('about:blank', '', 'width=560,height=760');
+    show(true);
     fail(null);
-    // After a sign-in that failed, a key can still be pasted.
     try {
-      await login(`/providers/${it.id}/sign-in`, {}, true, gone);
-      if (!gone()) {
-        reload();
+      const { url } = await api(`/providers/${it.id}/sign-in`, signInShape, {});
+      if (!at) {
+        throw new Error('Your browser blocked the window. Allow pop-ups for this page and try again.');
       }
+      at.location.href = url;
     } catch (error_) {
-      if (!gone()) {
-        fail(messageOf(error_));
-        show(true);
-      }
-    } finally {
-      if (!gone()) {
-        leave(false);
-      }
+      at?.close();
+      fail(messageOf(error_));
     }
   };
   return (
@@ -132,8 +117,7 @@ function Row({
             {whole && it.connected === 'env' ? `Connected by ${it.env}` : 'Connected'}
           </span>
         ) : (
-          !open &&
-          !away && (
+          !open && (
             <button
               type="button"
               className="btn"
@@ -156,24 +140,6 @@ function Row({
           </button>
         )}
       </div>
-      {away && !it.connected && (
-        <div className="provider-wait">
-          <span className="soft">Approve the sign-in at {it.name}.</span>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              stop();
-              show(true);
-            }}
-          >
-            Paste a key instead
-          </button>
-          <button type="button" className="btn" onClick={stop}>
-            Cancel
-          </button>
-        </div>
-      )}
       {open && !it.connected && (
         <form
           onSubmit={(e) => {
@@ -187,7 +153,7 @@ function Row({
             autoComplete="off"
             spellCheck={false}
             aria-label={`API key of ${it.name}`}
-            placeholder="Paste your API key"
+            placeholder={it.signIn ? `Authorize at ${it.name}, then paste the key it shows` : 'Paste your API key'}
             value={key}
             onChange={(e) => set(e.target.value)}
           />
