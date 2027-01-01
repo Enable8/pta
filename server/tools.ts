@@ -13,7 +13,7 @@ import { askThere, commandOf, customTools, requestOf } from './custom.ts';
 import { codeIn, isCode, listGraders, saveGrader } from './graders.ts';
 import { resultOf, servers, toolNames } from './mcp.ts';
 import { NOT_OPEN, keepRecords, keepShape, openWithRecords, recordsOf, withKeep } from './records.ts';
-import { LEAD, instructions, library, originOfRole, roles, roster } from './team.ts';
+import { LEAD, instructions, library, originOfRole, roles, roster, skillText } from './team.ts';
 import type { Role } from './team.ts';
 import { modelOf } from './models.ts';
 import { isHost, modelsAt } from './hosted.ts';
@@ -130,12 +130,8 @@ const delegate = defineTool({
 });
 
 const readSkill = defineTool({
-  name: 'read_skill', description: 'Read one of your skills in full.', parameters: obj({ skill: str() }), replay: 'safe',
-  async execute({ skill }) {
-    const found = library().find((s) => s.id === skill);
-    if (!found) { throw new Error(`There is no skill "${skill}".`); }
-    return say(found.body);
-  },
+  name: 'read_skill', description: 'Read one of your skills in full, or a file that it links to.', parameters: obj({ skill: str(), file: opt(str({ description: 'Only for a file the skill links to: its path as in the link, such as references/example.md' })) }), replay: 'safe',
+  async execute({ skill, file }) { return say(skillText(skill, file)); },
 });
 
 const finishStep = defineTool({

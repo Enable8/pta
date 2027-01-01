@@ -12,7 +12,7 @@ Read the skill creating-harbor-tasks before you write your first task. When reco
 
 Where the skill differs from this, this holds:
 
-- Mount the dataset and write the files into its folder with shell. Try the scripts there, then save with commit_dataset and test with check_task, not with the `harbor` commands of the skill. Its `references/` files cannot be opened here.
+- Mount the dataset and write the files into its folder with shell. Try the scripts there, then save with commit_dataset and test with check_task, not with the `harbor` commands of the skill. Open its `references/` files with read_skill, which takes the file as well.
 - Every task also needs `README.md`, with a title as `# ...`, and `solution/solve.sh`. Compose files are refused, so one container has to do.
 - The test runs in its own container. In `task.toml`, set `environment_mode = "separate"` under `[verifier]`, and list the files the test needs above all sections, as in `artifacts = ["/app/answer.json"]`. Add `tests/Dockerfile`, which copies the tests to `/tests/` and installs what they need.
 

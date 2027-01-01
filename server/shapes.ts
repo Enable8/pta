@@ -56,7 +56,8 @@ const agentEdit = obj({ name: opt(str()), description: opt(str()), model: opt(st
 export type AgentEdit = Static<typeof agentEdit>;
 export const agentEditShape = compile(agentEdit);
 
-const skill = obj({ id: str(), name: str(), description: str(), body: str(), origin, ...called }, open), skillEdit = obj({ name: opt(str()), description: opt(str()), body: opt(str()) });
+/** `files`: what the text of the skill links to, by the address in the link. */
+const skill = obj({ id: str(), name: str(), description: str(), body: str(), files: arr(obj({ path: str(), body: str() }, open)), origin, ...called }, open), skillEdit = obj({ name: opt(str()), description: opt(str()), body: opt(str()) });
 export type Skill = Static<typeof skill>;
 export type SkillEdit = Static<typeof skillEdit>;
 /** `missed`: skills that agents asked for and that do not exist. */

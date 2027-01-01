@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { NEVER, tally } from './calls.ts';
 import { ROOT, folders, freeName, listOf, readMarkdown, safeName, write, writeMarkdown } from './files.ts';
@@ -25,6 +25,8 @@ if (!lead) { throw new Error('agents/lead.md is missing.'); }
 export const LEAD: Role = lead;
 export const team = roles.filter((r) => r !== LEAD);
 const skills: ReadonlyArray<Know> = folders(join(ROOT, 'skills')).map((id) => readSkill(join(ROOT, 'skills', id, 'SKILL.md'), id));
+/** The longer texts beside a skill that came with Groundwork. They stay as they came, also when the person changes the skill. */
+const references = new Map(skills.map(({ id }) => [id, files(join(ROOT, 'skills', id, 'references')).map((name) => ({ path: `references/${name}.md`, body: readFileSync(join(ROOT, 'skills', id, 'references', `${name}.md`), 'utf8') }))]));
 for (const role of roles) {
   const unknown = role.skills.find((id) => !skills.some((s) => s.id === id));
   if (unknown !== undefined) { throw new Error(`agents/${role.id}.md names the skill "${unknown}", which does not exist.`); }
@@ -110,9 +112,17 @@ export const resetRole = (id: string): void => reset(ROLES, id);
 export const roleHistory = history(ROLES), skillHistory = history(SKILLS);
 
 export const library = (): Array<Know> => all(SKILLS);
+/** The text of a skill, or of a file that it links to. */
+export function skillText(id: string, file?: string): string {
+  const { body } = one(SKILLS, id);
+  if (file === undefined) { return body; }
+  const found = references.get(id)?.find((f) => f.path === file);
+  if (!found) { throw new Error(`The skill "${id}" has no file "${file}".`); }
+  return found.body;
+}
 export function listSkills() {
   const calls = tally('skill'), known = library();
-  return { skills: known.map((s): Skill => ({ ...s, origin: originOf(SKILLS, s.id), ...(calls.get(s.id) ?? NEVER) })), missed: [...calls].flatMap(([id, times]) => (known.some((s) => s.id === id) || skills.some((s) => s.id === id) ? [] : [{ id, ...times }])).sort((a, b) => b.calls - a.calls) };
+  return { skills: known.map((s): Skill => ({ ...s, files: references.get(s.id) ?? [], origin: originOf(SKILLS, s.id), ...(calls.get(s.id) ?? NEVER) })), missed: [...calls].flatMap(([id, times]) => (known.some((s) => s.id === id) || skills.some((s) => s.id === id) ? [] : [{ id, ...times }])).sort((a, b) => b.calls - a.calls) };
 }
 const skillPage = (id: string): Skill => { const it = listSkills().skills.find((s) => s.id === id); if (!it) { throw new Error(`There is no skill "${id}".`); } return it; };
 export function editSkill(id: string, body: unknown): Skill {

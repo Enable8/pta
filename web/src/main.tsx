@@ -53,7 +53,7 @@ function Start() {
   return data.logins.length && data.name === null ? <SignIn logins={data.logins} /> : <App name={data.name} />;
 }
 function App({ name }: { name: string | null }) {
-  const path = usePath(), [, tab, first, second] = path.split('/').map(decodeURIComponent);
+  const path = usePath(), [, tab, first, second, ...rest] = path.split('/').map(decodeURIComponent);
   const [settings, setSettings] = useState(false), { data: chats, reload } = useApi('/chats', chatsShape, 3000);
   return (
     <div className="app">
@@ -68,7 +68,7 @@ function App({ name }: { name: string | null }) {
       <div className="page">
         {tab === 'chats' && first ? <ChatPage key={first} id={first} info={chats?.find((c) => c.id === first)} />
           : tab === 'datasets' ? (first ? <div className="plain"><DatasetBody key={first} name={first} task={second} onTask={(task) => go(`/datasets/${first}${task ? `/${task}` : ''}`)} onBack={() => go('/datasets')} /></div> : <Datasets />)
-          : tab === 'graders' ? <Graders name={first} /> : tab === 'models' ? <Models id={first} tab={second} /> : tab === 'connectors' ? <Connectors id={first} second={second} /> : tab === 'providers' ? <Providers id={first} /> : tab === 'agents' ? <Agents id={first} tab={second} /> : tab === 'skills' ? <Skills id={first} tab={second} /> : tab === 'tools' ? <Tools name={first} /> : <NewChat />}
+          : tab === 'graders' ? <Graders name={first} /> : tab === 'models' ? <Models id={first} tab={second} /> : tab === 'connectors' ? <Connectors id={first} second={second} /> : tab === 'providers' ? <Providers id={first} /> : tab === 'agents' ? <Agents id={first} tab={second} /> : tab === 'skills' ? <Skills id={first} tab={second} file={[second, ...rest].join('/')} /> : tab === 'tools' ? <Tools name={first} /> : <NewChat />}
         {!tab && <button type="button" className="tool settings-open" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => setSettings(true)}><Icon name="settings" /></button>}
         {settings && <Settings onClose={() => setSettings(false)} />}
       </div>
