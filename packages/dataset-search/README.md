@@ -1,4 +1,4 @@
-# @groundwork/dataset-search
+# @pta/dataset-search
 
 Search the public datasets of Hugging Face, Harbor Hub and Kaggle from any Node project.
 
@@ -34,7 +34,7 @@ When a program is missing:
 ## Usage
 
 ```typescript
-import { createDatasetSearch, harbor, huggingFace, kaggle } from '@groundwork/dataset-search';
+import { createDatasetSearch, harbor, huggingFace, kaggle } from '@pta/dataset-search';
 
 const search = createDatasetSearch({ folder: './data', hubs: [huggingFace, harbor, kaggle] });
 
@@ -78,7 +78,7 @@ Only one process may use a folder at a time.
 A hub is a function that returns an object. Give it `all` when it can list everything, or `top` when it lists page by page.
 
 ```typescript
-import type { HubMaker } from '@groundwork/dataset-search';
+import type { HubMaker } from '@pta/dataset-search';
 
 const shelf: HubMaker<'shelf'> = () => ({
   id: 'shelf',

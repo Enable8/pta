@@ -11,7 +11,7 @@ import { anObject, fieldAt, read, strings } from '../server/shapes.ts';
 import type { JsonObject } from '../server/shapes.ts';
 
 /** A stand-in for uv: the last argument is the folder of the run. It takes two steps, then answers the test row. asked.txt keeps what it was asked to run. */
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 writeFileSync(join(DATA, 'uv'), `#!/bin/bash
 folder="\${@: -1}"
 echo "$@" > "$folder/asked.txt"

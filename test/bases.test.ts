@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 /** A stand-in for uv. Of the 20 questions each model gets as many right as it says here, and needs so many seconds for one. */
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-')), KNOWS = { 'Qwen3-4B': [15, 3], 'gemma-4-e4b': [16, 2], 'gemma-4-e2b': [15, 1], granite: [4, 0.1], 'kev-4b': [12, 0.3] };
+const DATA = mkdtempSync(join(tmpdir(), 'pta-')), KNOWS = { 'Qwen3-4B': [15, 3], 'gemma-4-e4b': [16, 2], 'gemma-4-e2b': [15, 1], granite: [4, 0.1], 'kev-4b': [12, 0.3] };
 writeFileSync(join(DATA, 'uv'), `#!${process.execPath}
 const { readFileSync, writeFileSync } = require('node:fs'), folder = process.argv.at(-1), { model, system, on, answers } = JSON.parse(readFileSync(folder + '/settings.json', 'utf8'));
 writeFileSync(${JSON.stringify(join(DATA, 'told.json'))}, JSON.stringify({ folder, system, on, answers }));

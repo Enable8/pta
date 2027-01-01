@@ -36,7 +36,7 @@ if (login) {
   signInFor(app, login, HOME);
 }
 // Outside of /api: the desktop app signs in at MCP servers through the browser, which has no login here.
-app.get('/signed-in/mcp', async (c) => (await logins.endLogin(new URL(c.req.url).searchParams, chats.refresh) ? c.text('You are signed in. Go back to Groundwork.') : c.text('Signing in did not work. Start it again from Groundwork.', 400)));
+app.get('/signed-in/mcp', async (c) => (await logins.endLogin(new URL(c.req.url).searchParams, chats.refresh) ? c.text('You are signed in. Go back to PTA.') : c.text('Signing in did not work. Start it again from PTA.', 400)));
 app.get('/api/account', async (c) => c.json({ logins: LOGINS, name: login ? (await login.api.getSession({ headers: headersOf(c.req.raw) }))?.user.name ?? null : null }));
 app.use('/api/*', async (c, next) => {
   if (!login) { return next(); }
@@ -168,4 +168,4 @@ const server = serve({ fetch: app.fetch, port: PORT, hostname: '127.0.0.1' }, ()
 const end = () => { server.close(); void Promise.allSettled([chats.closeAll(), mcp.closeMcp()]).finally(() => { lock.close(); process.exit(0); }); };
 for (const signal of ['SIGINT', 'SIGTERM'] as const) { process.once(signal, end); }
 // The desktop app holds our input open. It closes with the app, also after a crash, and on Windows, which has no signals.
-if (process.env.GROUNDWORK_APP) { process.stdin.resume().once('end', end); }
+if (process.env.PTA_APP) { process.stdin.resume().once('end', end); }

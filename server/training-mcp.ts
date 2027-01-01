@@ -146,7 +146,7 @@ events.registerEvent('training.progress', {
 
 /** Serves the requests of an MCP client. Mounted at /api/training. */
 export const handler = createMcpHandler(({ era }) => {
-  const server = new McpServer({ name: 'groundwork-training', version: '1.0.0' }, { extensions: [events] }), old = era === 'legacy';
+  const server = new McpServer({ name: 'pta-training', version: '1.0.0' }, { extensions: [events] }), old = era === 'legacy';
   offer(server, old, 'sft', 'Supervised fine-tuning: the model learns to give the answer of each row. On this Mac, or at Prime Intellect, Fireworks, Together or Tinker.', sft, ({ max_steps, learning_rate, batch_size, seq_len }) => ({ max_steps, learning_rate, batch_size, seq_len }));
   offer(server, old, 'rl', 'Reinforcement learning: the model answers each prompt several times, and answers that are the one in the answer column become more likely. At Tinker or Fireworks.', rl, (given) => ({ ...samplingOf(given), technique: 'rl' }));
   offer(server, old, 'opd', 'On-policy distillation: the model answers each prompt itself and learns to choose its words as a larger teacher model would. It does not learn from the answer column: only the test rows are compared with it. At Tinker or Fireworks.', opd,
@@ -159,11 +159,11 @@ export const handler = createMcpHandler(({ era }) => {
   return server;
 });
 
-// For the agents of Groundwork. They are a client as any other, without a socket: a request goes straight to the handler, as the person they work for.
+// For the agents of PTA. They are a client as any other, without a socket: a request goes straight to the handler, as the person they work for.
 
 async function through<T>(work: (client: Client) => Promise<T>): Promise<T> {
-  const client = new Client({ name: 'groundwork', version: '1.0.0' }, { versionNegotiation: { mode: { pin: '2026-07-28' } }, capabilities: { elicitation: { form: {} } }, inputRequired: { autoFulfill: false } });
-  await client.connect(new StreamableHTTPClientTransport(new URL('http://groundwork/api/training'), { fetch: (input, init) => handler.fetch(new Request(input, init)) }));
+  const client = new Client({ name: 'pta', version: '1.0.0' }, { versionNegotiation: { mode: { pin: '2026-07-28' } }, capabilities: { elicitation: { form: {} } }, inputRequired: { autoFulfill: false } });
+  await client.connect(new StreamableHTTPClientTransport(new URL('http://pta/api/training'), { fetch: (input, init) => handler.fetch(new Request(input, init)) }));
   try { return await work(client); } finally { await client.close(); }
 }
 export const techniques = (): Promise<Array<{ name: string; description: string; schema: JsonObject }>> => through(async (client) => (await client.listTools()).tools.map((t) => ({ name: t.name, description: t.description ?? '', schema: read(anObject, t.inputSchema, `The tool ${t.name}`) })));

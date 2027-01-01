@@ -10,7 +10,7 @@ import { stringIn } from '../server/shapes.ts';
 import type { JsonObject, Update } from '../server/shapes.ts';
 
 /** A stand-in for the CLI of Prime Intellect. It notes what it was asked and answers in the forms its help describes. */
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-')), LOG = join(DATA, 'asked.txt');
+const DATA = mkdtempSync(join(tmpdir(), 'pta-')), LOG = join(DATA, 'asked.txt');
 writeFileSync(join(DATA, 'uvx'), `#!/bin/bash
 shift 4
 echo "$*" >> "${LOG}"
@@ -57,7 +57,7 @@ void test('nothing is sent before a yes, and the question names price and size',
   assert.equal(await chats.approve(chat.id, call.task!, true), 'delivered');
   await until(() => seen.at(-1)?.live.busy === false);
   assert.match(JSON.stringify(seen), /Started \\"yes\\" at Prime Intellect, which calls the run run-1\..*under the step Training/);
-  assert.match(asked(), /volumes create groundwork-yes[\s\S]*volumes put groundwork-yes[\s\S]*train validate[\s\S]*--volume groundwork-yes --yes/);
+  assert.match(asked(), /volumes create pta-yes[\s\S]*volumes put pta-yes[\s\S]*train validate[\s\S]*--volume pta-yes --yes/);
   assert.equal(training.getRun('yes').status, 'running');
   assert.deepEqual(training.trainedModels(), []);
   await training.refresh();
@@ -110,7 +110,7 @@ void test('a no starts nothing', async () => {
   const { chat, call, seen, stop } = await ask('no');
   await chats.approve(chat.id, call.task!, false);
   await until(() => seen.at(-1)?.live.busy === false);
-  assert.doesNotMatch(asked(), /groundwork-no/);
+  assert.doesNotMatch(asked(), /pta-no/);
   assert.match(JSON.stringify(seen), /The person said no\. Nothing was started\./);
   assert.equal(training.getRun('no').status, 'prepared');
   await stop();

@@ -410,4 +410,4 @@ export const datasetVersions = (name: string): Array<Version> => { getDataset(na
 export const datasetChanges = (name: string, id: string): Changes => changesIn(home(name), getDataset(name).kind, id);
 export const scoresFile = (name: string): string => join(home(name), 'scores.json');
 // Datasets from before there were versions, and files that somebody changed by hand.
-everyone(() => { for (const { name } of listDatasets()) { keep(home(name), existsSync(join(home(name), '.git')) ? 'Changed outside Groundwork' : 'As it was when versions began'); } });
+everyone(() => { for (const { name } of listDatasets()) { keep(home(name), existsSync(join(home(name), '.git')) ? 'Changed outside PTA' : 'As it was when versions began'); } });

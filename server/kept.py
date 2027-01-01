@@ -3,7 +3,7 @@ import json, sys, time
 
 
 def graded(folder, put, said):
-    """Groundwork asks the graders, because the logins are there (grading.ts). It finds the answers in answers.json and adds a line to grades.jsonl for each.
+    """PTA asks the graders, because the logins are there (grading.ts). It finds the answers in answers.json and adds a line to grades.jsonl for each.
     When it is closed meanwhile, this waits until it is back. None stands for an answer that no grader could judge."""
     put("answers.json", said)
     grades, before = folder / "grades.jsonl", None

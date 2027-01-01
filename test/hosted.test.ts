@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 /** A stand-in for uv. "job" is a job at Together that loses our process once, "bad" breaks. */
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 writeFileSync(join(DATA, 'uv'), `#!/bin/bash
 folder="\${@: -1}"
 if [[ "$*" == *"hosted.py score"* ]]; then echo "$TINKER_API_KEY$FIREWORKS_API_KEY" > "$folder/key.txt"; echo '[{"said":"2","seconds":1,"read":1000,"wrote":100}]'; exit; fi

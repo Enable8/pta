@@ -9,7 +9,7 @@ import { anObject, json, read } from '../server/shapes.ts';
 
 const anything = compile(json), batches = compile(arr(arr(num())));
 /** hosted.py with stand-ins for the packages of Tinker, and the batches of mac.py without a model. Nothing is trained and nothing leaves this computer. */
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-')), skip = spawnSync('python3', ['--version']).status !== 0;
+const DATA = mkdtempSync(join(tmpdir(), 'pta-')), skip = spawnSync('python3', ['--version']).status !== 0;
 after(() => rmSync(DATA, { recursive: true, force: true }));
 const fake = (path: string, text: string) => { mkdirSync(join(DATA, 'py', path, '..'), { recursive: true }); writeFileSync(join(DATA, 'py', path), text); };
 fake('tinker_cookbook/__init__.py', '');

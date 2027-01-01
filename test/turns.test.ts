@@ -7,7 +7,7 @@ import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@ear
 import { anObject, read, stringIn } from '../server/shapes.ts';
 import type { JsonObject, Update } from '../server/shapes.ts';
 
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 Object.assign(process.env, { DATA_DIR: DATA, DAYTONA_API_KEY: 'test' });
 const { LEAD, team } = await import('../server/team.ts'), chats = await import('../server/chats.ts'), { models } = await import('../server/models.ts');
 const faux = fauxProvider(), builder = team.find((r) => r.id === 'builder')!;

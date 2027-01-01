@@ -103,7 +103,7 @@ const over30Days = ({ finished }: Pick<Run, 'finished'>): boolean => Date.now() 
 /** Fireworks keeps the weights that can be asked for 30 days. */
 function refused({ where, made, finished }: Run): string | null {
   if (where !== 'fireworks') { return null; }
-  if (!made?.sampler) { return 'It was trained before Groundwork kept what is needed to ask a model at Fireworks.'; }
+  if (!made?.sampler) { return 'It was trained before PTA kept what is needed to ask a model at Fireworks.'; }
   return over30Days({ finished }) ? 'Fireworks lets a model be asked for 30 days after its training, and they are over.' : null;
 }
 /** The trained models that can be asked, and what the scores call one. */
@@ -221,7 +221,7 @@ function begunFrom({ continue_from: id, where, base_model }: TaskOrder): Run['co
   if (it.where !== where) { throw new Error(`"${id}" was trained ${it.where === 'mac' ? 'on' : 'at'} ${nameOf(it.where)}, and its weights are not moved. A training ${at} cannot go on from it.`); }
   if (it.base_model !== base_model) { throw new Error(`"${id}" was trained from ${it.base_model}. A training that goes on from it has to name the same base model.`); }
   if (where === 'mac' && (made.revision !== modelHere(base_model).revision || !existsSync(file(id, 'adapters/adapters.safetensors')))) { throw new Error(`"${id}" was trained from another version of ${base_model}, or its weights are gone. Start anew.`); }
-  if (where === 'fireworks' && (!made.state || over30Days(it))) { throw new Error(made.state ? `Fireworks keeps what a training goes on from for 30 days, and they are over for "${id}".` : `"${id}" was trained before Groundwork kept what a training at Fireworks goes on from.`); }
+  if (where === 'fireworks' && (!made.state || over30Days(it))) { throw new Error(made.state ? `Fireworks keeps what a training goes on from for 30 days, and they are over for "${id}".` : `"${id}" was trained before PTA kept what a training at Fireworks goes on from.`); }
   return { run: id, made };
 }
 /** What a test would be worth nothing with: a model looks better than it is on what it learned from, also in an earlier training. */
@@ -382,7 +382,7 @@ export async function start(id: string): Promise<Run> {
     return save({ ...it, status: 'running', provider_run: String(startMac(file(id, ''), Boolean(tasksIn(id)))) });
   }
   if (it.where !== 'prime') { return save({ ...it, status: 'running', provider_run: String(startThere(it.where, file(id, ''), hostKey(it.where))) }); }
-  const volume = `groundwork-${id}`;
+  const volume = `pta-${id}`;
   await must('volumes', 'create', volume, '--size', '100Gi', '--no-warm');
   await must('volumes', 'put', volume, file(id, 'dataset'), `datasets/${id}`);
   await must('train', 'validate', file(id, 'config.toml'));

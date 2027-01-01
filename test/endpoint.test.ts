@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { Hono } from 'hono';
 
 /** A stand-in for uv: it keeps what it was asked. "long" cannot be read, "break" breaks, "wait" takes until it is stopped. */
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 writeFileSync(join(DATA, 'uv'), `#!/bin/bash
 folder="\${@: -1}"
 if [[ "$*" == *"hosted.py reply"* ]]; then cat > "$folder/asked.json"; echo '{"said":"Arr","seconds":1,"read":9,"wrote":2,"end":"stop"}'; exit; fi

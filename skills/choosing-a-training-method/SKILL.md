@@ -52,7 +52,7 @@ With continue_from a training goes on from the weights of a finished model and m
 - **Go on** when the model does its job and there are new or corrected rows, or to practise (rl, agent_rl) after examples (sft).
 - **Start anew** when the job, the base model or the place changes, or when many of the earlier rows were wrong: a model does not forget them by itself.
 - A model that learns only new rows can lose what it knew. Mix in earlier rows, and keep test rows of the earlier kind.
-- No row or task of the test may be one that the model or a model before it learned from. Groundwork refuses that. Then take other test rows, or start anew.
+- No row or task of the test may be one that the model or a model before it learned from. PTA refuses that. Then take other test rows, or start anew.
 - The first measurement is that of the model it goes on from, not of the untrained one.
 - Only the weights come along. The optimizer starts anew, so the first steps can undo some of what the model knew. Take a lower learning rate than for a new training.
 

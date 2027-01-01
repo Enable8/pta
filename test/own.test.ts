@@ -25,7 +25,7 @@ const mcpAt = await new Promise<{ port: number; close: () => void }>((ready) => 
 });
 const page = createServer((request, response) => { let body = ''; request.setEncoding('utf8').on('data', (part: string) => { body += part; }).on('end', () => { asked.push(`${request.method} ${request.url} ${body} ${String(request.headers['x-key'])}`); response.end('fine'); }); });
 await new Promise<void>((ready) => { page.listen(0, '127.0.0.1', ready); });
-const place = page.address(), DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const place = page.address(), DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 assert.ok(place !== null && typeof place === 'object');
 Object.assign(process.env, { DATA_DIR: DATA, DAYTONA_API_KEY: 'test' });
 for (const name of ['GOOGLE_CLIENT_ID', 'GITHUB_CLIENT_ID']) { delete process.env[name]; }

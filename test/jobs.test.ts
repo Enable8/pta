@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import type { Update } from '../server/shapes.ts';
 
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 process.env.DATA_DIR = DATA;
 const { LEAD, team } = await import('../server/team.ts'), chats = await import('../server/chats.ts'), { models } = await import('../server/models.ts');
 const faux = fauxProvider(), builder = team.find((r) => r.id === 'builder')!, planner = team.find((r) => r.id === 'planner')!;

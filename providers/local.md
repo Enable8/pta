@@ -20,4 +20,4 @@ agents: Yes, SFT with table datasets and RL with Harbor tasks (agent_rl)
 
 RL here is practice on Harbor tasks (agent_rl), with the containers in Docker on this Mac. rl on a table and opd are not done here.
 
-This is what Groundwork can do on this Mac, not all that the Mac could do.
+This is what PTA can do on this Mac, not all that the Mac could do.

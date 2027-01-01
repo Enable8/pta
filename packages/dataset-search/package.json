@@ -1,5 +1,5 @@
 {
-  "name": "@groundwork/dataset-search",
+  "name": "@pta/dataset-search",
   "version": "0.1.0",
   "private": true,
   "description": "Search the public datasets of Hugging Face, Harbor Hub and Kaggle in an index on your own computer",

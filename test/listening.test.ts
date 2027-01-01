@@ -9,7 +9,7 @@ import { numberIn } from '../server/shapes.ts';
 import type { Item, JsonObject, Update } from '../server/shapes.ts';
 
 /** A stand-in for uv, which trains until the file "end" is there. */
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 writeFileSync(join(DATA, 'uv'), `#!/bin/bash
 folder="\${@: -1}"
 while [ ! -e "${DATA}/end" ]; do sleep 0.05; done

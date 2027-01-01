@@ -160,7 +160,7 @@ with open(out, 'w') as file: json.dump(done, file)
 export const codeIn = (sandbox: () => Promise<Sandbox>): RunCode => async (script, texts) => {
   const at = await sandbox(), folder = `/tmp/grader-${randomUUID()}`;
   await putFile(at, `${folder}.py`, script); await putFile(at, `${folder}.json`, JSON.stringify(texts));
-  const said = await runIn(at, `python3 - ${folder}.py ${folder}.json ${folder}.out <<'GROUNDWORK'\n${RUNNER}GROUNDWORK`, 120);
+  const said = await runIn(at, `python3 - ${folder}.py ${folder}.json ${folder}.out <<'PTA'\n${RUNNER}PTA`, 120);
   if (!said.startsWith('Exit code 0\n')) { throw new Error(said.slice(-1500)); }
   return fileIn(at, `${folder}.out`);
 };

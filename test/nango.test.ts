@@ -38,7 +38,7 @@ async function answer(request: Request): Promise<Response> {
   return new Response('no', { status: 404 });
 }
 const close = await new Promise<() => void>((ready) => { const it = serve({ port: 0, hostname: '127.0.0.1', fetch: answer }, ({ port }) => { home = `http://127.0.0.1:${port}`; ready(() => it.close()); }); });
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 Object.assign(process.env, { DATA_DIR: DATA, NANGO_HOST: home, NANGO_API_KEY: 'the-key', WAIT_MS: '2' });
 for (const name of ['GOOGLE_CLIENT_ID', 'GITHUB_CLIENT_ID']) { delete process.env[name]; }
 const mcp = await import('../server/mcp.ts'), { loginState } = await import('../server/mcp-login.ts');

@@ -40,7 +40,7 @@ export type Sandbox = { id: string; url: string };
 export async function openSandbox(more: JsonObject): Promise<Sandbox> {
   const key = keyNow();
   const { id, toolbox_proxy_url: url } = await answer(await ask(key, `${API}/sandboxes`, 'POST', {
-    cpu: 0.5, cores_max: CORES, memory_mib: 1024, memory_max_mib: GIB * 1024, persistent: false, labels: { app: 'groundwork' }, create_timeout_seconds: 120,
+    cpu: 0.5, cores_max: CORES, memory_mib: 1024, memory_max_mib: GIB * 1024, persistent: false, labels: { app: 'pta' }, create_timeout_seconds: 120,
     lifecycle_policy: { timeout_seconds: MINUTES * 60, on_timeout: 'delete', idle_expiry_seconds: IDLE * 60, on_idle_timeout: 'delete' }, ...more,
   }), createdShape);
   try {

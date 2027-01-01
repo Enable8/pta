@@ -39,7 +39,7 @@ export function gradingOf(id: string): string {
   const asks = all.filter((g): g is Asking => !isCode(g) && !onMac(g)), lengths = promptsOf(id).flatMap((p) => Array.from({ length: samples }, () => p.length + 3 * max_tokens));
   const most = asks.reduce((sum, g) => sum + mostToGrade(g, lengths), 0), code = all.some(isCode), places = [...new Set([...asks.map((g) => modelOf(g.model).provider), ...(code ? ['Daytona'] : [])])].join(', ');
   const costs = [...(asks.length ? [`at most about $${Math.max(most, 0.01).toFixed(2)} at list prices`] : []), ...(code ? [`at most $${DOLLARS.toFixed(2)} an hour for the sandbox`] : [])].join(' and ');
-  return ` The answers are graded by ${all.map((g) => `${g.name} (${isCode(g) ? 'code' : about(g.model).name})`).join(', ')}. ${costs ? `That costs ${costs} on top, and sends the prompts${code ? ', their rows' : ''} and the answers to ${places}.` : 'That costs nothing more and sends nothing away.'} Groundwork has to stay open until they are graded.`;
+  return ` The answers are graded by ${all.map((g) => `${g.name} (${isCode(g) ? 'code' : about(g.model).name})`).join(', ')}. ${costs ? `That costs ${costs} on top, and sends the prompts${code ? ', their rows' : ''} and the answers to ${places}.` : 'That costs nothing more and sends nothing away.'} PTA has to stay open until they are graded.`;
 }
 
 /** Opens a sandbox when a script needs one, and deletes it after the work. */
