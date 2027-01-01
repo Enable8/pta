@@ -116,7 +116,7 @@ The best examples are in the tools you already use. Connect them, and the agents
 
 | Where | Models to start from |
 | --- | --- |
-| **Your Mac** | Qwen3 4B, free, on a Mac with an Apple chip |
+| **Your Mac** | 6 small models of Qwen, Gemma, Ministral and Granite, free, on a Mac with an Apple chip |
 | **[Prime Intellect](https://www.primeintellect.ai)** | Any supported Hugging Face model |
 | **[Together AI](https://www.together.ai)** | 40 models |
 | **[Fireworks](https://fireworks.ai)** | 36 models |
