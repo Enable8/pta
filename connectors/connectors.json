@@ -1,14 +1,216 @@
 [
-  {"id": "gmail", "name": "Gmail", "description": "Email threads with labels, senders and dates", "asks": [], "nango": {"integration": "google-mail", "managed": true, "scopes": "https://www.googleapis.com/auth/gmail.readonly", "tools": ["list-threads", "get-thread", "list-messages", "get-message", "list-labels", "get-label"]}},
-  {"id": "outlook", "name": "Outlook", "description": "Emails and their conversations, with categories", "asks": [], "nango": {"integration": "outlook", "managed": true, "scopes": "offline_access,Mail.Read", "tools": ["list-messages", "get-message", "list-mail-folders", "list-mail-folder-children", "list-message-attachments"]}},
-  {"id": "slack", "name": "Slack", "description": "Channel threads where decisions and feedback live", "asks": [], "nango": {"integration": "slack", "managed": true, "scopes": "channels:read,channels:history", "tools": ["list-channels", "get-channel-info", "get-channel-members", "get-conversation-history", "get-thread-replies", "get-message-permalink"]}},
-  {"id": "salesforce", "name": "Salesforce", "description": "Customer cases with the reason each was filed under", "asks": [], "nango": {"integration": "salesforce", "managed": true, "scopes": "api,refresh_token", "tools": ["describe-global", "describe-sobject", "query-records", "query-all-records", "retrieve-query-more", "search-records", "parameterized-search-records", "get-record"]}},
-  {"id": "zendesk", "name": "Zendesk", "description": "Support tickets with the customer’s own words", "asks": [], "nango": {"integration": "zendesk", "managed": true, "scopes": "read", "tools": ["search-tickets", "list-tickets", "get-ticket", "get-ticket-comments", "list-ticket-fields", "get-ticket-field", "list-ticket-forms", "get-ticket-form", "list-views", "list-macros", "list-groups", "get-group", "get-user", "get-organization", "list-articles", "get-article"]}},
-  {"id": "sap", "name": "SAP", "description": "Purchase orders, supplier invoices and products", "asks": ["address", "client"], "example": "The address of your MCP Gateway"},
-  {"id": "workday", "name": "Workday", "description": "Workers, teams and job requisitions", "asks": [], "nango": {"integration": "workday-refresh-token", "tools": ["list-workers", "get-worker", "list-organizations", "get-organization", "list-supervisory-organizations", "get-supervisory-organization", "list-job-requisitions", "get-job-requisition", "execute-wql-query"]}},
-  {"id": "github", "name": "GitHub", "description": "Commits and pull requests with their changes", "asks": [], "nango": {"integration": "github", "managed": true, "tools": ["search-repositories", "get-repository", "list-commits", "get-commit", "list-pull-requests", "get-pull-request", "list-pull-request-files", "list-pull-request-reviews", "get-review", "list-issues", "get-issue", "list-issue-comments", "list-branches", "get-branch", "list-labels", "list-releases", "get-release", "get-file-contents", "search-code", "search-commits", "search-issues-and-pull-requests", "list-workflow-runs", "get-workflow-run"]}},
-  {"id": "confluence", "name": "Confluence", "description": "Pages from the spaces of your team", "url": "https://mcp.atlassian.com/v1/mcp", "asks": []},
-  {"id": "notion", "name": "Notion", "description": "The pages you choose to share", "url": "https://mcp.notion.com/mcp", "asks": []},
-  {"id": "linear", "name": "Linear", "description": "Issues with their state, labels and comments", "url": "https://mcp.linear.app/mcp", "asks": []},
-  {"id": "servicenow", "name": "ServiceNow", "description": "Incidents, changes and problems with their notes", "asks": [], "nango": {"integration": "servicenow", "client": true, "tools": ["list-incidents", "get-incident", "list-problems", "get-problem", "list-change-requests", "get-change-request", "list-change-tasks", "get-change-task", "list-knowledge-articles", "get-knowledge-article", "list-catalog-items", "get-catalog-item", "list-approvals", "list-attachments", "list-groups", "get-group", "list-users", "get-user", "list-table-records", "get-table-record"]}}
+  {
+    "id": "gmail",
+    "name": "Gmail",
+    "description": "Email threads with labels, senders and dates",
+    "asks": [],
+    "nango": {
+      "integration": "google-mail",
+      "managed": true,
+      "scopes": "https://www.googleapis.com/auth/gmail.readonly",
+      "tools": ["list-threads", "get-thread", "list-messages", "get-message", "list-labels", "get-label"]
+    }
+  },
+  {
+    "id": "outlook",
+    "name": "Outlook",
+    "description": "Emails and their conversations, with categories",
+    "asks": [],
+    "nango": {
+      "integration": "outlook",
+      "managed": true,
+      "scopes": "offline_access,Mail.Read",
+      "tools": [
+        "list-messages",
+        "get-message",
+        "list-mail-folders",
+        "list-mail-folder-children",
+        "list-message-attachments"
+      ]
+    }
+  },
+  {
+    "id": "slack",
+    "name": "Slack",
+    "description": "Channel threads where decisions and feedback live",
+    "asks": [],
+    "nango": {
+      "integration": "slack",
+      "managed": true,
+      "scopes": "channels:read,channels:history",
+      "tools": [
+        "list-channels",
+        "get-channel-info",
+        "get-channel-members",
+        "get-conversation-history",
+        "get-thread-replies",
+        "get-message-permalink"
+      ]
+    }
+  },
+  {
+    "id": "salesforce",
+    "name": "Salesforce",
+    "description": "Customer cases with the reason each was filed under",
+    "asks": [],
+    "nango": {
+      "integration": "salesforce",
+      "managed": true,
+      "scopes": "api,refresh_token",
+      "tools": [
+        "describe-global",
+        "describe-sobject",
+        "query-records",
+        "query-all-records",
+        "retrieve-query-more",
+        "search-records",
+        "parameterized-search-records",
+        "get-record"
+      ]
+    }
+  },
+  {
+    "id": "zendesk",
+    "name": "Zendesk",
+    "description": "Support tickets with the customer’s own words",
+    "asks": [],
+    "nango": {
+      "integration": "zendesk",
+      "managed": true,
+      "scopes": "read",
+      "tools": [
+        "search-tickets",
+        "list-tickets",
+        "get-ticket",
+        "get-ticket-comments",
+        "list-ticket-fields",
+        "get-ticket-field",
+        "list-ticket-forms",
+        "get-ticket-form",
+        "list-views",
+        "list-macros",
+        "list-groups",
+        "get-group",
+        "get-user",
+        "get-organization",
+        "list-articles",
+        "get-article"
+      ]
+    }
+  },
+  {
+    "id": "sap",
+    "name": "SAP",
+    "description": "Purchase orders, supplier invoices and products",
+    "asks": ["address", "client"],
+    "example": "The address of your MCP Gateway"
+  },
+  {
+    "id": "workday",
+    "name": "Workday",
+    "description": "Workers, teams and job requisitions",
+    "asks": [],
+    "nango": {
+      "integration": "workday-refresh-token",
+      "tools": [
+        "list-workers",
+        "get-worker",
+        "list-organizations",
+        "get-organization",
+        "list-supervisory-organizations",
+        "get-supervisory-organization",
+        "list-job-requisitions",
+        "get-job-requisition",
+        "execute-wql-query"
+      ]
+    }
+  },
+  {
+    "id": "github",
+    "name": "GitHub",
+    "description": "Commits and pull requests with their changes",
+    "asks": [],
+    "nango": {
+      "integration": "github",
+      "managed": true,
+      "tools": [
+        "search-repositories",
+        "get-repository",
+        "list-commits",
+        "get-commit",
+        "list-pull-requests",
+        "get-pull-request",
+        "list-pull-request-files",
+        "list-pull-request-reviews",
+        "get-review",
+        "list-issues",
+        "get-issue",
+        "list-issue-comments",
+        "list-branches",
+        "get-branch",
+        "list-labels",
+        "list-releases",
+        "get-release",
+        "get-file-contents",
+        "search-code",
+        "search-commits",
+        "search-issues-and-pull-requests",
+        "list-workflow-runs",
+        "get-workflow-run"
+      ]
+    }
+  },
+  {
+    "id": "confluence",
+    "name": "Confluence",
+    "description": "Pages from the spaces of your team",
+    "url": "https://mcp.atlassian.com/v1/mcp",
+    "asks": []
+  },
+  {
+    "id": "notion",
+    "name": "Notion",
+    "description": "The pages you choose to share",
+    "url": "https://mcp.notion.com/mcp",
+    "asks": []
+  },
+  {
+    "id": "linear",
+    "name": "Linear",
+    "description": "Issues with their state, labels and comments",
+    "url": "https://mcp.linear.app/mcp",
+    "asks": []
+  },
+  {
+    "id": "servicenow",
+    "name": "ServiceNow",
+    "description": "Incidents, changes and problems with their notes",
+    "asks": [],
+    "nango": {
+      "integration": "servicenow",
+      "client": true,
+      "tools": [
+        "list-incidents",
+        "get-incident",
+        "list-problems",
+        "get-problem",
+        "list-change-requests",
+        "get-change-request",
+        "list-change-tasks",
+        "get-change-task",
+        "list-knowledge-articles",
+        "get-knowledge-article",
+        "list-catalog-items",
+        "get-catalog-item",
+        "list-approvals",
+        "list-attachments",
+        "list-groups",
+        "get-group",
+        "list-users",
+        "get-user",
+        "list-table-records",
+        "get-table-record"
+      ]
+    }
+  }
 ]

@@ -1,5 +1,10 @@
 /** A dataset as its hub names it. `facts` are short, such as its size. `more` holds further words that it is found by, and is not shown. */
-export interface Entry { id: string; description: string; facts: Array<string>; more: string }
+export interface Entry {
+  id: string;
+  description: string;
+  facts: Array<string>;
+  more: string;
+}
 
 /** A place that lists datasets. It gives `top` or `all`: most of what it has, for the index. */
 export interface Hub<Id extends string = string> {
@@ -21,13 +26,30 @@ export interface Hub<Id extends string = string> {
   singly?: number;
 }
 /** Makes a hub. `folder` is where it may keep files. `onError` takes what fails beside a search. */
-export type HubMaker<Id extends string = string> = (home: { folder: string; onError: (error: unknown) => void }) => Hub<Id>;
+export type HubMaker<Id extends string = string> = (home: {
+  folder: string;
+  onError: (error: unknown) => void;
+}) => Hub<Id>;
 
-export interface Found<Id extends string = string> { hub: Id; id: string; description: string; facts: Array<string> }
+export interface Found<Id extends string = string> {
+  hub: Id;
+  id: string;
+  description: string;
+  facts: Array<string>;
+}
 /**
  * `searched` says what was looked for when that differs from what was typed. `fits` says of each found one how well it fits,
  * in a number that can be compared between hubs. Below `least` a match is weak.
  */
-export interface SearchResult<Id extends string = string> { searched: Array<string>; found: Array<Found<Id>>; fits: Array<number>; least: number }
+export interface SearchResult<Id extends string = string> {
+  searched: Array<string>;
+  found: Array<Found<Id>>;
+  fits: Array<number>;
+  least: number;
+}
 /** `datasets`: how many the index holds now. `read`: when the last full read began, in milliseconds, or null before one has ended. */
-export interface IndexStatus { datasets: number; read: number | null; reading: boolean }
+export interface IndexStatus {
+  datasets: number;
+  read: number | null;
+  reading: boolean;
+}

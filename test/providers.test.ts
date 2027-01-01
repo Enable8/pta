@@ -6,10 +6,15 @@ import { after, test } from 'node:test';
 
 const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 process.env.DATA_DIR = DATA;
-for (const name of ['PRIME_API_KEY', 'FIREWORKS_API_KEY', 'TOGETHER_API_KEY', 'TINKER_API_KEY', 'RUNPOD_API_KEY']) {delete process.env[name]; }
+for (const name of ['PRIME_API_KEY', 'FIREWORKS_API_KEY', 'TOGETHER_API_KEY', 'TINKER_API_KEY', 'RUNPOD_API_KEY']) {
+  delete process.env[name];
+}
 const { IDS, about, connect, disconnect, keyOf, listProviders, signIn } = await import('../server/providers.ts');
 after(() => rmSync(DATA, { recursive: true, force: true }));
-const connected = () => listProviders().filter((p) => p.connected).map((p) => p.id);
+const connected = () =>
+  listProviders()
+    .filter((p) => p.connected)
+    .map((p) => p.id);
 
 void test('only a key that the provider accepts is saved, and the page never sees it', async (t) => {
   let status = 401;
@@ -34,15 +39,25 @@ void test('only a key that the provider accepts is saved, and the page never see
 void test('every provider says what it can train, and the number of models is the length of its list', () => {
   for (const id of IDS) {
     const { meta, body } = about(id);
-    for (const key of ['techniques', 'weights', 'models', 'data', 'price', 'result', 'agents']) { assert.ok(meta[key], `${id}: ${key}`); }
-    const listed = body.split('\n').filter((l) => l.startsWith('| ')).length - 2, said = /^\d+/.exec(meta['models']);
-    if (said) { assert.equal(listed, Number(said[0]), id); }
+    for (const key of ['techniques', 'weights', 'models', 'data', 'price', 'result', 'agents']) {
+      assert.ok(meta[key], `${id}: ${key}`);
+    }
+    const listed = body.split('\n').filter((l) => l.startsWith('| ')).length - 2,
+      said = /^\d+/.exec(meta['models']);
+    if (said) {
+      assert.equal(listed, Number(said[0]), id);
+    }
   }
 });
 
 void test('a sign-in opens the page of RunPod for a new request, and saves nothing by itself', async (t) => {
   let up = true;
-  t.mock.method(globalThis, 'fetch', async () => { if (!up) { throw new TypeError('fetch failed'); } return Response.json({ data: { createFlashAuthRequest: { id: 'request 1' } } }); });
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (!up) {
+      throw new TypeError('fetch failed');
+    }
+    return Response.json({ data: { createFlashAuthRequest: { id: 'request 1' } } });
+  });
   await assert.rejects(signIn('tinker'), /no sign-in in the browser/);
   assert.deepEqual(await signIn('runpod'), { url: 'https://console.runpod.io/flash/login?request=request%201' });
   assert.equal(keyOf('runpod'), null);
