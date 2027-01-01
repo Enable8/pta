@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { STOPPED, answerShape, messageOf } from '../../server/shapes.ts';
 import type { Answer, RunDetails } from '../../server/shapes.ts';
 import { api, send } from './api.ts';
-import { Failed, count } from './bits.tsx';
+import { Failed, Odds, count } from './bits.tsx';
 import { Composer } from './chat.tsx';
 import { Icon } from './icons.tsx';
 import { Progress } from './progress.tsx';
@@ -29,7 +29,7 @@ export function Training({ run }: { run: RunDetails }) {
   );
 }
 /** What the model says before and after the training, side by side and without a verdict. */
-const Pair = ({ before, after, right }: Answer & { right?: string }) => <div className="pair">{([['Before training', before], ['After training', after]] as const).map(([name, said]) => <section key={name}><h3>{name}{right !== undefined && (same(said, right) ? ', the same as the record' : ', different')}</h3><div className="value">{said || '(nothing)'}</div></section>)}</div>;
+const Pair = ({ before, after, odds, right }: Answer & { right?: string }) => <div className="pair">{([['Before training', before, odds?.before], ['After training', after, odds?.after]] as const).map(([name, said, all]) => <section key={name}><h3>{name}{right !== undefined && (same(said, right) ? ', the same as the record' : ', different')}</h3>{all ? <Odds odds={all} /> : <div className="value">{said || '(nothing)'}</div>}</section>)}</div>;
 export function TryIt({ run }: { run: RunDetails }) {
   const [text, setText] = useState(''), [asked, set] = useState<{ prompt: string; said?: Answer } | null>(null);
   // Loading takes longer than answering, so it starts with the first letter.

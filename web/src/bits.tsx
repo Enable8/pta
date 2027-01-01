@@ -5,6 +5,12 @@ import remarkGfm from 'remark-gfm';
 import type { JsonValue } from '../../server/shapes.ts';
 import { Icon } from './icons.tsx';
 
+const MOST_ODDS = 5;
+/** How likely a decision model finds each answer, the likeliest first. */
+export function Odds({ odds }: { odds: Record<string, number> }) {
+  const all = Object.entries(odds).sort(([, a], [, b]) => b - a), rest = all.length - MOST_ODDS;
+  return <><ul className="bars is-odds">{all.slice(0, MOST_ODDS).map(([answer, share]) => <li key={answer}><span>{answer}</span><i><i style={{ width: `${share * 100}%` }} /></i><b>{share > 0 && share < .005 ? '<1' : Math.round(share * 100)}%</b></li>)}</ul>{rest > 0 && <p className="soft">{rest} less likely</p>}</>;
+}
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 export const cell = (value: JsonValue | undefined) => (value === undefined || value === null ? '' : typeof value === 'string' ? value : JSON.stringify(value));
 export const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });

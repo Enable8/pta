@@ -16,7 +16,7 @@ Ask what comes out. If you can write down all possible answers before you see a 
 
 - A goal with both parts is two models. Start with the decision, which is easier to measure.
 - Pulling a value out of a text, such as an amount or a name, has no fixed list. Take an LLM.
-- What is trained from here for a decision is a small LLM that learned to say only the answers of the list. It gives no probability, as the ready decision models do. Say so when the person needs one.
+- On this Mac a decision model itself can be trained (Kev). It stays one: it picks an answer of the list and says how likely each is. At the providers, what is trained for a decision is a small LLM that learned to say only the answers of the list, and it gives no probability. Say so when the person needs one.
 
 ## Whether to train at all
 

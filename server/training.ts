@@ -8,7 +8,7 @@ import { folders, readJson, readJsonl, readJsonlText, safeName, toJsonl, write, 
 import { ANSWER, HOSTS, NEEDS as THERE, answers as answersThere, ask as askThere, goesOn, isHost, missing as missingThere, modelOf as modelThere, modelsAt, plan, priceOf as priceThere, question as hostedQuestion, start as startThere, tested } from './hosted.ts';
 import type { Host } from './hosted.ts';
 import { keyOf } from './providers.ts';
-import { MOST_TESTS, NEEDS as HERE, alive, answers, ask as askMac, logOf, missing, modelHere, progressOf, question as macQuestion, ready as readyMac, start as startMac, stop as stopMac, testsOf } from './mac.ts';
+import { MOST_TESTS, NEEDS as HERE, alive, answers, ask as askMac, logOf, missing, modelHere, progressOf, question as macQuestion, ready as readyMac, settingsOf, start as startMac, stop as stopMac, testsOf } from './mac.ts';
 import { run } from './run.ts';
 import { STOPPED, anObject, noteShape, open, pointShape, read, roundsShape, runShape, scoresShape, stringIn } from './shapes.ts';
 import type { Conversation } from './mac.ts';
@@ -231,6 +231,13 @@ function tasksOf({ name, where, dataset, benchmark }: TaskOrder): number {
 }
 /** After which steps the test rows are answered on the way: four times, or fewer in a short training. */
 const testAt = (id: string, { max_steps }: Settings): Array<number> | undefined => (existsSync(file(id, 'tested.json')) ? [...new Set([1, 2, 3, 4].map((n) => Math.round((max_steps * n) / 5)))].filter((step) => step > 0 && step < max_steps) : undefined);
+/** What a decision model chooses from. */
+function answersIn(rows: ReadonlyArray<Row>, column: string): Array<string> {
+  const all = [...new Set(rows.map((row) => textIn(row, column)))].sort();
+  if (!answerColumns(rows).includes(column) || all.length < 2) { throw new Error(`A decision model chooses from a short list of answers, and "${column}" holds none. Take an LLM.`); }
+  return all;
+}
+const answersShape = compile(obj({ answers: opt(arr(str())) }, open));
 function rowsOf(order: Order | TaskOrder, base_model: string): number {
   if (!('prompt_column' in order)) { throw new Error('Name the prompt column and the answer column.'); }
   const { name, where, dataset, benchmark, prompt_column, answer_column, system_prompt, settings } = order;
@@ -246,6 +253,7 @@ function rowsOf(order: Order | TaskOrder, base_model: string): number {
     const both = train.filter((row) => row.sources.some((s) => sources.has(s)) || prompts.has(textIn(row, prompt_column)));
     if (both.length) { throw new Error(`${both.length} rows of ${dataset} are also in the benchmark ${other}: ${both.slice(0, 20).map((row) => row.id).join(', ')}. Remove them first.`); }
   }
+  const answers = where === 'mac' && modelHere(base_model).on ? answersIn([...rows, ...tests], answer_column) : undefined;
   const system = system_prompt ? [{ role: 'system', content: system_prompt }] : [];
   const exampleOf = (row: Row) => ({ messages: [...system, { role: 'user', content: textIn(row, prompt_column) }, { role: 'assistant', content: textIn(row, answer_column) }] });
   const examples = train.map(exampleOf);
@@ -255,7 +263,7 @@ function rowsOf(order: Order | TaskOrder, base_model: string): number {
     write(file(name, 'test.jsonl'), toJsonl(some.map(exampleOf)));
     // Together takes the whole job, so nothing can be asked on the way.
     if (where !== 'together' && some.length && answerColumns(readRows(from)).includes(answer_column)) { writeJson(file(name, 'tested.json'), { dataset: from, version: datasetVersions(from)[0]?.id ?? '', ids: some.map((row) => row.id) }); }
-    if (where === 'mac') { writeJson(file(name, 'settings.json'), { model: base_model, revision: modelHere(base_model).revision, system, ...settings, test_at: testAt(name, settings) }); }
+    if (where === 'mac') { writeJson(file(name, 'settings.json'), { ...settingsOf(base_model, answers), system, ...settings, test_at: testAt(name, settings) }); }
   } else {
     write(file(name, 'config.toml'), `mode = "sft"
 max_steps = ${settings.max_steps}
@@ -284,7 +292,7 @@ gpus_per_node = 1
 /** The question to the person before anything starts. */
 export async function question(id: string): Promise<string> {
   const it = getRun(id);
-  if (it.where === 'mac') { return `Train "${id}" on this Mac? It teaches ${it.base_model}, which learns from ${it.examples} examples from ${it.dataset}${tested(testAt(id, it.settings))}. ${macQuestion(it.base_model, readFileSync(file(id, 'dataset/train.jsonl'), 'utf8').length, (it.settings.max_steps * it.settings.batch_size) / it.examples)}`; }
+  if (it.where === 'mac') { return `Train "${id}" on this Mac? It teaches ${it.base_model}, which learns from ${it.examples} examples from ${it.dataset}${tested(testAt(id, it.settings))}. ${macQuestion(it.base_model, readFileSync(file(id, 'dataset/train.jsonl'), 'utf8').length + it.examples * (readJson(file(id, 'settings.json'), answersShape)?.answers ?? []).join('').length, (it.settings.max_steps * it.settings.batch_size) / it.examples)}`; }
   if (it.where !== 'prime') {
     const todo = await planOf(it), tasks = tasksIn(id);
     writeJson(file(id, 'settings.json'), todo);

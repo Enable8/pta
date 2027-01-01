@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 /** A stand-in for uv. Of the 20 questions each model gets as many right as it says here, and needs so many seconds for one. */
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-')), KNOWS = { 'Qwen3-4B': [15, 3], 'gemma-4-e4b': [16, 2], 'gemma-4-e2b': [15, 1], granite: [4, 0.1] };
+const DATA = mkdtempSync(join(tmpdir(), 'groundwork-')), KNOWS = { 'Qwen3-4B': [15, 3], 'gemma-4-e4b': [16, 2], 'gemma-4-e2b': [15, 1], granite: [4, 0.1], 'kev-4b': [12, 0.3] };
 writeFileSync(join(DATA, 'uv'), `#!${process.execPath}
-const { readFileSync, writeFileSync } = require('node:fs'), folder = process.argv.at(-1), { model, system } = JSON.parse(readFileSync(folder + '/settings.json', 'utf8'));
-writeFileSync(${JSON.stringify(join(DATA, 'told.json'))}, JSON.stringify({ folder, system }));
+const { readFileSync, writeFileSync } = require('node:fs'), folder = process.argv.at(-1), { model, system, on, answers } = JSON.parse(readFileSync(folder + '/settings.json', 'utf8'));
+writeFileSync(${JSON.stringify(join(DATA, 'told.json'))}, JSON.stringify({ folder, system, on, answers }));
 if (process.argv.at(-2) === 'chat') {
   require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => console.log(JSON.stringify({ said: JSON.parse(line).length === 1 ? '\`\`\`bash\\necho hi\\n\`\`\`' : 'Done by ' + model })));
   return;
@@ -36,7 +36,7 @@ sets.createDataset('cases', 'table', 'Cases');
 await sets.addRows('cases', [...Array.from({ length: 20 }, (_, n) => ({ data: { q: `question ${n}`, a: 'Yes', split: 'test' }, sources: [] })), { data: { q: 'learn', a: 'No', split: 'train' }, sources: [] }]);
 
 void test('the open models of this Mac are measured before any training, for free and with the instructions of the others', async () => {
-  assert.equal(scores.candidates().filter((c) => c.type === 'base model on this Mac').length, MODELS.length);
+  assert.deepEqual(['base model on this Mac', 'decision model on this Mac'].map((type) => scores.candidates().filter((c) => c.type === type).length), [MODELS.filter((m) => !m.on).length, MODELS.filter((m) => m.on).length]);
   const plan = scores.prepareScores({ ...order, models: [idOf('gemma-4-e4b')] });
   assert.match(plan.question, /^Measure Gemma 4 E4B on 20 test rows of cases\? It costs nothing and no record leaves this computer\. The base model answers on this Mac.*downloads 5\.2 GB\.$/);
   const [result] = await scores.score(plan, never);
@@ -51,6 +51,14 @@ void test('the fastest of the models that are too close to the best one to tell 
   await scores.score(scores.prepareScores({ ...order, models: ['Qwen3-4B', 'gemma-4-e2b', 'granite'].map(idOf) }), never);
   const [{ bases, recommended, places }] = scores.scoreboard('cases').versions;
   assert.deepEqual([bases.length, places[0].name, recommended], [4, 'Gemma 4 E4B', idOf('gemma-4-e2b')]);
+});
+void test('a decision model of this Mac gets the question and the answers apart, and no work that has to be written', async () => {
+  const kev = idOf('kev-4b'), [result] = await scores.score(scores.prepareScores({ ...order, models: [kev] }), never);
+  assert.ok('success' in result, JSON.stringify(result));
+  const { answers, on, system } = JSON.parse(readFileSync(join(DATA, 'told.json'), 'utf8'));
+  assert.deepEqual({ answers, on, system }, { answers: ['No', 'Yes'], on: MODELS.find((m) => m.id === kev)?.on, system: [{ role: 'system', content: 'Is it so?' }] });
+  sets.createDataset('tasks', 'harbor', 'Tasks');
+  assert.throws(() => scores.prepareScores({ dataset: 'tasks', models: [kev] }), /only pick an answer/);
 });
 void test('the open models work on Harbor tasks too', async () => {
   sets.createDataset('jobs', 'harbor', 'Jobs');
