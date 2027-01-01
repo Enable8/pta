@@ -336,7 +336,7 @@ const scoreModels = defineTool({
     return { ...show(await score(plan, codeIn(async () => await sandboxOf(api, context) ?? await newSandbox(api, context)), context.abortSignal)), details: { dataset: order.dataset } };
   },
 });
-const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or be asked by a grader. Those of the type "trained here" were trained in Groundwork, on this Mac or at the provider their id starts with. Those of the type "base model on this Mac" are the open models a training on this Mac can start from, as they are before it. They are free.', parameters: obj({}), replay: 'safe', async execute() {
+const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or be asked by a grader. That goes for those on this Mac too, also after a training. Those of the type "trained here" were trained in Groundwork, on this Mac or at the provider their id starts with. Those of the types "base model on this Mac" and "decision model on this Mac" are the open models a training on this Mac can start from, as they are before it. They are free.', parameters: obj({}), replay: 'safe', async execute() {
   // Without the newest list, the prices of the training stand.
   await freshPrices(candidates().map((c) => c.id)).catch(() => undefined);
   return show(candidates());
@@ -354,7 +354,7 @@ const saveGraderTool = defineTool({
   },
 });
 const tryGradersTool = defineTool({
-  name: 'try_graders', callers, description: 'See what graders say about at most 60 texts whose quality is known, before models are measured with them. Put all graders and texts into one call, because the person is asked for each call. `times`, at most 5, shows whether a model gives the same points again. Each text belongs to a row of a table. It is what stands in `text_column` of that row, for example a real answer that has to do well. With `text_of` it is the one of another row, so a real answer to something else. Or write one in `text`. Gives the points of each text by grader, and the reasons of an LLM. When a grader asks a model, the person sees the price and two buttons first.',
+  name: 'try_graders', callers, description: 'See what graders say about at most 60 texts whose quality is known, before models are measured with them. Put all graders and texts into one call, because the person is asked for each call. `times`, at most 5, shows whether a model gives the same points again. Each text belongs to a row of a table. It is what stands in `text_column` of that row, for example a real answer that has to do well. With `text_of` it is the one of another row, so a real answer to something else. Or write one in `text`. Gives the points of each text by grader, and the reasons of an LLM. When a grader asks a model that is not on this Mac, the person sees the price and two buttons first.',
   parameters: obj({ graders: arr(str()), times: opt(num()), dataset, prompt_column: str(), text_column: opt(str()), texts: arr(obj({ row: str({ description: 'Its id, such as r12' }), text_of: opt(str({ description: 'Id of another row' })), text: opt(str()) })) }),
   async execute(order, api, context) {
     await ready(order.dataset);

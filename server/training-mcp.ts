@@ -31,10 +31,10 @@ const name = str({ description: 'Lowercase letters, digits and hyphens. The trai
 const every = {
   dataset: str({ description: 'The table dataset to learn from. Rows whose "split" is "test" are kept out of the training' }),
   benchmark: opt(str({ description: 'The dataset that is the benchmark. Its rows are the test, and training rows that are also in it are refused. A table needs the same prompt and answer columns' })),
-  base_model: str({ description: `Hugging Face id, for example Qwen/Qwen3-4B. For Fireworks, Together and Tinker one that the provider trains from here. For this Mac one of ${MODELS.map((m) => m.id).join(', ')}` }),
+  base_model: str({ description: `Hugging Face id, for example Qwen/Qwen3-4B. For Fireworks, Together and Tinker one that the provider trains from here. For this Mac one of these LLMs: ${MODELS.filter((m) => !m.on).map((m) => m.id).join(', ')}. Or one of these decision models, which choose from the values of the answer column and say how likely each is: ${MODELS.filter((m) => m.on).map((m) => m.id).join(', ')}` }),
   prompt_column: str({ description: 'The column the model reads' }),
   answer_column: str({ description: 'The column with the right answer' }),
-  system_prompt: opt(str({ description: 'Said to the model before every prompt, in the training and in the test' })),
+  system_prompt: opt(str({ description: 'Said to the model before every prompt, in the training and in the test. For a decision model the question about the text' })),
   max_steps: int({ description: 'How many steps the training takes' }),
   learning_rate: num({ description: 'How far one step moves the model' }),
   seq_len: int({ description: 'The longest prompt and answer together, in tokens' }),

@@ -85,6 +85,7 @@ app.get('/api/models', (c) => c.json(training.trainedModels()));
 app.delete('/api/models/:id', (c) => { training.deleteModel(c.req.param('id')); return c.json({}); });
 
 app.get('/api/local-models', async (c) => c.json(await local.listOpen()));
+app.post('/api/local-models/:name/decide', async (c) => c.json({ odds: await local.decide(c.req.param('name'), await c.req.json()) }));
 app.post('/api/local-models/:name/:what', async (c) => { await local.act(c.req.param('name'), c.req.param('what')); return c.json({}); });
 app.delete('/api/local-models/:name', (c) => { local.remove(c.req.param('name')); return c.json({}); });
 

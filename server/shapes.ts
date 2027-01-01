@@ -107,12 +107,14 @@ const keyed = { id: str(), name: str(), logo: str(), keys: str(), env: str(), co
 const provider = obj({ ...keyed, about }, open), searchProvider = obj({ ...keyed, about: str(), price: str() }, open);
 const providers = obj({ local: obj({ about, missing: nullable(str()) }, open), hosted: arr(provider) }, open);
 /** An open model that this Mac can train. `gb`, `run` and `train` in GB: its download, and what it takes on the graphics chip to answer and to be trained. */
-const openModel = obj({ id: str(), name: str(), gb: num(), run: num(), train: num(), state: oneOf(['absent', 'downloading', 'here', 'training']), /** GB that lie here. */ came: num(), /** GB on the graphics chip, null when it is not there. */ loaded: nullable(num()), /** Models trained from it. */ children: num(), error: nullable(str()) }, open);
+const openModel = obj({ id: str(), name: str(), /** It picks one of the answers it is given, and writes nothing. */ decides: bool(), gb: num(), run: num(), train: num(), state: oneOf(['absent', 'downloading', 'here', 'training']), /** GB that lie here. */ came: num(), /** GB on the graphics chip, null when it is not there. */ loaded: nullable(num()), /** Models trained from it. */ children: num(), error: nullable(str()) }, open);
 /** `chip` is null until it was asked, or when it cannot be. Its `gb` is what the graphics chip may use of the memory. */
 const openModels = obj({ missing: nullable(str()), chip: nullable(obj({ name: str(), gb: num() }, open)), free: num(), models: arr(openModel) }, open);
 export type OpenModel = Static<typeof openModel>;
 export type OpenModels = Static<typeof openModels>;
 export const openModelsShape = compile(openModels);
+/** What a decision model is asked, and how likely it finds each answer, the likeliest first. */
+export const decisionShape = compile(obj({ text: str(), question: str(), answers: arr(str()) })), oddsShape = compile(obj({ odds: map(num()) }));
 export type About = Static<typeof about>;
 export type Provider = Static<typeof provider>;
 export type SearchProvider = Static<typeof searchProvider>;
@@ -243,7 +245,7 @@ const point = obj({ step: num(), /** When, in seconds. */ at: opt(num()), loss: 
 const round = obj({ step: num(), right: num(), of: num(), done: num() }, open), note = obj({ step: num(), text: str() }, open);
 /** How an existing model did on the rows this training is tested with. */
 const line = obj({ name: str(), right: num(), of: num() }, open);
-const runSchema = obj(run, open), runDetails = obj({ ...run, progress: nullable(progress), tests: nullable(tests), points: arr(point), rounds: arr(round), notes: arr(note), lines: arr(line), /** The most a question of a page costs, in dollars. Null: the model cannot be asked from here. */ asking: nullable(num()), /** Why it cannot be asked any more. */ refused: nullable(str()) }, open), answer = obj({ before: str(), after: str() }, open);
+const runSchema = obj(run, open), runDetails = obj({ ...run, progress: nullable(progress), tests: nullable(tests), points: arr(point), rounds: arr(round), notes: arr(note), lines: arr(line), /** The most a question of a page costs, in dollars. Null: the model cannot be asked from here. */ asking: nullable(num()), /** Why it cannot be asked any more. */ refused: nullable(str()) }, open), answer = obj({ before: str(), after: str(), /** Of a decision model: how likely each answer is. */ odds: opt(obj({ before: map(num()), after: map(num()) })) }, open);
 export type Settings = Static<typeof settings>;
 export type Run = Static<typeof runSchema>;
 export type Made = Static<typeof made>;
