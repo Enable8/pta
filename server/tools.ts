@@ -5,7 +5,7 @@ import { CodemodeSandbox } from '@earendil-works/pi-codemode';
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode';
 import { catchUp, columnsOf, createDataset, draftOf, getDataset, importDataset, importLines, importRecords, listDatasets, listTasks, partsOf, profile, readRows, ready, recordsIn, split, toMount } from './datasets.ts';
 import { folderOf, putFolder, takeFolder } from './mount.ts';
-import { searchDatasets } from './find.ts';
+import { search } from './find.ts';
 import { checkTask } from './run.ts';
 import { IN_SANDBOX, NEVER, SANDBOX, happened, noteCall, tally } from './calls.ts';
 import type { Did } from './calls.ts';
@@ -15,7 +15,7 @@ import { resultOf, servers, toolNames } from './mcp.ts';
 import { NOT_OPEN, keepRecords, keepShape, openWithRecords, recordsOf, withKeep } from './records.ts';
 import { LEAD, instructions, library, originOfRole, roles, roster, skillText } from './team.ts';
 import type { Role } from './team.ts';
-import { modelOf } from './models.ts';
+import { effortsOf, modelOf } from './models.ts';
 import { isHost, modelsAt } from './hosted.ts';
 import { IDS, about } from './providers.ts';
 import { candidates, prepareScores, prepareTrial, score, scoreboard, tryGraders } from './scores.ts';
@@ -35,7 +35,7 @@ const show = (value: unknown) => say(JSON.stringify(value, null, 1));
 const cut = (value: JsonValue, most: number): JsonValue => (typeof value === 'string' && value.length > most ? `${value.slice(0, most)} [...]` : value);
 const short = (row: JsonObject, most = 400): JsonObject => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, cut(v, most)]));
 
-export const setup = (role: Role, model = role.model) => ({ model: modelOf(model), tools: toolsOf(role), instructions: instructions(role), maxTurns: role.turns });
+export const setup = (role: Role, { model, effort }: { model: string; effort?: string | undefined } = role) => ({ model: modelOf(model), thinkingLevel: effortsOf(model).find((level) => level === effort) ?? null, tools: toolsOf(role), instructions: instructions(role), maxTurns: role.turns });
 type Api = Parameters<ToolRegistration['execute']>[1];
 type Ctx = Parameters<ToolRegistration['execute']>[2];
 
@@ -187,7 +187,7 @@ const profileDataset = defineTool({
 const hub = oneOf(['huggingface', 'harbor'], { description: 'huggingface has tables, harbor has RL tasks' }), searched = oneOf(['huggingface', 'harbor', 'kaggle'], { description: 'huggingface and kaggle have tables, harbor has RL tasks' });
 const findDatasetsTool = defineTool({
   name: 'find_datasets', description: 'Search the public datasets of Hugging Face, Harbor Hub or Kaggle, by meaning as well as by words. Spelling is corrected, and `searched` says to what. The closest come first, and not every one fits, so judge them by their description. Of Kaggle only the title is known, and import_dataset does not take its datasets: give the person the link https://www.kaggle.com/datasets/ with the id. The words you search for leave this computer, so never put in anything from the records.', parameters: obj({ hub: searched, text: str({ description: 'What the person looks for, a name or a link' }) }), replay: 'safe',
-  async execute({ hub, text }) { const { searched, found } = await searchDatasets(hub, text); return show({ searched, found: found.map((d) => short({ ...d }, 300)) }); },
+  async execute({ hub, text }) { const { searched, found } = await search.find(hub, text); return show({ searched, found: found.map((d) => short({ ...d }, 300)) }); },
 });
 const importDatasetTool = defineTool({
   name: 'import_dataset', callers, description: 'Add a public dataset from Hugging Face or Harbor Hub. Nothing is copied: the dataset here points to the exact version of today, and its rows or tasks are read from there. They cannot be changed, but split_rows works. Of a large table about 10,000 rows or 50 MB are read, spread evenly. Can take minutes.',
@@ -271,7 +271,7 @@ const shell = defineTool({
 
 const mountedAs = (api: Api, context: Ctx, dataset: string, version: string) => api.commit(async (tx) => { const it = await tx.doc(SandboxDoc, api.conversationId); it.mounts = { ...it.mounts, [dataset]: version }; }, context);
 const mountTool = defineTool({
-  name: 'mount_dataset', callers, description: 'Copy a dataset into a folder in your sandbox, where you read, count, compare and change it with shell. A table is rows.jsonl, one row per line with its `id` and `sources`. A Harbor dataset is tasks/<task>/ and sources.json, which lists the sources of each task. records.jsonl holds the records behind the sources as {"source", "record"}. Gives the path and a small sample. Count first and print only the few rows or fields you need. Changes count only after commit_dataset.',
+  name: 'mount_dataset', callers, description: 'Copy a dataset into a folder in your sandbox, where you read, count, compare and change it with shell. A table is rows.jsonl, one row per line with its `id` and `sources`. A Harbor dataset is tasks/<task>/ and sources.json, which lists the sources of each task. records.jsonl holds the records behind the sources as {"source", "record"}. Once models were measured, scores.json holds what each of them wrote for each row, as `said`. Gives the path and a small sample. Count first and print only the few rows or fields you need. Changes count only after commit_dataset.',
   parameters: obj({ dataset }),
   async execute({ dataset }, api, context) {
     await ready(dataset);
@@ -319,7 +319,7 @@ const importFileTool = defineTool({
 
 const scoreModels = defineTool({
   name: 'score_models', callers, description: 'Measure how models do on a dataset: success, cost and time. The person sees the question with two buttons first, and the result under the tab Benchmark, once finish_step names the dataset as the benchmark. Models answer the test rows of a table, or work on every Harbor task in Docker. In the result, success is a share, and cost (dollars) and seconds are averages for one row or task. Harbor tasks bring their own tests. For free text in a table name `graders`: each model writes a text for every row, every grader gives it points, and success is the mean of all their answers, by weight. Takes minutes.',
-  parameters: obj({ dataset, models: arr(str(), { description: 'Ids from list_models' }), instructions: opt(str({ description: 'Table only: what to decide and what each answer means. Every model that was not trained here gets the same. The list of answers is added by itself' })), prompt_column: opt(str({ description: 'Table only: what the model reads' })), answer_column: opt(str({ description: 'Table only: the right answer, from a short list' })), graders: opt(arr(str(), { description: 'Table only: names from list_graders, for free text. Then answer_column is not needed' })) }),
+  parameters: obj({ dataset, models: arr(str(), { description: 'Ids from list_models' }), instructions: opt(str({ description: 'Table only: what to decide and what each answer means. Every model that was not trained here gets the same, also the base models on this Mac. The list of answers is added by itself' })), given: opt(str({ description: 'What the instructions hold besides the task, in a few words for the person, such as "a style guide and 8 of your emails". It stands on the scoreboard' })), prompt_column: opt(str({ description: 'Table only: what the model reads' })), answer_column: opt(str({ description: 'Table only: the right answer, from a short list' })), graders: opt(arr(str(), { description: 'Table only: names from list_graders, for free text. Then answer_column is not needed' })) }),
   async execute(order, api, context) {
     await ready(order.dataset);
     await freshPrices(order.models);
@@ -332,7 +332,7 @@ const scoreModels = defineTool({
     return { ...show(await score(plan, codeIn(async () => await sandboxOf(api, context) ?? await newSandbox(api, context)), context.abortSignal)), details: { dataset: order.dataset } };
   },
 });
-const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or be asked by a grader. Those of the type "trained here" were trained in Groundwork, on this Mac or at the provider their id starts with.', parameters: obj({}), replay: 'safe', async execute() {
+const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or be asked by a grader. That goes for those on this Mac too, also after a training. Those of the type "trained here" were trained in Groundwork, on this Mac or at the provider their id starts with. Those of the types "base model on this Mac" and "decision model on this Mac" are the open models a training on this Mac can start from, as they are before it. They are free.', parameters: obj({}), replay: 'safe', async execute() {
   // Without the newest list, the prices of the training stand.
   await freshPrices(candidates().map((c) => c.id)).catch(() => undefined);
   return show(candidates());
@@ -350,7 +350,7 @@ const saveGraderTool = defineTool({
   },
 });
 const tryGradersTool = defineTool({
-  name: 'try_graders', callers, description: 'See what graders say about at most 60 texts whose quality is known, before models are measured with them. Put all graders and texts into one call, because the person is asked for each call. `times`, at most 5, shows whether a model gives the same points again. Each text belongs to a row of a table. It is what stands in `text_column` of that row, for example a real answer that has to do well. With `text_of` it is the one of another row, so a real answer to something else. Or write one in `text`. Gives the points of each text by grader, and the reasons of an LLM. When a grader asks a model, the person sees the price and two buttons first.',
+  name: 'try_graders', callers, description: 'See what graders say about at most 60 texts whose quality is known, before models are measured with them. Put all graders and texts into one call, because the person is asked for each call. `times`, at most 5, shows whether a model gives the same points again. Each text belongs to a row of a table. It is what stands in `text_column` of that row, for example a real answer that has to do well. With `text_of` it is the one of another row, so a real answer to something else. Or write one in `text`. Gives the points of each text by grader, and the reasons of an LLM. When a grader asks a model that is not on this Mac, the person sees the price and two buttons first.',
   parameters: obj({ graders: arr(str()), times: opt(num()), dataset, prompt_column: str(), text_column: opt(str()), texts: arr(obj({ row: str({ description: 'Its id, such as r12' }), text_of: opt(str({ description: 'Id of another row' })), text: opt(str()) })) }),
   async execute(order, api, context) {
     await ready(order.dataset);
@@ -464,8 +464,8 @@ export function listTools(): Array<ToolRow> {
 }
 /** What the page Agents shows. Names of things that are gone are left out. */
 export function agentPage(role: Role): Agent {
-  const { id, name, description, model, prompt, turns } = role, known = library(), at = servers(), tools = new Set([...all.map((t) => t.name), ...customTools().map((t) => t.tool.name)]);
-  return { id, name, description, model, prompt, turns, origin: originOfRole(id), tools: role.tools.filter((t) => tools.has(t)), skills: role.skills.filter((s) => known.some((k) => k.id === s)), mcp: at.filter((s) => reaches(role, s.id)).map((s) => s.id) };
+  const { id, name, description, model, effort, prompt, turns } = role, known = library(), at = servers(), tools = new Set([...all.map((t) => t.name), ...customTools().map((t) => t.tool.name)]);
+  return { id, name, description, model, effort: effort ?? null, prompt, turns, origin: originOfRole(id), tools: role.tools.filter((t) => tools.has(t)), skills: role.skills.filter((s) => known.some((k) => k.id === s)), mcp: at.filter((s) => reaches(role, s.id)).map((s) => s.id) };
 }
 export const listAgents = (): Array<Agent> => { const them = roster(); return [...them.filter((r) => r.id === LEAD.id), ...them.filter((r) => r.id !== LEAD.id)].map(agentPage); };
 

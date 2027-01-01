@@ -3,6 +3,12 @@
   "private": true,
   "type": "module",
   "main": "desktop/main.ts",
+  "workspaces": [
+    "packages/*"
+  ],
+  "imports": {
+    "#dataset-search": "./packages/dataset-search/src/index.ts"
+  },
   "engines": {
     "node": ">=25.1.0"
   },
@@ -12,7 +18,7 @@
     "dev": "node --watch server/main.ts & vite web",
     "prepare": "git config core.hooksPath .githooks",
     "lint": "oxlint .",
-    "check": "oxlint . && tsc --noEmit && node --test test/*.test.ts"
+    "check": "oxlint . && tsc --noEmit && node --test test/*.test.ts packages/*/test/*.test.ts"
   },
   "dependencies": {
     "@earendil-works/chord": "^1.12.0",
@@ -22,8 +28,6 @@
     "@earendil-works/pi-schema": "^1.12.0",
     "@fontsource-variable/inter": "^6.0.1",
     "@hono/node-server": "^2.2.0",
-    "@huggingface/tokenizers": "^0.3.0",
-    "@lancedb/lancedb": "^0.42.1",
     "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/server": "^2.6.0",
     "better-auth": "^1.7.32",

@@ -1,5 +1,5 @@
-import type { AssistantMessage, Context } from '@earendil-works/pi-ai';
-import { createModels } from '@earendil-works/pi-ai/models';
+import type { AssistantMessage, Context, ModelThinkingLevel } from '@earendil-works/pi-ai';
+import { createModels, getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic';
 import { azureProvider } from '@earendil-works/pi-ai/providers/azure';
 import { openrouterProvider } from '@earendil-works/pi-ai/providers/openrouter';
@@ -11,6 +11,14 @@ export const modelOf = (model: string) => { const at = model.indexOf('/'); retur
 export function known(id: string) {
   const { provider, modelId } = modelOf(id), found = models.getModel(provider, modelId);
   if (!found) { throw new Error(`There is no model "${id}".`); }
+  return found;
+}
+/** How hard a model can be told to think. "Off" only where it can also not think. Minimal is left out: for the models here it is the same as low. */
+export const effortsOf = (id: string): Array<ModelThinkingLevel> => { const { provider, modelId } = modelOf(id), found = models.getModel(provider, modelId); return found ? getSupportedThinkingLevels(found).filter((level) => level !== 'minimal') : []; };
+/** An effort that was chosen for a model. */
+export function effortOf(model: string, effort: string): ModelThinkingLevel {
+  const found = effortsOf(model).find((level) => level === effort);
+  if (!found) { throw new Error('There is no such effort to choose for this model.'); }
   return found;
 }
 export const textOf = (message: AssistantMessage) => message.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('');

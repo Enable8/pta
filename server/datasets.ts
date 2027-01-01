@@ -262,16 +262,19 @@ const filesIn = (folder: string): Array<string> =>
   existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((f) => statSync(join(folder, f)).isFile()).sort() : [];
 export const missingFiles = (name: string, task: string): Array<string> => TASK_FILES.filter((f) => !existsSync(join(taskHome(name, task), f)));
 
+/** What the task in a folder asks for, in each of its steps. */
+export function instructionsIn(folder: string): TaskPage['instructions'] {
+  const { steps } = aboutTask(folder), files = filesIn(folder);
+  // A step is named by others, so its file is read only when it is one of this task.
+  const told = (step: string, file: string) => ({ step, text: files.includes(file) ? readFileSync(join(folder, file), 'utf8') : '' });
+  return steps.length ? steps.map((step) => told(step, `steps/${step}/instruction.md`)) : [told('', 'instruction.md')];
+}
 export function readTask(name: string, task: string): TaskPage {
   getDataset(name, 'harbor');
   const folder = taskHome(name, task);
   if (!existsSync(folder)) { throw new Error(`There is no task "${task}" in "${name}".`); }
-  const text = (file: string) => (existsSync(join(folder, file)) ? readFileSync(join(folder, file), 'utf8') : '');
-  const { description, steps } = aboutTask(folder), files = filesIn(folder);
-  // A step is named by others, so its file is read only when it is one of this task.
-  const told = (step: string, file: string) => ({ step, text: files.includes(file) ? text(file) : '' });
-  const instructions = steps.length ? steps.map((step) => told(step, `steps/${step}/instruction.md`)) : [told('', 'instruction.md')];
-  return { name: task, description, readme: text('README.md'), instructions, files, sources: sourcesOf(name)[task] ?? [], check: checksOf(name)[task] ?? null };
+  const readme = join(folder, 'README.md');
+  return { name: task, description: aboutTask(folder).description, readme: existsSync(readme) ? readFileSync(readme, 'utf8') : '', instructions: instructionsIn(folder), files: filesIn(folder), sources: sourcesOf(name)[task] ?? [], check: checksOf(name)[task] ?? null };
 }
 export function readTaskFile(name: string, task: string, file: string): string {
   readTask(name, task);
@@ -295,7 +298,7 @@ const filesOfTasks = (name: string): Files => { const folder = tasksHome(name); 
 /** The files of a dataset as an agent gets them, and the version they are. Of a large public one only as many tasks as fit. */
 export function toMount(name: string): { files: Files; version: string; left: number } {
   const { kind, from } = getDataset(name), version = versionNow(name);
-  if (kind === 'table') { return { files: new Map([['rows.jsonl', Buffer.from(toJsonl(readRows(name)))], ['records.jsonl', existsSync(recordsFile(name)) ? readFileSync(recordsFile(name)) : Buffer.from('')]]), version, left: 0 }; }
+  if (kind === 'table') { return { files: new Map([['rows.jsonl', Buffer.from(toJsonl(readRows(name)))], ['records.jsonl', existsSync(recordsFile(name)) ? readFileSync(recordsFile(name)) : Buffer.from('')], ...(existsSync(scoresFile(name)) ? [['scores.json', readFileSync(scoresFile(name))] as const] : [])]), version, left: 0 }; }
   const files: Files = new Map([['sources.json', Buffer.from(`${JSON.stringify(sourcesOf(name), null, 2)}\n`)], ['records.jsonl', existsSync(recordsFile(name)) ? readFileSync(recordsFile(name)) : Buffer.from('')]]);
   const byTask = Map.groupBy(filesOfTasks(name), ([path]) => taskOf(path));
   let bytes = 0, left = 0;

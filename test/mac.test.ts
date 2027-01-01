@@ -26,13 +26,17 @@ writeFileSync(join(DATA, 'runs/early/run.json'), JSON.stringify({ id: 'early', w
 writeFileSync(join(DATA, 'runs/early/settings.json'), JSON.stringify({ model: 'a/b', revision: 'c1' }));
 writeFileSync(join(DATA, 'runs/early/adapters/adapter_config.json'), JSON.stringify({ num_layers: 16, lora_parameters: { rank: 8, dropout: 0, scale: 20 } }));
 Object.assign(process.env, { DATA_DIR: DATA, PATH: `${DATA}:${process.env.PATH}` });
-const sets = await import('../server/datasets.ts'), training = await import('../server/training.ts'), { REVISION } = await import('../server/mac.ts');
+const sets = await import('../server/datasets.ts'), training = await import('../server/training.ts'), { MODELS } = await import('../server/mac.ts');
 after(() => rmSync(DATA, { recursive: true, force: true }));
 async function until(look: () => boolean) { for (let i = 0; i < 200; i++) { if (look()) { return; } await new Promise((r) => { setTimeout(r, 25); }); } throw new Error('It never happened.'); }
 
 sets.createDataset('rows', 'table', 'Rows');
 await sets.addRows('rows', [{ data: { q: 'one', a: '1', split: 'train' }, sources: [] }, { data: { q: 'two', a: '2', split: 'test' }, sources: [] }]);
-const prepare = (name: string) => training.prepare({ name, where: 'mac', dataset: 'rows', base_model: '', prompt_column: 'q', answer_column: 'a', settings: { max_steps: 5, learning_rate: 5e-5, batch_size: 4, seq_len: 512 } });
+sets.createDataset('sorted', 'table', 'Sorted');
+await sets.addRows('sorted', ['one', 'two', 'three', 'four', 'five', 'six'].map((q, n) => ({ data: { q, a: n % 2 ? 'No' : 'Yes' }, sources: [] })));
+sets.createDataset('free', 'table', 'Free text');
+await sets.addRows('free', ['one', 'two'].map((q) => ({ data: { q, a: `${q} ${'and more '.repeat(10)}` }, sources: [] })));
+const prepare = (name: string) => training.prepare({ name, where: 'mac', dataset: 'rows', base_model: MODELS[1].id, prompt_column: 'q', answer_column: 'a', settings: { max_steps: 5, learning_rate: 5e-5, batch_size: 4, seq_len: 512 } });
 
 void test('a training on this Mac ends as a model, with the test rows kept out of it', async () => {
   prepare('good');
@@ -47,7 +51,7 @@ void test('a model tells what it takes to use it, also one from before that was 
   assert.deepEqual(JSON.parse(readFileSync(join(DATA, 'runs/early/run.json'), 'utf8')).made, { folder: join(DATA, 'runs/early/adapters'), base: 'a/b', revision: 'c1', lora: { rank: 8, dropout: 0, scale: 20, layers: 16 },
     trainings: [{ run: 'early', where: 'mac', dataset: 'gone', examples: 1, settings: { max_steps: 1, learning_rate: 1, batch_size: 1, seq_len: 1 }, finished: '2026-12-28T00:00:00.000Z' }] });
   const { made } = training.getRun('good');
-  assert.deepEqual([made?.folder, made?.revision, made?.trainings[0]?.version?.number, made?.trainings[0]?.programs], [join(DATA, 'runs/good/adapters'), REVISION, 2, ['mlx-lm==0.32.2']]);
+  assert.deepEqual([made?.folder, made?.revision, made?.trainings[0]?.version?.number, made?.trainings[0]?.programs], [join(DATA, 'runs/good/adapters'), MODELS[1].revision, 2, ['mlx-lm==0.32.2', 'mlx==0.33.0']]);
 });
 void test('a trained model goes on with a conversation, but not with one it learned from', async () => {
   const talk = [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello' }, { role: 'user', content: 'And now?' }] as const;
@@ -57,6 +61,13 @@ void test('a trained model goes on with a conversation, but not with one it lear
   await assert.rejects(training.answersOf('good', [talk.slice(0, 2)]), /end with a message of the user/);
   prepare('unready');
   await assert.rejects(training.answersOf('unready', [talk]), /Only a model that was trained/);
+});
+void test('a decision model learns to choose from the answers of the dataset, and free text is refused', () => {
+  const kev = MODELS.find((m) => m.on)!, order = { where: 'mac' as const, base_model: kev.id, prompt_column: 'q', answer_column: 'a', settings: { max_steps: 5, learning_rate: 1e-4, batch_size: 8, seq_len: 512 } };
+  training.prepare({ ...order, name: 'sorts', dataset: 'sorted' });
+  const { model, revision, on, answers } = JSON.parse(readFileSync(join(DATA, 'runs/sorts/settings.json'), 'utf8'));
+  assert.deepEqual({ model, revision, on, answers }, { model: kev.id, revision: kev.revision, on: kev.on, answers: ['No', 'Yes'] });
+  assert.throws(() => training.prepare({ ...order, name: 'writes', dataset: 'free' }), /short list of answers.*Take an LLM/);
 });
 const line = (n: number, q: string) => JSON.stringify({ url: `https://example.com/${n}`, q, a: 'x' });
 const loads = () => readFileSync(join(DATA, 'runs/good/loads'), 'utf8').length / 2;
@@ -72,7 +83,7 @@ void test('a model that is tried is loaded once, and again after it broke or som
   assert.equal(loads(), 3);
 });
 void test('the benchmark is the test, and nothing in it is trained on', async () => {
-  const order = { where: 'mac' as const, base_model: '', prompt_column: 'q', answer_column: 'a', settings: { max_steps: 5, learning_rate: 5e-5, batch_size: 4, seq_len: 512 } };
+  const order = { where: 'mac' as const, base_model: MODELS[1].id, prompt_column: 'q', answer_column: 'a', settings: { max_steps: 5, learning_rate: 5e-5, batch_size: 4, seq_len: 512 } };
   for (const name of ['bench', 'learn', 'copied']) { sets.createDataset(name, 'table', name); }
   const lines = [line(1, 'first'), line(2, 'second'), line(3, 'third')].join('\n'), columns = { q: '{q}', a: '{a}' };
   sets.importLines('bench', lines, columns, '{url}', 1);
@@ -83,7 +94,7 @@ void test('the benchmark is the test, and nothing in it is trained on', async ()
   assert.throws(() => training.prepare({ ...order, name: 'mixed', dataset: 'copied', benchmark: 'bench' }), /2 rows of copied are also in the benchmark bench: r1, r2/);
 });
 void test('the page gets every step, the right answers of each test, and other models on the same rows', async () => {
-  const words = ['one', 'two', 'three', 'four', 'five', 'six'], order = { where: 'mac' as const, base_model: '', prompt_column: 'q', answer_column: 'a', settings: { max_steps: 10, learning_rate: 5e-5, batch_size: 4, seq_len: 512 } };
+  const words = ['one', 'two', 'three', 'four', 'five', 'six'], order = { where: 'mac' as const, base_model: MODELS[1].id, prompt_column: 'q', answer_column: 'a', settings: { max_steps: 10, learning_rate: 5e-5, batch_size: 4, seq_len: 512 } };
   sets.createDataset('short', 'table', 'Short answers');
   const added = await sets.addRows('short', words.map((q, n) => ({ data: { q, a: n % 2 ? 'No' : 'Yes', split: n < 3 ? 'test' : 'train' }, sources: [] })));
   training.prepare({ ...order, name: 'curve', dataset: 'short' });

@@ -8,7 +8,7 @@ import { AssistantEntry, Harness, LiveDoc, createRegistry, defineExtension } fro
 import type { Conversation, ConversationId, ConversationView, EntryId, EntryRecord, TaskId } from '@earendil-works/pi-durable';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import { folders, readJson, safeName, writeJson } from './files.ts';
-import { modelOf, models } from './models.ts';
+import { effortOf, effortsOf, modelOf, models } from './models.ts';
 import { chatShape, json, numberIn, open as more, read } from './shapes.ts';
 import type { Block, Chat, ChatInfo, Choice, Item, JobState, Live, Update } from './shapes.ts';
 import { happened } from './calls.ts';
@@ -20,17 +20,17 @@ import { mine } from './who.ts';
 interface Open { harness: Harness; root: Conversation; registry: ReturnType<typeof createRegistry> }
 const own = () => defineExtension({ name: 'groundwork-own', tools: ownTools().map(inTurn) });
 /** What a chat works with: its own agent, or the lead, as they are written today. */
-const agentOf = (chat: Chat) => setup(roleOr(chat.agent), chat.model);
+const agentOf = (chat: Chat) => setup(roleOr(chat.agent), chat.model === undefined ? undefined : { model: chat.model, effort: chat.effort });
 const HOME = () => mine('chats');
 const open = new Map<string, Promise<Open>>();
 
 export const listChats = (): Array<Chat> => folders(HOME()).map((id) => readJson(join(HOME(), id, 'chat.json'), chatShape)).filter((c) => c !== null).sort((a, b) => b.created.localeCompare(a.created));
-export const choice = (id: string): Choice => { const { provider, modelId } = modelOf(id); return { id, name: models.getModel(provider, modelId)?.name ?? modelId }; };
+export const choice = (id: string): Choice => { const { provider, modelId } = modelOf(id); return { id, name: models.getModel(provider, modelId)?.name ?? modelId, efforts: effortsOf(id) }; };
 /** What the person can choose for the lead of a new chat: `models` in agents/lead.md, its own model first. */
-export const choices = (): Array<Choice> => [...new Set([roleOr(LEAD.id).model, ...LEAD.models])].map(choice);
-export function createChat(first: string, model?: string, from?: { agent: string; trigger: string }): Chat {
+export const choices = (): Array<Choice> => { const { model, effort } = roleOr(LEAD.id); return [...new Set([model, ...LEAD.models])].map((id) => ({ ...choice(id), ...(id === model && effort !== undefined ? { effort } : null) })); };
+export function createChat(first: string, model?: string, from?: { agent: string; trigger: string }, effort?: string): Chat {
   if (model !== undefined && !choices().some((c) => c.id === model)) { throw new Error('There is no such model to choose.'); }
-  const line = first.trim().split('\n')[0], chat = { id: randomUUID(), title: line.length > 60 ? `${line.slice(0, 57)}...` : line, created: new Date().toISOString(), ...(model === undefined ? null : { model }), ...from };
+  const line = first.trim().split('\n')[0], chat = { id: randomUUID(), title: line.length > 60 ? `${line.slice(0, 57)}...` : line, created: new Date().toISOString(), ...(model === undefined ? null : { model, ...(effort === undefined ? null : { effort: effortOf(model, effort) }) }), ...from };
   writeJson(join(HOME(), chat.id, 'chat.json'), chat);
   if (!from) { happened({ on: 'project', note: `A new project was started: ${chat.title}` }); }
   return chat;

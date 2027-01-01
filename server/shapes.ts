@@ -48,11 +48,12 @@ export const recordShape = compile(record), keptRecordShape = compile(obj({ sour
 const called = { calls: num(), last: nullable(str()) };
 /** Whose file it is: ours, ours with the changes of the person, or one the person made. */
 const origin = oneOf(['built-in', 'changed', 'own']);
-const agent = obj({ id: str(), name: str(), description: str(), model: str(), prompt: str(), tools: arr(str()), skills: arr(str()), mcp: arr(str()), turns: num(), origin }, open);
+/** Without an effort the model does what it does by itself. */
+const agent = obj({ id: str(), name: str(), description: str(), model: str(), effort: nullable(str()), prompt: str(), tools: arr(str()), skills: arr(str()), mcp: arr(str()), turns: num(), origin }, open);
 export type Agent = Static<typeof agent>;
 export const agentsShape = compile(arr(agent)), agentShape = compile(agent);
 /** What the page can change of an agent. Only what is named changes. */
-const agentEdit = obj({ name: opt(str()), description: opt(str()), model: opt(str()), prompt: opt(str()), tools: opt(arr(str())), skills: opt(arr(str())), mcp: opt(arr(str())), turns: opt(num()) });
+const agentEdit = obj({ name: opt(str()), description: opt(str()), model: opt(str()), effort: opt(nullable(str())), prompt: opt(str()), tools: opt(arr(str())), skills: opt(arr(str())), mcp: opt(arr(str())), turns: opt(num()) });
 export type AgentEdit = Static<typeof agentEdit>;
 export const agentEditShape = compile(agentEdit);
 
@@ -106,6 +107,15 @@ const about = obj({ meta: map(str()), body: str() }, open);
 const keyed = { id: str(), name: str(), logo: str(), keys: str(), env: str(), connected: nullable(oneOf(['key', 'env'])) };
 const provider = obj({ ...keyed, about }, open), searchProvider = obj({ ...keyed, about: str(), price: str() }, open);
 const providers = obj({ local: obj({ about, missing: nullable(str()) }, open), hosted: arr(provider) }, open);
+/** An open model that this Mac can train. `gb`, `run` and `train` in GB: its download, and what it takes on the graphics chip to answer and to be trained. */
+const openModel = obj({ id: str(), name: str(), /** It picks one of the answers it is given, and writes nothing. */ decides: bool(), gb: num(), run: num(), train: num(), state: oneOf(['absent', 'downloading', 'here', 'training']), /** GB that lie here. */ came: num(), /** GB on the graphics chip, null when it is not there. */ loaded: nullable(num()), /** Models trained from it. */ children: num(), error: nullable(str()) }, open);
+/** `chip` is null until it was asked, or when it cannot be. Its `gb` is what the graphics chip may use of the memory. */
+const openModels = obj({ missing: nullable(str()), chip: nullable(obj({ name: str(), gb: num() }, open)), free: num(), models: arr(openModel) }, open);
+export type OpenModel = Static<typeof openModel>;
+export type OpenModels = Static<typeof openModels>;
+export const openModelsShape = compile(openModels);
+/** What a decision model is asked, and how likely it finds each answer, the likeliest first. */
+export const decisionShape = compile(obj({ text: str(), question: str(), answers: arr(str()) })), oddsShape = compile(obj({ odds: map(num()) }));
 export type About = Static<typeof about>;
 export type Provider = Static<typeof provider>;
 export type SearchProvider = Static<typeof searchProvider>;
@@ -191,7 +201,7 @@ const scoreCase = obj({ id: str(), score: num(), said: str(), cost: num(), secon
 /** `weights`: by question. The scores of a script share its one `weight`. */
 const graded = obj({ name: str(), model: opt(str()), mark: str(), weight, weights: opt(map(num())) }, open);
 export type Graded = Static<typeof graded>;
-const score = { model: str(), name: str(), at: str(), version: str(), /** The mark changes when the grader does. One without a model is code. */ graders: opt(arr(graded)) }, scoreSchema = obj({ ...score, cases: arr(scoreCase) }, open);
+const score = { model: str(), name: str(), at: str(), version: str(), /** The mark changes when the grader does. One without a model is code. */ graders: opt(arr(graded)), /** What the model was told before each row, and in a few words what that holds. */ instructions: opt(str()), given: opt(str()) }, scoreSchema = obj({ ...score, cases: arr(scoreCase) }, open);
 export type ScoreCase = Static<typeof scoreCase>;
 export type Score = Static<typeof scoreSchema>;
 export const scoresShape = compile(arr(scoreSchema));
@@ -199,17 +209,18 @@ export const scoresShape = compile(arr(scoreSchema));
 /** `answers`: the mean of each question, by grader. */
 const place = obj({ ...score, cases: num(), success: num(), cost: num(), seconds: num(), answers: opt(map(map(num()))) }, open);
 export type Place = Static<typeof place>;
-export const scoreboardShape = compile(obj({ newest: num(), versions: arr(obj({ number: num(), places: arr(place), graders: arr(graded) }, open)) }, open));
+export const scoreboardShape = compile(obj({ newest: num(), versions: arr(obj({ number: num(), places: arr(place), graders: arr(graded), /** The open models among them that can be trained on this Mac. */ bases: arr(str()), recommended: opt(str()) }, open)) }, open));
 
 // Training
 
 /**
  * Without a technique it is sft. `batch_size`: rows in a step for sft, prompts in a step for rl and opd, each answered `samples` times with at most `max_tokens`.
+ * rejection_sampling: every prompt is answered `samples` times before the first step. What the `graders` give at least `threshold`, or without them what equals the row, is kept, and a step takes `batch_size` of these.
  * agent_rl: `batch_size` tasks in a step, each tried `samples` times in a container. A try takes at most `max_turns` answers of `max_tokens`, and its whole conversation at most `seq_len`.
  */
 const settings = obj({
-  max_steps: num(), learning_rate: num(), batch_size: num(), seq_len: num(), technique: opt(oneOf(['sft', 'rl', 'opd', 'agent_rl'])),
-  samples: opt(num()), max_tokens: opt(num()), max_turns: opt(num()), temperature: opt(num()), teacher_model: opt(str()), teacher_prompt: opt(str()),
+  max_steps: num(), learning_rate: num(), batch_size: num(), seq_len: num(), technique: opt(oneOf(['sft', 'rl', 'opd', 'agent_rl', 'rejection_sampling'])),
+  samples: opt(num()), max_tokens: opt(num()), max_turns: opt(num()), temperature: opt(num()), teacher_model: opt(str()), teacher_prompt: opt(str()), graders: opt(arr(str())), threshold: opt(num()),
 }, open);
 const trainedAt = oneOf(['mac', 'prime', 'fireworks', 'together', 'tinker']);
 /** One training that a model went through. */
@@ -220,23 +231,28 @@ const pastTraining = obj({
 /** What somebody needs to use a trained model later, wherever it lies. What is not known is left out. */
 const made = obj({
   name: opt(str()), /** The folder of the add-on on this Mac. */ folder: opt(str()), /** The saved weights that Fireworks can ask, for 30 days. */ sampler: opt(str()),
+  /** What a training at Fireworks can go on from, for 30 days. */ state: opt(str()), /** At a provider, the weights it went on from. They are asked beside it. */ start: opt(str()),
   /** The base model as that place calls it. */ base: str(), revision: opt(str()), lora: opt(obj({ rank: num(), layers: opt(num()), scale: opt(num()) }, open)),
   /** How a chat is written down for it, as a renderer of tinker-cookbook. */ format: opt(str()), /** The instructions in every example it learned from. */ system: opt(str()),
   /** The first one first. A model can go through several, each with its own technique and dataset. */ trainings: arr(pastTraining),
 }, open);
+/** The model a training goes on from, as it was then. It may be deleted later. */
+const continued = obj({ run: str(), made }, open);
 const run = {
-  id: str(), where: trainedAt, dataset: str(), base_model: str(), examples: num(), settings, created: str(),
+  id: str(), continues: opt(continued), where: trainedAt, dataset: str(), base_model: str(), examples: num(), settings, created: str(),
   status: oneOf(['prepared', 'running', 'trained', 'failed']), provider_run: nullable(str()), finished: nullable(str()), error: nullable(str()), made: opt(made),
 };
-const progress = obj({ step: num(), phase: oneOf(['before', 'training', 'after']), loss: opt(nullable(num())), reward: opt(nullable(num())) }, open);
+const progress = obj({ step: num(), phase: oneOf(['sampling', 'grading', 'before', 'training', 'after']), /** Of the prompts that are answered, or the answers that are graded, before a rejection sampling trains. */ done: opt(num()), of: opt(num()), loss: opt(nullable(num())), reward: opt(nullable(num())) }, open);
 const tests = arr(obj({ prompt: str(), right: str(), before: str(), after: str() }, open));
 /** What came out of one step. Null is a number that broke. */
 const point = obj({ step: num(), /** When, in seconds. */ at: opt(num()), loss: opt(nullable(num())), reward: opt(nullable(num())) }, open);
 /** One test on the way: `right` of the `done` rows that are answered so far, out of `of`. Step 0 is before the training. */
 const round = obj({ step: num(), right: num(), of: num(), done: num() }, open), note = obj({ step: num(), text: str() }, open);
+/** What a rejection sampling kept: `passed` of the `asked` answers were good, `kept` are left without exact copies, and they answer `solved` of the `prompts`. */
+const kept = obj({ asked: num(), passed: num(), kept: num(), prompts: num(), solved: num(), /** Answers that got too long, and answers that no grader could judge. Neither is kept. */ cut_off: num(), ungraded: num() }, open);
 /** How an existing model did on the rows this training is tested with. */
 const line = obj({ name: str(), right: num(), of: num() }, open);
-const runSchema = obj(run, open), runDetails = obj({ ...run, progress: nullable(progress), tests: nullable(tests), points: arr(point), rounds: arr(round), notes: arr(note), lines: arr(line), /** The most a question of a page costs, in dollars. Null: the model cannot be asked from here. */ asking: nullable(num()), /** Why it cannot be asked any more. */ refused: nullable(str()) }, open), answer = obj({ before: str(), after: str() }, open);
+const runSchema = obj(run, open), runDetails = obj({ ...run, progress: nullable(progress), tests: nullable(tests), points: arr(point), rounds: arr(round), notes: arr(note), lines: arr(line), kept: nullable(kept), /** The most a question of a page costs, in dollars. Null: the model cannot be asked from here. */ asking: nullable(num()), /** Why it cannot be asked any more. */ refused: nullable(str()) }, open), answer = obj({ before: str(), after: str(), /** Of a decision model: how likely each answer is. */ odds: opt(obj({ before: map(num()), after: map(num()) })) }, open);
 export type Settings = Static<typeof settings>;
 export type Run = Static<typeof runSchema>;
 export type Made = Static<typeof made>;
@@ -248,16 +264,25 @@ export type Note = Static<typeof note>;
 export type Line = Static<typeof line>;
 /** What a model says before and after its training. */
 export type Answer = Static<typeof answer>;
-export const runShape = compile(runSchema), runsShape = compile(arr(runSchema)), runDetailsShape = compile(runDetails), progressShape = compile(progress), testsShape = compile(tests), pointShape = compile(point), roundsShape = compile(arr(obj({ step: num(), said: arr(str()) }, open))), noteShape = compile(note), answerShape = compile(answer), timedShape = compile(arr(obj({ said: str(), seconds: num(), /** Tokens, where they cost. */ read: opt(num()), wrote: opt(num()) }, open)));
+export const runShape = compile(runSchema), runsShape = compile(arr(runSchema)), runDetailsShape = compile(runDetails), progressShape = compile(progress), testsShape = compile(tests), pointShape = compile(point), roundsShape = compile(arr(obj({ step: num(), said: arr(str()) }, open))), noteShape = compile(note), keptShape = compile(kept), answerShape = compile(answer), timedShape = compile(arr(obj({ said: str(), seconds: num(), /** Tokens, where they cost. */ read: opt(num()), wrote: opt(num()) }, open)));
+
+/** What another app asks a trained model, and how it is answered. `read` and `wrote` are tokens. `wrong`: the model cannot read that. */
+export interface Prompt { messages: ReadonlyArray<{ role: 'system' | 'user' | 'assistant'; content: string }>; max_tokens: number; temperature: number; top_p: number }
+const reply = union([obj({ said: str(), read: num(), wrote: num(), end: oneOf(['stop', 'length']) }, open), obj({ wrong: str() })]);
+export type Reply = Static<typeof reply>;
+/** What another app needs to ask a model. Off: no key yet, and what it costs there in dollars per million tokens. */
+const endpoint = union([obj({ on: lit(true), address: str(), model: str(), key: str() }), obj({ on: lit(false), price: obj({ prefill: num(), sample: num() }) })]);
+export const replyShape = compile(reply), endpointShape = compile(endpoint);
+export type Endpoint = Static<typeof endpoint>;
 
 // Chats
 
 /** `agent` and `trigger`: only in a chat that a trigger started. */
-const chat = { id: str(), title: str(), created: str(), model: opt(str()), agent: opt(str()), trigger: opt(str()) }, chatSchema = obj(chat, open), chatInfo = obj({ ...chat, state: oneOf(['asks', 'working', 'rests']), agents: num(), /** A training that was started here is running. */ training: opt(bool()) }, open);
+const chat = { id: str(), title: str(), created: str(), model: opt(str()), effort: opt(str()), agent: opt(str()), trigger: opt(str()) }, chatSchema = obj(chat, open), chatInfo = obj({ ...chat, state: oneOf(['asks', 'working', 'rests']), agents: num(), /** A training that was started here is running. */ training: opt(bool()) }, open);
 export type Chat = Static<typeof chatSchema>;
 export type ChatInfo = Static<typeof chatInfo>;
-/** A model that the lead of a new chat can use. */
-const choice = obj({ id: str(), name: str() }, open);
+/** A model that can be chosen, with how hard it can be told to think, and the effort that is set for it. */
+const choice = obj({ id: str(), name: str(), efforts: arr(str()), effort: opt(str()) }, open);
 export type Choice = Static<typeof choice>;
 export const chatShape = compile(chatSchema), chatsShape = compile(arr(chatInfo)), choicesShape = compile(arr(choice));
 

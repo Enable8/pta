@@ -114,7 +114,7 @@ void test('a grader says how good a free text is, and is made, changed and remov
   graders.saveGrader('fair', fair);
   sets.createDataset('mails', 'table', 'Mails');
   await sets.addRows('mails', [1, 2].map((n) => ({ data: { q: `Mail ${n}`, a: `A long and friendly answer to the mail with the number ${n}, as it was sent back then` }, sources: [] })));
-  const order = { dataset: 'mails', models: ['faux/faux-1'], prompt_column: 'q', graders: ['fair'] };
+  const order = { dataset: 'mails', models: ['faux/faux-1'], instructions: 'Write as they do.', given: '2 of your emails', prompt_column: 'q', graders: ['fair'] };
   assert.throws(() => scores.prepareScores({ ...order, graders: [] }), /Free text needs a grader/);
   assert.throws(() => scores.prepareScores({ ...order, graders: ['none'] }), /no grader "none"/);
   assert.throws(() => scores.prepareScores({ ...order, models: ['faux/jev'] }), /write no text/);
@@ -125,6 +125,12 @@ void test('a grader says how good a free text is, and is made, changed and remov
   const [result] = await scores.score(plan, runCode);
   assert.ok('success' in result, JSON.stringify(result));
   assert.deepEqual([result.success, result.answers, result.examples?.length], [(0.9 + 0.75 + 0.5) / 3, { fair: { style: 0.9, length: 0.75, language: 0.5 } }, 2]);
+  assert.ok(!('instructions' in result), 'who asked knows the prompt already');
+  assert.deepEqual(scores.scoreboard('mails').versions[0].places.map((p) => [p.instructions, p.given]), [['Write as they do.', '2 of your emails']]);
+  const mounted = sets.toMount('mails').files;
+  assert.match(mounted.get('scores.json')?.toString() ?? '', /"said": ?"Quite a long one\."/, 'agents can read what was written');
+  assert.match(sets.draftOf('mails', new Map([...mounted, ['scores.json', Buffer.from('[]')]])).save(new Map(), sets.toMount('mails').version, 'Nothing'), /nothing was saved/);
+  assert.equal(scores.scoreboard('mails').versions[0].places.length, 1, 'and cannot change it');
   assert.ok(result.cost < 9, 'what the grader costs is not the cost of the model');
   assert.ok(asked.some((a) => a.state['text'] === 'They wrote: Hey!\n\nThe task: Mail 1\n\nThe answer: Short. {prompt} $&'), 'what is filled in stays as it is');
   assert.deepEqual(asked[0].questions['style'], { type: 'bool', instructions: style.instructions, criteria: { true: 'Yes', false: 'No' } });

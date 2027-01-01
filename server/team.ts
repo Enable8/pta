@@ -2,18 +2,19 @@ import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { NEVER, tally } from './calls.ts';
 import { ROOT, folders, freeName, listOf, readMarkdown, safeName, write, writeMarkdown } from './files.ts';
+import { effortOf, effortsOf } from './models.ts';
 import { agentEditShape, read, skillEditShape } from './shapes.ts';
 import type { Agent, Skill, Version } from './shapes.ts';
 import { keep, patchOf, textAt, versionsOf } from './versions.ts';
 import { mine } from './who.ts';
 
-export interface Role { id: string; name: string; description: string; model: string; models: Array<string>; tools: Array<string>; skills: Array<string>; mcp: Array<string>; turns: number; prompt: string }
+export interface Role { id: string; name: string; description: string; model: string; effort?: string; models: Array<string>; tools: Array<string>; skills: Array<string>; mcp: Array<string>; turns: number; prompt: string }
 type Know = Pick<Skill, 'id' | 'name' | 'description' | 'body'>;
 const TURNS = 80;
 
 function readRole(path: string, id: string): Role {
   const { meta, body } = readMarkdown(path);
-  return { id, name: meta['name'], description: meta['description'], model: meta['model'], models: listOf(meta['models']), tools: listOf(meta['tools']), skills: listOf(meta['skills']), mcp: listOf(meta['mcp']), turns: Number(meta['turns'] ?? TURNS), prompt: body };
+  return { id, name: meta['name'], description: meta['description'], model: meta['model'], ...(meta['effort'] ? { effort: meta['effort'] } : null), models: listOf(meta['models']), tools: listOf(meta['tools']), skills: listOf(meta['skills']), mcp: listOf(meta['mcp']), turns: Number(meta['turns'] ?? TURNS), prompt: body };
 }
 function readSkill(path: string, id: string): Know { const { meta, body } = readMarkdown(path); return { id, name: meta['name'], description: meta['description'], body }; }
 const files = (folder: string) => (existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort() : []);
@@ -37,7 +38,7 @@ const HOME = () => mine('team');
 interface Shelf<T extends { id: string }> { what: string; built: ReadonlyArray<T>; path: (id: string) => string; ids: () => Array<string>; gone?: (id: string) => boolean; read: (path: string, id: string) => T; write: (path: string, it: T) => void }
 const ROLES: Shelf<Role> = {
   what: 'agent', built: roles, path: (id) => `agents/${safeName(id)}.md`, ids: () => files(join(HOME(), 'agents')), read: readRole,
-  write: (path, r) => writeMarkdown(path, { name: r.name, description: r.description, model: r.model, ...(r.models.length ? { models: r.models.join(', ') } : null), tools: r.tools.join(', '), skills: r.skills.join(', '), mcp: r.mcp.join(', '), turns: String(r.turns) }, r.prompt),
+  write: (path, r) => writeMarkdown(path, { name: r.name, description: r.description, model: r.model, ...(r.effort === undefined ? null : { effort: r.effort }), ...(r.models.length ? { models: r.models.join(', ') } : null), tools: r.tools.join(', '), skills: r.skills.join(', '), mcp: r.mcp.join(', '), turns: String(r.turns) }, r.prompt),
 };
 /** Marks a skill that came with Groundwork and that this person deleted. */
 const goneAt = (id: string) => join(HOME(), 'skills', safeName(id), 'deleted');
@@ -98,8 +99,10 @@ const names = (list: Array<string> | undefined, was: Array<string>): Array<strin
 export function editRole(id: string, body: unknown): Role {
   const edit = read(agentEditShape, body, 'The change'), was = roleOf(id), model = edit.model ?? was.model, turns = edit.turns ?? was.turns;
   if (model !== was.model && !agentModels().includes(model)) { throw new Error('There is no such model to choose.'); }
+  // An effort that the new model does not know goes with the old model.
+  const effort = edit.effort ? effortOf(model, edit.effort) : edit.effort === undefined ? effortsOf(model).find((level) => level === was.effort) : undefined, { effort: _, ...rest } = was;
   if (!Number.isInteger(turns) || turns < 1 || turns > 500) { throw new Error('An agent can take between 1 and 500 turns.'); }
-  const next: Role = { ...was, model, turns, name: words(edit.name, was.name, 'name'), description: words(edit.description, was.description, 'description'), prompt: words(edit.prompt, was.prompt, 'prompt'), tools: names(edit.tools, was.tools), skills: names(edit.skills, was.skills), mcp: names(edit.mcp, was.mcp) };
+  const next: Role = { ...rest, model, ...(effort === undefined ? null : { effort }), turns, name: words(edit.name, was.name, 'name'), description: words(edit.description, was.description, 'description'), prompt: words(edit.prompt, was.prompt, 'prompt'), tools: names(edit.tools, was.tools), skills: names(edit.skills, was.skills), mcp: names(edit.mcp, was.mcp) };
   save(ROLES, next, `Changed ${Object.keys(edit).join(', ')}`);
   return next;
 }

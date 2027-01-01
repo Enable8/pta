@@ -2,19 +2,25 @@
 
   hosted.py train <run folder>    reads settings.json, dataset/train.jsonl and test.jsonl; writes progress.json, metrics.jsonl, rounds.json, tests.json and, last, model.json
   hosted.py ask <run folder>      reads a prompt from stdin, prints what the model says before and after the training
+  hosted.py reply <run folder>    reads what another app asks from stdin (endpoint.ts), prints what the trained model says next
   hosted.py score <run folder>    reads a list of conversations from stdin, prints what the trained model says next in each, how long it took and how many tokens it read and wrote
 
 Fireworks and Tinker lend the GPUs, and the training loop runs here: sft on the rows' answers, or rl and opd on answers the model writes itself.
+rejection_sampling lets the untrained model answer every prompt several times, keeps the good answers (kept.py), and goes on with them as sft does.
 agent_rl has tasks.json in place of the rows: the model works on Harbor tasks in Docker on this computer, and learns from the tries that went better.
+agent_rl also trains a model of this Mac (`where` is mac). Then mackit.py stands in for the host, and nothing leaves this computer.
 Together takes the whole job, so a second start only goes on watching it.
 """
 import json, math, os, random, signal, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from kept import chosen
+
 mode, folder = sys.argv[1], Path(sys.argv[2])
 settings = json.loads((folder / "settings.json").read_text())
-RANK = 16  # The size of the add-on.
+begun = settings.get("start") or {}  # The model that this training goes on from. Only its weights come along: the optimizer starts anew, because the rows, the technique and the learning rate can be others.
+RANK = begun.get("rank") or 16  # The size of the add-on. It stays the same when a training goes on.
 where, name, steps, batch, longest = settings["where"], settings["model"], settings["max_steps"], settings["batch_size"], settings["seq_len"]
 
 
@@ -52,9 +58,10 @@ def together():
     client, job = Together(), folder / "job.json"
     if not job.exists():
         file = client.files.upload(file=folder / "dataset/train.jsonl", purpose="fine-tune")
-        order = {"training_file": file.id, "model": name, "n_epochs": settings["epochs"]}
+        # Without a size of its own, the job goes on with the add-on of the earlier one. With another size it would merge that one into the base model.
+        order = {"training_file": file.id, "n_epochs": settings["epochs"], **({"from_checkpoint": begun["path"]} if begun else {"model": name})}
         for _ in range(60):
-            price = client.fine_tuning.estimate_price(**order, training_method={"method": "sft", "train_on_inputs": "auto"}, training_type={"type": "Lora", "lora_r": RANK, "lora_alpha": 32})
+            price = client.fine_tuning.estimate_price(**order, training_method={"method": "sft", "train_on_inputs": "auto"}, **({} if begun else {"training_type": {"type": "Lora", "lora_r": RANK, "lora_alpha": 32}}))
             if price.estimation_available or price.unavailable_reason != "train_file_not_validated":
                 break
             time.sleep(5)
@@ -66,7 +73,7 @@ def together():
             sys.exit(f"Together AI asks ${price.estimated_total_price}, more than the ${settings['most']:.2f} you agreed to. Nothing was started.")
         # Never sent twice: a second try could be a second bill.
         # Packed rows would be so few that hardly a step is left of a small dataset.
-        made = client.with_options(max_retries=0).fine_tuning.create(**order, lora=True, lora_r=RANK, lora_alpha=32, packing=False, max_seq_length=longest, learning_rate=settings["learning_rate"], train_on_inputs="auto", suffix=folder.name[:40])
+        made = client.with_options(max_retries=0).fine_tuning.create(**order, **({} if begun else {"lora": True, "lora_r": RANK, "lora_alpha": 32}), packing=False, max_seq_length=longest, learning_rate=settings["learning_rate"], train_on_inputs="auto", suffix=folder.name[:40])
         put("job.json", {"id": made.id})
     id = json.loads(job.read_text())["id"]
     try:
@@ -97,17 +104,25 @@ def format_of(chat):
     return next((n for n in names if "disable" in n), next((n for n in names if "low" in n), names[0]))
 
 def writer(chat, format=None):
+    if where == "mac":
+        import mackit
+        return mackit.Writer(name, settings["revision"])
     from tinker_cookbook import renderers
     from tinker_cookbook.tokenizer_utils import get_tokenizer
     return renderers.get_renderer(format or format_of(chat), get_tokenizer(chat))
 
 def words(renderer):
     """How a chat becomes tokens for the model, and its tokens become text again."""
+    if where == "mac":
+        return renderer.ask, renderer.read
     from tinker_cookbook.renderers import get_text_content
     return (lambda messages: renderer.build_generation_prompt(messages).to_ints()), (lambda tokens: get_text_content(renderer.parse_response(list(tokens))[0]).strip())
 
 def lender():
     """The library of the host, and what opens a session there."""
+    if where == "mac":
+        import mackit as kit
+        return kit, lambda: kit.ServiceClient(folder, settings["revision"])
     if where == "fireworks":
         from fireworks.training import sdk as kit
         return kit, lambda: kit.FiretitanServiceClient(api_key=os.environ["FIREWORKS_API_KEY"], base_url="https://api.fireworks.ai/training/v1/serverless")
@@ -129,8 +144,9 @@ def talk():
     made, given = json.loads((folder / "run.json").read_text())["made"], sys.stdin.read()
     renderer = writer(settings["chat"], made.get("format"))
     (ask, read), (kit, connect) = words(renderer), lender()
-    system = [{"role": "system", "content": made["system"]}] if made.get("system") else []
-    how = kit.SamplingParams(max_tokens=settings["answer"], temperature=0.0, stop=renderer.get_stop_sequences())
+    asked = json.loads(given) if mode == "reply" else {}  # Here the instructions are in the messages already.
+    system = [{"role": "system", "content": made["system"]}] if made.get("system") and not asked else []
+    how = kit.SamplingParams(max_tokens=asked.get("max_tokens", settings["answer"]), temperature=asked.get("temperature", 0.0), top_p=asked.get("top_p", 1.0), stop=renderer.get_stop_sequences())
 
     def say(model, messages):
         start, prompt = time.monotonic(), ask([*system, *messages])
@@ -143,10 +159,13 @@ def talk():
     service = connect()
     try:
         trained = opened(model_path=made["sampler"] if where == "fireworks" else made["name"])
+        if asked:
+            it = say(trained, asked["messages"])
+            return {**it, "end": "length" if it["wrote"] >= asked["max_tokens"] else "stop"}
         with ThreadPoolExecutor(6) as pool:
             if mode == "score":
                 return list(pool.map(lambda messages: say(trained, messages), json.loads(given)))
-            untrained = opened(base_model=name)
+            untrained = opened(model_path=made["start"]) if made.get("start") else opened(base_model=name)
             before, after = pool.map(lambda model: say(model, [{"role": "user", "content": given}])["said"], [untrained, trained])
             return {"before": before, "after": after}
     except kit.TinkerError if where == "tinker" else Exception as error:  # Fireworks has no one kind for its errors.
@@ -160,7 +179,8 @@ def talk():
 
 def loop():
     chat = settings["chat"]  # The name at Hugging Face, which decides how a chat is written down.
-    renderer = writer(chat)
+    format = None if where == "mac" else begun.get("format") or format_of(chat)  # mackit.py writes a chat down as the model's own files say.
+    renderer = writer(chat, format)
     technique, many, room, other = settings.get("technique") or "sft", settings.get("samples", 1), settings.get("max_tokens", 0), settings.get("teacher")
     tasks = json.loads((folder / "tasks.json").read_text()) if technique == "agent_rl" else None
     ask, read = words(renderer)
@@ -176,7 +196,7 @@ def loop():
             tokens, weights = renderer.build_supervised_example(messages)
             row = tokens.to_ints(), [float(w) for w in weights]
             size = len(row[0])
-        else:  # The model writes the answer itself. rl compares it with the one in the row, and opd asks the teacher.
+        else:  # The model writes the answer itself. rl and rejection_sampling compare it with the one in the row, and opd asks the teacher.
             row = ask(messages[:-1]), messages[-1]["content"].strip(), ask(taught(messages[:-1]))
             size = max(len(row[0]), len(row[2])) + room
         if size > longest:  # Cutting would remove the end, and that is the answer.
@@ -186,14 +206,21 @@ def loop():
         sys.exit(f"{other['chat']} writes a chat down in other tokens than {chat}, so it cannot grade this model's answers token by token. Choose a teacher of the same family.")
     if not data:
         sys.exit("There is nothing to learn from.")
-    order, shuffle = [], random.Random(0)
-    while len(order) < steps * batch:
-        order += shuffle.sample(range(len(data)), len(data))
-    batches = [order[n * batch:(n + 1) * batch] for n in range(steps)]
+
+    def drawn():
+        """The rows of each step. All have their turn before one comes again."""
+        order, shuffle = [], random.Random(0)
+        while len(order) < steps * batch:
+            order += shuffle.sample(range(len(data)), len(data))
+        return [order[n * batch:(n + 1) * batch] for n in range(steps)]
+
+    batches, picks = drawn(), technique == "rejection_sampling"
     prompts = [] if tasks else [ask(m[:-1]) for m in tests]
     price, said, at, rounds = settings["price"], settings["answer"], settings.get("test_at"), []
     cost = (2 + len(at or [])) * sum(len(p) * price["prefill"] + said * price["sample"] for p in prompts)
-    for n in [] if tasks else [n for b in batches for n in b]:
+    if picks:  # Nobody knows yet which answers are kept, so each is counted as the longest allowed.
+        cost += sum(many * (len(row[0]) * price["prefill"] + room * price["sample"]) for row in data) + steps * batch * longest * price["train"]
+    for n in [] if tasks or picks else [n for b in batches for n in b]:
         if technique == "sft":
             cost += len(data[n][0]) * price["train"]
         else:  # Every answer is asked for, trained on and, for opd, read by the teacher.
@@ -215,9 +242,9 @@ def loop():
         return kit.Datum(model_input=kit.ModelInput.from_ints(tokens[:-1]), loss_fn_inputs={"target_tokens": tensor(tokens[1:], "int64"), "weights": tensor([w / total for w in weights], "float32")})
 
     def now(label):
-        """The model as it is at this moment, to be asked. Before the first step the add-on does nothing, so this is the untrained model too."""
+        """The model as it is at this moment, to be asked. Before the first step that is the untrained model, or the one it goes on from."""
         nonlocal sampler
-        if where == "tinker":  # Nothing is kept there under a name.
+        if where != "fireworks":  # Nothing is kept under a name at Tinker or on this Mac.
             return client.save_weights_and_get_sampling_client().result()
         sampler = client.save_weights_for_sampler(label).result().path
         return service.create_sampling_client(model_path=sampler, tokenizer=renderer.tokenizer)
@@ -335,13 +362,35 @@ def loop():
         seen = {"reward": sum(rewards) / len(rewards), "all_right": groups.count(1.0) / len(groups), "all_wrong": groups.count(0.0) / len(groups)} if rewards else {"loss": gap / count} if count else {}
         return made, {**seen, "tokens": sum(lengths) / len(lengths), "cut_off": sum(n >= room for n in lengths) / len(lengths)}
 
+    def examples(model):
+        """The good ones among the model's own answers to all prompts, by the tokens it wrote."""
+        how, groups = kit.SamplingParams(max_tokens=room, temperature=settings.get("temperature", 1.0), stop=renderer.get_stop_sequences()), []
+        for start in range(0, len(data), 16):
+            put("progress.json", {"step": 0, "phase": "sampling", "done": start, "of": len(data)})
+            asked = [model.sample(prompt=kit.ModelInput.from_ints(row[0]), num_samples=many, sampling_params=how) for row in data[start:start + 16]]
+            groups += [[(tuple(a.tokens), read(a.tokens), len(a.tokens) < room) for a in answer.result().sequences] for answer in asked]
+        kept = chosen(folder, put, settings, [row[1] for row in data], groups)
+        return [(data[n][0] + list(tokens), [0.0] * len(data[n][0]) + [1.0] * len(tokens)) for n, tokens in kept]
+
     try:
         if where == "fireworks":
             client = service.create_lora_training_client(base_model=name, rank=RANK, seed=0, training_tier="free" if settings["free"] else "paid")
+            if begun:
+                client.load_state(begun["path"]).result()
+        elif begun:
+            try:  # The base model is named, because one model can be there in several versions with other prices.
+                client = service.create_training_client_from_state(begun["path"], base_model=name).result()
+            except kit.NotFoundError:
+                sys.exit("Tinker no longer has the model it was to go on from. Its weights were deleted there or have expired.")
         else:
             client = service.create_lora_training_client(base_model=name, rank=RANK, seed=0).result()
         put("progress.json", {"step": 0, "phase": "before"})
         model = teacher = now("before")
+        start = begun.get("path") if where == "tinker" else sampler  # Fireworks asks only what was saved for that.
+        if picks:
+            data, technique = examples(model), "sft"
+            batches = drawn()
+            put("progress.json", {"step": 0, "phase": "before"})
         if other and where == "fireworks":  # A model that is not being trained is asked over a connection of its own there.
             aside = connect()
             teacher = aside.create_sampling_client(base_model=other["model"], tokenizer=renderer.tokenizer)
@@ -367,24 +416,35 @@ def loop():
                 answers(now(f"test-{step + 1}") if technique == "sft" else model, "", step + 1)
         put("progress.json", {"step": steps, "phase": "after", **seen})  # The last step's numbers stay to be read.
         after = answers(now("after"), "after", steps)
-        if where == "tinker":
-            made, session = client.save_weights_for_sampler("final").result().path, None  # Its path names the training.
+        if where != "fireworks":
+            made, session, state = client.save_weights_for_sampler("final").result().path, None, None  # At Tinker its path names the training, and another can go on from it. On this Mac it is the folder of the add-on.
         else:
             session = service.training_session_name
             with kit.FireworksClient(api_key=os.environ["FIREWORKS_API_KEY"]) as account:
                 last = max((c for c in account.list_training_session_checkpoints(session) if c.get("promotable")), key=lambda c: c["createTime"])
                 made = account.promote_session_checkpoint(name=last["name"], output_model_id=settings["name"], base_model=name).get("name", settings["name"])
+            try:  # A training there cannot go on from the model itself. Without this the model is as good.
+                state = client.save_state("state").result().path
+            except Exception as error:
+                state = print(f"No training can go on from it: {error}", flush=True)
     finally:
         leave(service)
         if aside:
             aside.close()
     put("tests.json", [{"prompt": m["name"] if tasks else m[-2]["content"], "right": "1" if tasks else m[-1]["content"], "before": b, "after": a} for m, b, a in zip(tests, before, after)])
-    return {"model": made, "job": session, "rank": RANK, "format": format_of(chat), "sampler": sampler}
+    return {"model": made, "job": session, "rank": RANK, "format": format, "sampler": sampler, "state": state, **({"start": start} if begun else {})}
 
 
 if __name__ == "__main__":
     if mode == "train":
         signal.signal(signal.SIGTERM, stopped)
-        put("model.json", together() if where == "together" else loop())
+        try:
+            put("model.json", together() if where == "together" else loop())
+        except SystemExit as end:
+            if where != "mac":
+                raise
+            # Python would wait for the thread of the model, which may still download it, load it or write an answer.
+            print(end.code, file=sys.stderr, flush=True)
+            os._exit(1)
     else:
         print("\n" + json.dumps(talk()))

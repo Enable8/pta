@@ -42,13 +42,13 @@ function One({ agent, tab, team }: { agent: Agent; tab: typeof TABS[number][0]; 
 function Texts({ agent, draft, set, team }: { agent: Agent; draft: AgentEdit; set: (draft: AgentEdit) => void; team: Team }) {
   const { data: models } = useApi('/models-for-agents', choicesShape), [busy, wait] = useState(false);
   const now = { ...agent, ...draft }, type = (edit: AgentEdit) => set({ ...draft, ...edit });
-  const changed = now.name !== agent.name || now.description !== agent.description || now.model !== agent.model || now.prompt !== agent.prompt || now.turns !== agent.turns;
-  const known = models ?? [], choices = known.some((m) => m.id === now.model) ? known : [{ id: now.model, name: now.model.split('/').at(-1) ?? now.model }, ...known];
+  const changed = now.name !== agent.name || now.description !== agent.description || now.model !== agent.model || now.effort !== agent.effort || now.prompt !== agent.prompt || now.turns !== agent.turns;
+  const known = models ?? [], choices = known.some((m) => m.id === now.model) ? known : [{ id: now.model, name: now.model.split('/').at(-1) ?? now.model, efforts: [] }, ...known];
   const save = async () => { wait(true); if (await team.change(agent.id, () => draft)) { set({}); } wait(false); };
   return (
     <form className="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <Field name="Prompt" area code value={now.prompt} onChange={(prompt) => type({ prompt })} />
-      <div className="pair-of"><Field name="Name" value={now.name} onChange={(name) => type({ name })} /><div className="field"><label htmlFor="agent-model">Model</label><ChooseModel id="agent-model" all={choices} value={now.model} onChange={(model) => type({ model })} /></div></div>
+      <div className="pair-of"><Field name="Name" value={now.name} onChange={(name) => type({ name })} /><div className="field"><label htmlFor="agent-model">Model</label><ChooseModel id="agent-model" all={choices} value={{ model: now.model, effort: now.effort ?? undefined }} onChange={({ model, effort }) => type({ model, effort: effort ?? null })} /></div></div>
       <Field name="What it is for" hint="The lead reads this to decide whom to ask." value={now.description} onChange={(description) => type({ description })} />
       <Field name="Most rounds of tools in one run" type="number" min={1} max={500} value={now.turns ? String(now.turns) : ''} onChange={(text) => type({ turns: Math.trunc(Number(text)) })} />
       {(changed || busy) && <SaveBar busy={busy} disabled={!now.name.trim() || !now.description.trim() || !now.prompt.trim() || now.turns < 1} onUndo={() => set({})} />}
