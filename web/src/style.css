@@ -90,7 +90,7 @@ a { color: inherit; text-decoration: none; } b, h1, h2, h3 { font-weight: 500; }
 .facts { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 10px 16px; } .facts dt { color: var(--ink-2); } .is-copied > div { display: contents; } .is-copied { align-items: center; row-gap: 2px; } .is-copied dd { display: flex; align-items: center; gap: 6px; min-width: 0; } .is-copied code { overflow-wrap: anywhere; }
 .tile.is-logo { background: #fff; overflow: hidden; } .tile.is-logo img { width: 22px; height: 22px; object-fit: contain; }
 .provider.is-whole { padding: 0; border: 0; } h1.provider-name { font: 500 20px/28px var(--font); }
-.provider form, .provider-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-left: 46px; } .provider-wait .soft { flex: 1; } .provider form .link { margin-left: 6px; } .provider form p { flex-basis: 100%; } .provider > .error { padding-left: 46px; font: var(--t-13); }
+.provider form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-left: 46px; } .provider form .link { margin-left: 6px; } .provider form p { flex-basis: 100%; } .provider > .error { padding-left: 46px; font: var(--t-13); }
 .provider input { flex: 1 1 240px; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-2); color: inherit; font: var(--t-14); outline: none; } .provider input:focus { box-shadow: inset 0 0 0 1px var(--ink-3); }
 
 /* the conversation, and the thing under discussion beside it */
