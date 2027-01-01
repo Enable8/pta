@@ -295,7 +295,7 @@ const filesOfTasks = (name: string): Files => { const folder = tasksHome(name); 
 /** The files of a dataset as an agent gets them, and the version they are. Of a large public one only as many tasks as fit. */
 export function toMount(name: string): { files: Files; version: string; left: number } {
   const { kind, from } = getDataset(name), version = versionNow(name);
-  if (kind === 'table') { return { files: new Map([['rows.jsonl', Buffer.from(toJsonl(readRows(name)))], ['records.jsonl', existsSync(recordsFile(name)) ? readFileSync(recordsFile(name)) : Buffer.from('')]]), version, left: 0 }; }
+  if (kind === 'table') { return { files: new Map([['rows.jsonl', Buffer.from(toJsonl(readRows(name)))], ['records.jsonl', existsSync(recordsFile(name)) ? readFileSync(recordsFile(name)) : Buffer.from('')], ...(existsSync(scoresFile(name)) ? [['scores.json', readFileSync(scoresFile(name))] as const] : [])]), version, left: 0 }; }
   const files: Files = new Map([['sources.json', Buffer.from(`${JSON.stringify(sourcesOf(name), null, 2)}\n`)], ['records.jsonl', existsSync(recordsFile(name)) ? readFileSync(recordsFile(name)) : Buffer.from('')]]);
   const byTask = Map.groupBy(filesOfTasks(name), ([path]) => taskOf(path));
   let bytes = 0, left = 0;

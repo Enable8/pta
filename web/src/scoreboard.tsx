@@ -3,7 +3,7 @@ import { scoreboardShape } from '../../server/shapes.ts';
 import type { Graded, Kind, Place } from '../../server/shapes.ts';
 import { useApi } from './api.ts';
 import type { Judging } from './datasets.tsx';
-import { Failed } from './bits.tsx';
+import { Failed, Fold } from './bits.tsx';
 import { Icon } from './icons.tsx';
 import { Link } from './main.tsx';
 
@@ -20,7 +20,7 @@ const pickOf = (p: Place) => `I pick ${p.name} (${p.model}) as the base model.`;
 /** How models did on a dataset: success against cost and against time, and a table with the best first. */
 export function Scoreboard({ dataset, kind, judging }: { dataset: string; kind: Kind; /** In a chat a base model can be picked. */ judging: Pick<Judging, 'tell' | 'told'> | undefined }) {
   const { data, error } = useApi(`/datasets/${dataset}/scores`, scoreboardShape, 4000), [chosen, choose] = useState<number | null>(null), [over, point] = useState<string | null>(null);
-  const shown = data?.versions.find((v) => v.number === chosen) ?? data?.versions[0], places = shown?.places ?? [];
+  const shown = data?.versions.find((v) => v.number === chosen) ?? data?.versions[0], places = shown?.places ?? [], prompts = Map.groupBy(places.filter((p) => p.instructions), (p) => p.instructions);
   // One answer costs too little to read, so a table counts a thousand.
   const many = kind === 'table' ? 1000 : 1, one = kind === 'table' ? 'row' : 'task', costName = kind === 'table' ? 'Cost of 1,000 rows' : 'Cost of a task', timeName = `Time for a ${one}`;
   const picks = judging && shown?.bases.length ? judging : null;
@@ -39,6 +39,7 @@ export function Scoreboard({ dataset, kind, judging }: { dataset: string; kind: 
           <thead><tr><th>Model</th><th>Success</th><th>{costName}</th><th>{timeName}</th><th>{kind === 'table' ? 'Rows' : 'Tasks'}</th>{picks && <th aria-label="Train a model of your own from it" />}</tr></thead>
           <tbody>{places.map((p) => <tr key={p.model} className={over === p.model ? 'is-over' : ''} onPointerEnter={() => point(p.model)} onPointerLeave={() => point(null)}><td>{p.name}{shown.recommended === p.model && <span className="soft"> Recommended</span>}</td><td>{percent(p.success)}</td><td>{money(p.cost * many)}</td><td>{time(p.seconds)}</td><td>{p.cases}</td>{picks && <td>{shown.bases.includes(p.model) && <button type="button" aria-label={`Train ${p.name}`} className={shown.recommended === p.model ? 'btn is-main' : 'btn'} disabled={picks.told === pickOf(p)} onClick={() => picks.tell(pickOf(p))}>{picks.told === pickOf(p) ? 'Picked' : 'Train'}</button>}</td>}</tr>)}</tbody>
         </table></div>
+        {prompts.size > 0 && <div className="folds">{[...prompts].map(([said, told]) => <Fold key={said} name={`The prompt of ${told.map((p) => p.name).join(', ')}${told[0].given ? `: ${told[0].given}` : ''}`}><pre className="code">{said}</pre></Fold>)}</div>}
         {shown.graders.length > 0 && <div className="table is-scores"><table>
           <thead><tr><th>Grader</th>{places.map((p) => <th key={p.model}>{p.name}</th>)}</tr></thead>
           {shown.graders.map((g) => { const asked = [...new Set(places.flatMap((p) => Object.keys(p.answers?.[g.name] ?? {})))]; return <tbody key={g.name}>

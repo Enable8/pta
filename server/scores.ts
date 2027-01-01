@@ -31,10 +31,10 @@ export const candidates = (): Array<{ id: string; type: 'llm' | 'decision' | 'tr
   ...askable().map((r) => { const { prefill, sample } = priceOf(r.id); return { id: modelId(r), type: 'trained here' as const, input: prefill, output: sample }; }),
 ];
 
-export interface Order { dataset: string; models: ReadonlyArray<string>; instructions?: string | undefined; prompt_column?: string | undefined; answer_column?: string | undefined; graders?: ReadonlyArray<string> | undefined }
+export interface Order { dataset: string; models: ReadonlyArray<string>; instructions?: string | undefined; given?: string | undefined; prompt_column?: string | undefined; answer_column?: string | undefined; graders?: ReadonlyArray<string> | undefined }
 interface Case { id: string; prompt: string; right: string; row: Row }
 const text = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value) ?? '');
-interface Plan { dataset: string; models: ReadonlyArray<string>; version: string; question: string; table: { cases: Array<Case>; allowed: Array<string>; instructions: string } | null; /** Free text. */ texts: { cases: Array<Case>; instructions: string; graders: Array<Grader> } | null }
+interface Plan { dataset: string; models: ReadonlyArray<string>; version: string; question: string; told: { instructions: string; given?: string } | null; table: { cases: Array<Case>; allowed: Array<string>; instructions: string } | null; /** Free text. */ texts: { cases: Array<Case>; instructions: string; graders: Array<Grader> } | null }
 
 /** `others`: where it goes besides the providers of the models in `to`. */
 const priced = (most: number, sent: string, to: ReadonlyArray<string>, others: ReadonlyArray<string> = []) => {
@@ -47,10 +47,10 @@ function mostToGrade({ model, prompt, questions }: Asking, lengths: ReadonlyArra
   return lengths.reduce((sum, length) => sum + ((own + length) / 3) * cost.input + (decider(model) ? 0 : LLM_TOKENS * cost.output), 0) * (decider(model) ? 1 : LLM_TRIES) / 1e6;
 }
 /** Works out what would be asked and what it costs at most. Nothing is sent. */
-export function prepareScores({ dataset, models: wanted, instructions = '', prompt_column, answer_column, graders: graded = [] }: Order): Plan {
+export function prepareScores({ dataset, models: wanted, instructions = '', given, prompt_column, answer_column, graders: graded = [] }: Order): Plan {
   const { kind } = getDataset(dataset), able = new Set(candidates().map((c) => c.id)), unknown = wanted.find((m) => !able.has(m));
   if (!wanted.length || unknown !== undefined) { throw new Error(unknown === undefined ? 'Name at least one model.' : `"${unknown}" cannot be measured. See list_models.`); }
-  const plan = { dataset, models: wanted, version: datasetVersions(dataset)[0].id, table: null, texts: null }, names = wanted.map(nameOf).join(', '), bases = wanted.flatMap((m) => baseOf(m) ?? []), paid = wanted.filter((m) => local(m) === null && !baseOf(m)), own = wanted.flatMap((m) => runOf(m) ?? []), there = own.filter((r) => r.where !== 'mac').map((r) => placeName(r.where));
+  const plan = { dataset, models: wanted, version: datasetVersions(dataset)[0].id, told: kind === 'table' && instructions ? { instructions, ...(given ? { given } : null) } : null, table: null, texts: null }, names = wanted.map(nameOf).join(', '), bases = wanted.flatMap((m) => baseOf(m) ?? []), paid = wanted.filter((m) => local(m) === null && !baseOf(m)), own = wanted.flatMap((m) => runOf(m) ?? []), there = own.filter((r) => r.where !== 'mac').map((r) => placeName(r.where));
   if (bases.length && trainsHere()) { throw new Error('A model is training on this Mac now. Measure its base models when that is over.'); }
   const fresh = bases.filter((m) => !downloaded(m.id, m.revision)).reduce((sum, m) => sum + m.gb, 0), first = fresh ? ` First it downloads ${fresh.toFixed(1)} GB.` : '';
   if (kind === 'harbor') {
@@ -208,19 +208,22 @@ const scoresOf = (dataset: string): Array<Score> => readJson(scoresFile(dataset)
 
 type Result = (Place & { examples?: Array<Pick<ScoreCase, 'id' | 'said' | 'answers' | 'why'>> }) | { model: string; failed: string };
 /** One model after the other, each saved when it is done. One that fails is reported and leaves no score. */
-export async function score({ dataset, models: wanted, version, table, texts }: Plan, run: RunCode, signal?: AbortSignal): Promise<Array<Result>> {
+export async function score({ dataset, models: wanted, version, told, table, texts }: Plan, run: RunCode, signal?: AbortSignal): Promise<Array<Result>> {
   // A script that is broken shows it here, before a model was paid.
   if (texts) { for (const it of texts.graders.filter(isCode)) { await gradeAll(it, [written(texts.cases[0], 'A first try.')], run); } }
   const results: Array<Result> = [];
   for (const model of wanted) {
     signal?.throwIfAborted();
+    // A model that was trained here hears what it heard in its training.
+    const own = runOf(model);
     try {
-      const cases = await (table ? onTable(model, table, signal) : texts ? onTexts(model, texts, run, signal) : onTasks(model, dataset, signal)), made = { model, name: nameOf(model), at: new Date().toISOString(), version, ...(texts ? { graders: texts.graders.map(gradedOf) } : null), cases };
+      const cases = await (table ? onTable(model, table, signal) : texts ? onTexts(model, texts, run, signal) : onTasks(model, dataset, signal)), made = { model, name: nameOf(model), at: new Date().toISOString(), version, ...(texts ? { graders: texts.graders.map(gradedOf) } : null), ...(own ? own.made?.system && { instructions: own.made.system } : told), cases };
       // It may have been deleted while the model answered.
       getDataset(dataset);
       writeJson(scoresFile(dataset), [...scoresOf(dataset).filter((s) => s.model !== model || s.version !== version || marksOf(s) !== marksOf(made)), made]);
       // Whoever asked can see what the grader says about a few texts, because a grader can be wrong.
-      results.push({ ...placeOf(made), ...(texts ? { examples: cases.slice(0, 5).map(({ id, said, answers, why }) => ({ id, said, answers, ...(why ? { why } : null) })) } : null) });
+      const { instructions: _, ...place } = placeOf(made);
+      results.push({ ...place, ...(texts ? { examples: cases.slice(0, 5).map(({ id, said, answers, why }) => ({ id, said, answers, ...(why ? { why } : null) })) } : null) });
     } catch (error) { results.push({ model, failed: messageOf(error).slice(-1500) }); }
   }
   return results;

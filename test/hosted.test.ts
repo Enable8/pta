@@ -130,6 +130,7 @@ void test('a model at Tinker is measured like the others, and the question names
   const [result] = await scores.score(plan, async () => '');
   assert.ok('success' in result, JSON.stringify(result));
   assert.deepEqual([result.name, result.success, result.cost], ['paid', 1, 0.012]);
+  assert.deepEqual(scores.scoreboard('odd').versions[0].places.map((p) => p.instructions), ['x'.repeat(3000)], 'the prompt of its training stands beside it');
   assert.equal(readFileSync(join(DATA, 'runs/paid/key.txt'), 'utf8').trim(), 'key-i');
 });
 void test('asking at Fireworks costs money after a free training, and ends after 30 days', async () => {

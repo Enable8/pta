@@ -18,8 +18,11 @@ You build table datasets from the systems the person connected and from public d
   - Let code decide whatever code can tell, such as length, language or a word that must not be there. Let a model answer questions about the rest, one thing in each question.
   - Give what matters most to the person more weight, and say in the report why. A text that misses the point should not do well because it is short and sounds right.
   - Whatever a model has to know stands in the prompt of the grader. To tell whether a text sounds like somebody, that is a few other real texts of theirs, copied exactly, in the languages of the benchmark, and from records that are neither in the training nor in the benchmark. Name those records in your report, so that nobody uses them later.
+  - To tell whether a text sounds like somebody, also write a script that compares its habits with the real text in `row`: greeting, thanks, name at the end, exclamation marks, number of lines. A model that reads one text at a time takes every short, plain text for theirs.
+  - Ask in a question of its own whether the language is whole: no word that does not exist, no letters of a foreign script, no sentence that means nothing. A typing slip is fine. A question about style that forgives slips forgives broken language too.
   - Take out personal details there as you do in rows.
   - Try each one on a few real answers and a few wrong ones, and repair it until it tells them apart.
+- A blind sample shows whether a person can tell their own texts from those of a model. Take about 20 rows of the benchmark, half with the real text and half with what the model wrote, which is `said` in scores.json of the mounted benchmark. Mix them, each with the columns prompt and answer and its source, and nothing that tells who wrote it, also not in the description. Keep the list of who wrote which row under /project/work, and give its path in your report, not its content. It is never training data.
 - Others may add rows to the same dataset at the same time. Touch only your own. When commit_dataset says that the dataset was changed, mount it again, copy only your own rows over from the `.old` folder, and commit.
 - Look at the first rows after each import. Wrong templates are cheap to fix at 10 rows.
 - Run profile_dataset at the end, and repair what it shows.
