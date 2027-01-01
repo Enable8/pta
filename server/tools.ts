@@ -15,7 +15,7 @@ import { resultOf, servers, toolNames } from './mcp.ts';
 import { NOT_OPEN, keepRecords, keepShape, openWithRecords, recordsOf, withKeep } from './records.ts';
 import { LEAD, instructions, library, originOfRole, roles, roster } from './team.ts';
 import type { Role } from './team.ts';
-import { modelOf } from './models.ts';
+import { effortsOf, modelOf } from './models.ts';
 import { isHost, modelsAt } from './hosted.ts';
 import { IDS, about } from './providers.ts';
 import { candidates, prepareScores, prepareTrial, score, scoreboard, tryGraders } from './scores.ts';
@@ -35,7 +35,7 @@ const show = (value: unknown) => say(JSON.stringify(value, null, 1));
 const cut = (value: JsonValue, most: number): JsonValue => (typeof value === 'string' && value.length > most ? `${value.slice(0, most)} [...]` : value);
 const short = (row: JsonObject, most = 400): JsonObject => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, cut(v, most)]));
 
-export const setup = (role: Role, model = role.model) => ({ model: modelOf(model), tools: toolsOf(role), instructions: instructions(role), maxTurns: role.turns });
+export const setup = (role: Role, { model, effort }: { model: string; effort?: string | undefined } = role) => ({ model: modelOf(model), thinkingLevel: effortsOf(model).find((level) => level === effort) ?? null, tools: toolsOf(role), instructions: instructions(role), maxTurns: role.turns });
 type Api = Parameters<ToolRegistration['execute']>[1];
 type Ctx = Parameters<ToolRegistration['execute']>[2];
 
@@ -468,8 +468,8 @@ export function listTools(): Array<ToolRow> {
 }
 /** What the page Agents shows. Names of things that are gone are left out. */
 export function agentPage(role: Role): Agent {
-  const { id, name, description, model, prompt, turns } = role, known = library(), at = servers(), tools = new Set([...all.map((t) => t.name), ...customTools().map((t) => t.tool.name)]);
-  return { id, name, description, model, prompt, turns, origin: originOfRole(id), tools: role.tools.filter((t) => tools.has(t)), skills: role.skills.filter((s) => known.some((k) => k.id === s)), mcp: at.filter((s) => reaches(role, s.id)).map((s) => s.id) };
+  const { id, name, description, model, effort, prompt, turns } = role, known = library(), at = servers(), tools = new Set([...all.map((t) => t.name), ...customTools().map((t) => t.tool.name)]);
+  return { id, name, description, model, effort: effort ?? null, prompt, turns, origin: originOfRole(id), tools: role.tools.filter((t) => tools.has(t)), skills: role.skills.filter((s) => known.some((k) => k.id === s)), mcp: at.filter((s) => reaches(role, s.id)).map((s) => s.id) };
 }
 export const listAgents = (): Array<Agent> => { const them = roster(); return [...them.filter((r) => r.id === LEAD.id), ...them.filter((r) => r.id !== LEAD.id)].map(agentPage); };
 

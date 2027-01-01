@@ -48,11 +48,12 @@ export const recordShape = compile(record), keptRecordShape = compile(obj({ sour
 const called = { calls: num(), last: nullable(str()) };
 /** Whose file it is: ours, ours with the changes of the person, or one the person made. */
 const origin = oneOf(['built-in', 'changed', 'own']);
-const agent = obj({ id: str(), name: str(), description: str(), model: str(), prompt: str(), tools: arr(str()), skills: arr(str()), mcp: arr(str()), turns: num(), origin }, open);
+/** Without an effort the model does what it does by itself. */
+const agent = obj({ id: str(), name: str(), description: str(), model: str(), effort: nullable(str()), prompt: str(), tools: arr(str()), skills: arr(str()), mcp: arr(str()), turns: num(), origin }, open);
 export type Agent = Static<typeof agent>;
 export const agentsShape = compile(arr(agent)), agentShape = compile(agent);
 /** What the page can change of an agent. Only what is named changes. */
-const agentEdit = obj({ name: opt(str()), description: opt(str()), model: opt(str()), prompt: opt(str()), tools: opt(arr(str())), skills: opt(arr(str())), mcp: opt(arr(str())), turns: opt(num()) });
+const agentEdit = obj({ name: opt(str()), description: opt(str()), model: opt(str()), effort: opt(nullable(str())), prompt: opt(str()), tools: opt(arr(str())), skills: opt(arr(str())), mcp: opt(arr(str())), turns: opt(num()) });
 export type AgentEdit = Static<typeof agentEdit>;
 export const agentEditShape = compile(agentEdit);
 
@@ -259,11 +260,11 @@ export const runShape = compile(runSchema), runsShape = compile(arr(runSchema)),
 // Chats
 
 /** `agent` and `trigger`: only in a chat that a trigger started. */
-const chat = { id: str(), title: str(), created: str(), model: opt(str()), agent: opt(str()), trigger: opt(str()) }, chatSchema = obj(chat, open), chatInfo = obj({ ...chat, state: oneOf(['asks', 'working', 'rests']), agents: num(), /** A training that was started here is running. */ training: opt(bool()) }, open);
+const chat = { id: str(), title: str(), created: str(), model: opt(str()), effort: opt(str()), agent: opt(str()), trigger: opt(str()) }, chatSchema = obj(chat, open), chatInfo = obj({ ...chat, state: oneOf(['asks', 'working', 'rests']), agents: num(), /** A training that was started here is running. */ training: opt(bool()) }, open);
 export type Chat = Static<typeof chatSchema>;
 export type ChatInfo = Static<typeof chatInfo>;
-/** A model that the lead of a new chat can use. */
-const choice = obj({ id: str(), name: str() }, open);
+/** A model that can be chosen, with how hard it can be told to think, and the effort that is set for it. */
+const choice = obj({ id: str(), name: str(), efforts: arr(str()), effort: opt(str()) }, open);
 export type Choice = Static<typeof choice>;
 export const chatShape = compile(chatSchema), chatsShape = compile(arr(chatInfo)), choicesShape = compile(arr(choice));
 
