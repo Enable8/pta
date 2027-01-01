@@ -2,7 +2,8 @@
 
   mac.py train <run folder>    reads settings.json, dataset/train.jsonl and test.jsonl; writes progress.json, metrics.jsonl, rounds.json, adapters and, last, tests.json
   mac.py ask <run folder>      reads prompts from stdin, one JSON string a line, and prints for each what the model says before and after the training, a decision model with how likely each answer is
-  mac.py chat <run folder>     reads conversations from stdin, one a line, and prints for each what the model says next. For work on a Harbor task
+  mac.py chat <run folder>     reads conversations from stdin, one a line, and prints for each what the model says next. For work on a Harbor task.
+                               A line that is an object comes from another app (endpoint.ts), and is answered piece by piece
   mac.py odds <run folder>     reads a text, a question and the answers from stdin, one JSON object a line, and prints how likely each answer is
   mac.py score <run folder>    reads a list of conversations from stdin, prints what the model says next in each and how long it took
 """
@@ -13,8 +14,9 @@ from pathlib import Path
 import mlx.core as mx, mlx.optimizers as optim, numpy as np
 from huggingface_hub import snapshot_download
 from mlx.utils import tree_flatten
-from mlx_lm import generate, load
+from mlx_lm import generate, load, stream_generate
 from mlx_lm.models import gated_delta
+from mlx_lm.sample_utils import make_sampler
 from mlx_lm.tuner import trainer, utils
 from mlx_lm.tuner.callbacks import TrainingCallback
 
@@ -72,6 +74,26 @@ def answer(messages, most=400):
         return next(iter(odds(messages, settings["answers"])))
     return generate(model, tokenizer, prompt_of(messages), max_tokens=most).strip()
 
+def reply(it):
+    """Answers another app. Each piece is printed as it comes, and the whole is the last line. The instructions are in the messages already."""
+    messages = it["messages"]
+    try:
+        prompt = decide.written(tokenizer, messages, settings["answers"])[0] if on else prompt_of(messages)
+    except Exception as error:  # Some models take only certain orders of messages.
+        return {"wrong": f"The model cannot read this conversation: {error}"}
+    if len(prompt) > 16_000:
+        return {"wrong": f"The conversation has {len(prompt)} tokens, and this Mac reads at most 16000."}
+    if on:
+        return {"said": answer(messages), "read": len(prompt), "wrote": 0, "end": "stop"}
+    text, sent = "", ""
+    for part in stream_generate(model, tokenizer, prompt, max_tokens=it["max_tokens"], sampler=make_sampler(it["temperature"], it["top_p"])):
+        text += part.text
+        said = text.strip()
+        if len(said) > len(sent):
+            print("\n" + json.dumps({"piece": said[len(sent):]}), flush=True)
+            sent = said
+    return {"said": sent, "read": part.prompt_tokens, "wrote": part.generation_tokens, "end": part.finish_reason}
+
 def adapters():
     """Puts on what the training left."""
     global temperature
@@ -123,7 +145,11 @@ if sys.argv[1] == "odds":
 if sys.argv[1] == "chat":
     print("\n" + json.dumps({"gpu": mx.get_active_memory()}), flush=True)
     for line in sys.stdin:
-        messages = [*settings["system"], *json.loads(line)]
+        given = json.loads(line)
+        if isinstance(given, dict):
+            print("\n" + json.dumps(reply(given)), flush=True)
+            continue
+        messages = [*settings["system"], *given]
         # A longer one would not fit in the memory. An answer without a script ends the work, and the task is judged as it stands.
         said = answer(messages, 2000) if len(prompt_of(messages)) <= 16_000 else "The conversation is too long for this Mac."
         print("\n" + json.dumps({"said": said}), flush=True)

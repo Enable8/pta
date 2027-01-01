@@ -42,6 +42,24 @@ What a person changes on these pages lies in `data/team/` as markdown files over
 - **Triggers** start an agent on a schedule, or when a project starts, a dataset or training ends, or a tool is called (`server/triggers.ts`). The chats they start use the model without a question, but everything else that costs money still asks there. They set off no other triggers.
 - `calls.jsonl` has one line per call of a tool: when, which agent, and whether it worked.
 
+## Your models in other apps
+
+A trained model answers any program that can talk to OpenAI, while Groundwork is open (`server/endpoint.ts`). Under Try it, "Use it in other apps" has the address, the name of the model and the key.
+
+```python
+from openai import OpenAI
+client = OpenAI(base_url="http://127.0.0.1:4320/v1", api_key="gw-...")
+client.chat.completions.create(model="mac/my-model", messages=[{"role": "user", "content": "Hello"}])
+```
+
+- It knows `/v1/chat/completions`, with and without `stream`, and `/v1/models`.
+- **Instructions:** the ones a model was trained with are said first, as in the app. A request with a system message of its own replaces them.
+- **Settings:** `temperature` is 0 when the request names none, as in the app. `top_p` and `max_tokens` work, up to 4,000 tokens. Tools, `stop`, pictures, `n`, penalties, `logprobs` and JSON formats are refused with an error, and other settings are ignored.
+- **On this Mac** one answer is made at a time, and a conversation has at most 16,000 tokens. While a model trains here, the others do not answer. A decision model reads the last message and answers with the likeliest of its answers.
+- **At Tinker and Fireworks** a model is off until you turn it on, after a question with the price. Each answer starts a program first, which takes 10 to 20 seconds, and a stream brings it in one piece.
+- **The key** is in `endpoint.json` in the data folder, one for each person, and opens only the models of that person. Delete the file to get a new one. Web pages cannot use the address, and other computers cannot reach it.
+- The app answers a question about a row the model was trained on. A score still refuses it.
+
 ## Wallpaper
 
 Settings, in the menu and at the top right of the first page, has the wallpapers of the first page: Lift-off, the same at night, The Local Line, or none. The browser keeps the choice. The pictures are drawn in code (`web/src/scenery/`), and stand still for a person who asks the system for less motion.

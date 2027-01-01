@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -17,6 +17,12 @@ export const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { 
 export const Text = ({ children }: { children: string }) => <div className="text"><Markdown remarkPlugins={[remarkGfm]}>{children}</Markdown></div>;
 export const Failed = ({ error }: { error: string | null }) => (error ? <p className="error" role="alert">{error}</p> : null);
 export const Back = ({ to, onClick }: { to: string; onClick: () => void }) => <button type="button" className="back" onClick={onClick}><Icon name="back" /><span>{to}</span></button>;
+
+export function Copy({ text, name }: { text: string; /** What is copied, when there are several. */ name?: string }) {
+  const [done, tell] = useState(false);
+  useEffect(() => { if (!done) { return; } const timer = setTimeout(() => tell(false), 1500); return () => clearTimeout(timer); }, [done]);
+  return <button type="button" className="tool" aria-label={done ? 'Copied' : name ? `Copy ${name}` : 'Copy'} title="Copy" onClick={() => void navigator.clipboard.writeText(text).then(() => tell(true), () => tell(false))}><Icon name={done ? 'tick' : 'copy'} /></button>;
+}
 
 /** One line that opens. What it holds is drawn only once it is open. */
 export function Fold({ name, children, open: first = false, className = '' }: { name: ReactNode; children: ReactNode; open?: boolean; className?: string }) {

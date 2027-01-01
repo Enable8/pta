@@ -5,8 +5,8 @@ import { arr, compile, nullable, num, obj, opt, str } from '@earendil-works/pi-s
 import type { Validator } from '@earendil-works/pi-schema';
 import { ROOT, readJson } from './files.ts';
 import type { Conversation } from './mac.ts';
-import { answerShape, open, read, timedShape } from './shapes.ts';
-import type { Answer, Run, Settings } from './shapes.ts';
+import { answerShape, open, read, replyShape, timedShape } from './shapes.ts';
+import type { Answer, Prompt, Reply, Run, Settings } from './shapes.ts';
 
 /** Training at Fireworks, Tinker and Together. The work is done by hosted.py in a process of its own, which goes on when the server stops. */
 export type Host = Exclude<Run['where'], 'mac' | 'prime'>;
@@ -108,7 +108,7 @@ export const modelOf = (folder: string) => readJson(join(folder, 'model.json'), 
 export const goesOn = (folder: string): boolean => existsSync(join(folder, 'job.json'));
 
 /** Several can ask at the same time: the model runs there, and only the tokens are made here. */
-function talk<T>(what: 'ask' | 'score', where: Host, folder: string, key: string, text: string, shape: Validator<T>, minutes: number): Promise<T> {
+function talk<T>(what: 'ask' | 'score' | 'reply', where: Host, folder: string, key: string, text: string, shape: Validator<T>, minutes: number): Promise<T> {
   return new Promise((done, fail) => {
     const child = execFile('uv', args(where, what, folder), { env: envOf(where, key), timeout: minutes * 60_000, maxBuffer: 20_000_000 }, (error, out, problem) => {
       if (error) { fail(new Error(error.killed ? `${HOSTS[where].name} did not answer in ${minutes} minutes.` : missing() ?? (problem.trim().split('\n').at(-1) || 'The model did not answer.'))); return; }
@@ -120,6 +120,8 @@ function talk<T>(what: 'ask' | 'score', where: Host, folder: string, key: string
   });
 }
 export const ask = (where: Host, folder: string, key: string, text: string): Promise<Answer> => talk('ask', where, folder, key, text, answerShape, 3);
+/** What the trained model answers another app. */
+export const reply = (where: Host, folder: string, key: string, asked: Prompt): Promise<Reply> => talk('reply', where, folder, key, JSON.stringify(asked), replyShape, 9);
 /** What the trained model says next in each conversation, with the time and the tokens it took. */
 export const answers = (where: Host, folder: string, key: string, conversations: ReadonlyArray<Conversation>) => talk('score', where, folder, key, JSON.stringify(conversations), timedShape, 60);
 /** Dollars per million tokens to ask a model, by the name the provider has for it. Null: it is not in the list, or the list was not read yet. */
