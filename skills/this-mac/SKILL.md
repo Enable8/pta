@@ -35,7 +35,13 @@ For a goal that is a decision there are also two decision models, made by Jared 
 - **seq_len**: above the longest prompt and answer together, at about 4 characters per token. A longer row stops the training, it is not cut. Keep it below 2048.
 - **system_prompt**: the best prompt you have for the untrained model. In one trial it alone moved the untrained model from 23 to 91 of 155 right. The same prompt is used before and after, so the comparison is fair.
 
+## Settings for mcp__training__rejection_sampling, with where "mac"
+
+The open model first answers every prompt **samples** times, 4 to begin with, and then learns from the good answers as in sft, so the other settings are the same. **max_steps** counts good answers in place of rows. **seq_len** has to hold the prompt and max_tokens together. Kev cannot be trained this way, and it cannot be the grader here either, because two models at once do not fit. Short answers are mostly copies of each other, and a copy is kept once.
+
 ## What was measured
+
+The LLM trainings below, and the settings above, are from before 2 January 2027. Until then each row also taught the filler token after its answer, which weighed most in short answers. Loss from before and after that day cannot be compared.
 
 An M4 Pro with 24 GB, 878 complaints to be sorted into 11 issues, 3 passes: 81 minutes and 5.4 GB. Right on 258 new cases: 60% before, 68% after. The gain was in the common issues; with every issue counted equally there was none.
 

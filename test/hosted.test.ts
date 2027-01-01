@@ -89,6 +89,15 @@ void test('rl and opd say what a step does, and every answer counts in the most 
   await assert.rejects(told('fireworks', 'zai-org/GLM-5.3-Flash', { technique: 'opd', teacher_model: 'thinkingmachines/Inkling-2-Small' }), /free only while it is the model being trained/);
   await assert.rejects(told('together', 'Qwen/Qwen3.5-4B', { technique: 'rl' }), /only on rows with their answers/);
 });
+void test('rejection_sampling counts one answer round to every prompt and the longest rows after it', async () => {
+  const picks = { technique: 'rejection_sampling', samples: 8, max_tokens: 100 };
+  // 320 answers, each (160 × $0.12 + 100 × $0.96) a million, 80 rows of 512 tokens at $0.65 and the test rows twice: $0.0832.
+  const paid = await told('fireworks', 'Qwen/Qwen4-35B-A3B', picks);
+  assert.equal(paid.todo.most, 0.09);
+  assert.match(paid.says, /for 10 steps\. Before that it answers every prompt 8 times with at most 100 tokens, and it learns only from the answers that equal the one in the row\. It costs at most \$0\.09/);
+  assert.match((await told('fireworks', 'thinkingmachines/Inkling-2-Small', { ...picks, graders: ['a', 'b'], threshold: 0.8 })).says, /get at least 0\.8 of 1 from a, b\. It costs nothing/);
+  await assert.rejects(told('together', 'Qwen/Qwen3.5-4B', picks), /only on rows with their answers/);
+});
 void test('each test on the way is in the question and in the price', async () => {
   const twice = await told('fireworks', 'Qwen/Qwen4-35B-A3B', {}), six = await told('fireworks', 'Qwen/Qwen4-35B-A3B', {}, [2, 4, 6, 8]);
   // One round: 1600 tokens read at $0.12 and 10 answers of at most 1000 at $0.96 a million, $0.0098. Before and after it is $0.0282 with the training, with four more $0.0674.

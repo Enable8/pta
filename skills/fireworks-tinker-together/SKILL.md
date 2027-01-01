@@ -1,8 +1,8 @@
 ---
 name: Fireworks, Tinker and Together
-description: What training at these three needs, how to choose settings for mcp__training__sft, rl, opd and agent_rl, their limits, and what was measured there
+description: What training at these three needs, how to choose settings for mcp__training__sft, rl, opd, agent_rl and rejection_sampling, their limits, and what was measured there
 ---
-All three teach a model a small add-on (LoRA) from a table dataset. Fireworks and Tinker train by sft, rl and opd from here, Together by sft only. Fireworks and Tinker also train a model on Harbor tasks (agent_rl): the tasks run in Docker on this computer, and the provider lends the model. read_provider names the models that work from here.
+All three teach a model a small add-on (LoRA) from a table dataset. Fireworks and Tinker train by sft, rl, opd and rejection_sampling from here, Together by sft only. Fireworks and Tinker also train a model on Harbor tasks (agent_rl): the tasks run in Docker on this computer, and the provider lends the model. read_provider names the models that work from here.
 
 ## Settings for mcp__training__sft
 
@@ -22,6 +22,15 @@ In every step the model answers prompts_per_step prompts, each samples times, an
 - **prompts_per_step**: 8.
 - **learning_rate**: 1e-4 in the trials below. The cookbooks of both providers take 1e-5 to 4e-5 with far more answers in a step.
 - **teacher_model** (opd): the base model itself together with a teacher_prompt. The untrained model then grades, and reads teacher_prompt in place of the system prompt. Another model as the teacher has to be of the same family, and was never tried. At Fireworks a free model cannot be the teacher of another model.
+
+## Settings for mcp__training__rejection_sampling
+
+The untrained model answers every prompt samples times, all before the first step. Exact copies and answers that were cut off are left out, all other good ones are kept, and the steps are those of sft. read_training shows under answers how many were good, and how many prompts have one.
+
+- **samples**: 4, or 8 when few answers are good. **max_tokens** and **seq_len** as for rl.
+- **graders** and **threshold**: take graders that somebody tried on good and bad texts, and a threshold between the points of the two. The answers go to whoever grades them: a script in the sandbox or a model on the web, or a decision model on this Mac, and then nobody else reads them.
+- **max_steps** = good answers / batch_size x passes. How many are good is not known before: expect rows x samples x the success of the model on the benchmark, and fewer when answers are short, because then many are copies.
+- **learning_rate** and **batch_size** as for sft.
 
 ## Settings for mcp__training__agent_rl
 
@@ -52,6 +61,8 @@ On 29 December 2026, on the free models, with 24 to 40 code snippets from the pu
 | Fireworks, Inkling 2 Small | sft | 10 of 8 rows | 10.2 | 10 and 10 | loss 7.53 to 0.03 by step 8 |
 | Fireworks, Inkling 2 Small | rl, max_tokens 128 | 6 of 4 prompts, 4 answers each | 33.3 | 10 and 10 | reward 0.88, 0.88, 0.81, 0.94, 0.56 in steps 1 to 5 |
 | Fireworks, Inkling 2 Small | opd, max_tokens 128 | 3 of 4 prompts, 4 answers each | 23.9 | 0 and 0 | gap 0.66 to 0.56 |
+
+rejection_sampling ran twice at Tinker on 1 January 2027, on the free Inkling 2 Mini, only to see that it works: 16 sums with 4 answers each, all 64 good, 4 steps in about 2 minutes; and 8 prompts for a sentence with 4 answers each, of which a decision model on this Mac let 30 of 32 pass at 0.6. It was never run at Fireworks.
 
 Loss, reward and gap are from the first step and from the last one or the one before it. The reward in rl is the share of answers that were right within max_tokens. The test rows get 1000 tokens, so there the untrained model was right already.
 

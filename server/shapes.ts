@@ -214,11 +214,12 @@ export const scoreboardShape = compile(obj({ newest: num(), versions: arr(obj({ 
 
 /**
  * Without a technique it is sft. `batch_size`: rows in a step for sft, prompts in a step for rl and opd, each answered `samples` times with at most `max_tokens`.
+ * rejection_sampling: every prompt is answered `samples` times before the first step. What the `graders` give at least `threshold`, or without them what equals the row, is kept, and a step takes `batch_size` of these.
  * agent_rl: `batch_size` tasks in a step, each tried `samples` times in a container. A try takes at most `max_turns` answers of `max_tokens`, and its whole conversation at most `seq_len`.
  */
 const settings = obj({
-  max_steps: num(), learning_rate: num(), batch_size: num(), seq_len: num(), technique: opt(oneOf(['sft', 'rl', 'opd', 'agent_rl'])),
-  samples: opt(num()), max_tokens: opt(num()), max_turns: opt(num()), temperature: opt(num()), teacher_model: opt(str()), teacher_prompt: opt(str()),
+  max_steps: num(), learning_rate: num(), batch_size: num(), seq_len: num(), technique: opt(oneOf(['sft', 'rl', 'opd', 'agent_rl', 'rejection_sampling'])),
+  samples: opt(num()), max_tokens: opt(num()), max_turns: opt(num()), temperature: opt(num()), teacher_model: opt(str()), teacher_prompt: opt(str()), graders: opt(arr(str())), threshold: opt(num()),
 }, open);
 const trainedAt = oneOf(['mac', 'prime', 'fireworks', 'together', 'tinker']);
 /** One training that a model went through. */
@@ -237,15 +238,17 @@ const run = {
   id: str(), where: trainedAt, dataset: str(), base_model: str(), examples: num(), settings, created: str(),
   status: oneOf(['prepared', 'running', 'trained', 'failed']), provider_run: nullable(str()), finished: nullable(str()), error: nullable(str()), made: opt(made),
 };
-const progress = obj({ step: num(), phase: oneOf(['before', 'training', 'after']), loss: opt(nullable(num())), reward: opt(nullable(num())) }, open);
+const progress = obj({ step: num(), phase: oneOf(['sampling', 'grading', 'before', 'training', 'after']), /** Of the prompts that are answered, or the answers that are graded, before a rejection sampling trains. */ done: opt(num()), of: opt(num()), loss: opt(nullable(num())), reward: opt(nullable(num())) }, open);
 const tests = arr(obj({ prompt: str(), right: str(), before: str(), after: str() }, open));
 /** What came out of one step. Null is a number that broke. */
 const point = obj({ step: num(), /** When, in seconds. */ at: opt(num()), loss: opt(nullable(num())), reward: opt(nullable(num())) }, open);
 /** One test on the way: `right` of the `done` rows that are answered so far, out of `of`. Step 0 is before the training. */
 const round = obj({ step: num(), right: num(), of: num(), done: num() }, open), note = obj({ step: num(), text: str() }, open);
+/** What a rejection sampling kept: `passed` of the `asked` answers were good, `kept` are left without exact copies, and they answer `solved` of the `prompts`. */
+const kept = obj({ asked: num(), passed: num(), kept: num(), prompts: num(), solved: num(), /** Answers that got too long, and answers that no grader could judge. Neither is kept. */ cut_off: num(), ungraded: num() }, open);
 /** How an existing model did on the rows this training is tested with. */
 const line = obj({ name: str(), right: num(), of: num() }, open);
-const runSchema = obj(run, open), runDetails = obj({ ...run, progress: nullable(progress), tests: nullable(tests), points: arr(point), rounds: arr(round), notes: arr(note), lines: arr(line), /** The most a question of a page costs, in dollars. Null: the model cannot be asked from here. */ asking: nullable(num()), /** Why it cannot be asked any more. */ refused: nullable(str()) }, open), answer = obj({ before: str(), after: str(), /** Of a decision model: how likely each answer is. */ odds: opt(obj({ before: map(num()), after: map(num()) })) }, open);
+const runSchema = obj(run, open), runDetails = obj({ ...run, progress: nullable(progress), tests: nullable(tests), points: arr(point), rounds: arr(round), notes: arr(note), lines: arr(line), kept: nullable(kept), /** The most a question of a page costs, in dollars. Null: the model cannot be asked from here. */ asking: nullable(num()), /** Why it cannot be asked any more. */ refused: nullable(str()) }, open), answer = obj({ before: str(), after: str(), /** Of a decision model: how likely each answer is. */ odds: opt(obj({ before: map(num()), after: map(num()) })) }, open);
 export type Settings = Static<typeof settings>;
 export type Run = Static<typeof runSchema>;
 export type Made = Static<typeof made>;
@@ -257,7 +260,7 @@ export type Note = Static<typeof note>;
 export type Line = Static<typeof line>;
 /** What a model says before and after its training. */
 export type Answer = Static<typeof answer>;
-export const runShape = compile(runSchema), runsShape = compile(arr(runSchema)), runDetailsShape = compile(runDetails), progressShape = compile(progress), testsShape = compile(tests), pointShape = compile(point), roundsShape = compile(arr(obj({ step: num(), said: arr(str()) }, open))), noteShape = compile(note), answerShape = compile(answer), timedShape = compile(arr(obj({ said: str(), seconds: num(), /** Tokens, where they cost. */ read: opt(num()), wrote: opt(num()) }, open)));
+export const runShape = compile(runSchema), runsShape = compile(arr(runSchema)), runDetailsShape = compile(runDetails), progressShape = compile(progress), testsShape = compile(tests), pointShape = compile(point), roundsShape = compile(arr(obj({ step: num(), said: arr(str()) }, open))), noteShape = compile(note), keptShape = compile(kept), answerShape = compile(answer), timedShape = compile(arr(obj({ said: str(), seconds: num(), /** Tokens, where they cost. */ read: opt(num()), wrote: opt(num()) }, open)));
 
 // Chats
 

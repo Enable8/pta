@@ -34,14 +34,14 @@ export function NewChat() {
     </div></div>
   );
 }
-const TECHNIQUES = { sft: 'Supervised fine-tuning', rl: 'Reinforcement learning', opd: 'On-policy distillation', agent_rl: 'Agent RL' };
+const TECHNIQUES = { sft: 'Supervised fine-tuning', rl: 'Reinforcement learning', opd: 'On-policy distillation', agent_rl: 'Agent RL', rejection_sampling: 'Rejection sampling' };
 const TABS = [['details', 'Details'], ['try', 'Try it']] as const;
 export function Models({ id, tab }: { id: string | undefined; tab: string | undefined }) {
   const { data, error, reload } = useApi('/models', runsShape, 30_000), it = data?.find((m) => m.id === id);
   return (
     <div className="plain"><div className="plain-in"><header className="title"><h1>Models</h1></header><Failed error={error} />
       {data?.length === 0 && <p className="soft">No trained models yet.</p>}
-      <div className="rows">{data?.map((m) => <Deletable key={m.id} name={m.id} path={`/models/${m.id}`} question={m.where === 'mac' ? 'Delete this model? It cannot be brought back.' : `Delete this model here? What lies ${PLACES[m.where]} stays there.`} onDeleted={reload}><Link to={`/models/${m.id}`} className="row"><PlaceLogo where={m.where} /><span className="row-main"><b>{m.id}</b><span className="soft">{m.base_model}, trained {PLACES[m.where]} on {count(m.examples, m.settings.technique === 'agent_rl' ? 'task' : 'example')} from {m.dataset}</span></span><span className="row-end">{m.finished && day(m.finished)}</span></Link></Deletable>)}</div>
+      <div className="rows">{data?.map((m) => <Deletable key={m.id} name={m.id} path={`/models/${m.id}`} question={m.where === 'mac' ? 'Delete this model? It cannot be brought back.' : `Delete this model here? What lies ${PLACES[m.where]} stays there.`} onDeleted={reload}><Link to={`/models/${m.id}`} className="row"><PlaceLogo where={m.where} /><span className="row-main"><b>{m.id}</b><span className="soft">{m.base_model}, trained {PLACES[m.where]} on {count(m.examples, m.settings.technique === 'agent_rl' ? 'task' : m.settings.technique === 'rejection_sampling' ? 'prompt' : 'example')} from {m.dataset}</span></span><span className="row-end">{m.finished && day(m.finished)}</span></Link></Deletable>)}</div>
       {id !== undefined && data && <Sheet name="Model" onClose={() => go('/models')}>{it ? <Model key={it.id} it={it} tab={tab === 'try' ? 'try' : 'details'} /> : <p className="soft">There is no such model.</p>}</Sheet>}
     </div></div>
   );
@@ -79,13 +79,14 @@ function Details({ it }: { it: Run }) {
   </>;
 }
 function PastTraining({ it: { where, job, dataset, version, examples, settings, finished, programs }, number }: { it: Past; number: number | null }) {
-  const { technique = 'sft', max_steps, batch_size, learning_rate, seq_len, teacher_model } = settings;
+  const { technique = 'sft', max_steps, batch_size, learning_rate, seq_len, teacher_model, samples, graders, threshold } = settings;
   return (
     <article className="card"><b>{number !== null && `${number}. `}{TECHNIQUES[technique]}</b><List facts={[
       ['Trained', `${PLACES[where]}${finished ? `, ${day(finished)}` : ''}`],
       ['Training there', job && <code>{job}</code>],
-      ['Dataset', <><Link to={`/datasets/${dataset}`} className="link">{dataset}</Link>{version && `, version ${version.number}`}, {count(examples, technique === 'agent_rl' ? 'task' : 'example')}</>],
+      ['Dataset', <><Link to={`/datasets/${dataset}`} className="link">{dataset}</Link>{version && `, version ${version.number}`}, {count(examples, technique === 'agent_rl' ? 'task' : technique === 'rejection_sampling' ? 'prompt' : 'example')}</>],
       ['Teacher', teacher_model],
+      ['Learned from', technique === 'rejection_sampling' && `its own answers, ${samples} to each prompt, that ${graders ? `got at least ${threshold} from ${graders.join(', ')}` : 'equal the record'}`],
       ['Settings', `${count(max_steps, 'step')}, batch ${batch_size}, learning rate ${learning_rate}`],
       ['Longest text', count(seq_len, 'token')],
       ['Programs', programs?.join(', ')],

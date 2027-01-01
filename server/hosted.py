@@ -5,12 +5,15 @@
   hosted.py score <run folder>    reads a list of conversations from stdin, prints what the trained model says next in each, how long it took and how many tokens it read and wrote
 
 Fireworks and Tinker lend the GPUs, and the training loop runs here: sft on the rows' answers, or rl and opd on answers the model writes itself.
+rejection_sampling lets the untrained model answer every prompt several times, keeps the good answers (kept.py), and goes on with them as sft does.
 agent_rl has tasks.json in place of the rows: the model works on Harbor tasks in Docker on this computer, and learns from the tries that went better.
 Together takes the whole job, so a second start only goes on watching it.
 """
 import json, math, os, random, signal, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from kept import chosen
 
 mode, folder = sys.argv[1], Path(sys.argv[2])
 settings = json.loads((folder / "settings.json").read_text())
@@ -176,7 +179,7 @@ def loop():
             tokens, weights = renderer.build_supervised_example(messages)
             row = tokens.to_ints(), [float(w) for w in weights]
             size = len(row[0])
-        else:  # The model writes the answer itself. rl compares it with the one in the row, and opd asks the teacher.
+        else:  # The model writes the answer itself. rl and rejection_sampling compare it with the one in the row, and opd asks the teacher.
             row = ask(messages[:-1]), messages[-1]["content"].strip(), ask(taught(messages[:-1]))
             size = max(len(row[0]), len(row[2])) + room
         if size > longest:  # Cutting would remove the end, and that is the answer.
@@ -186,14 +189,21 @@ def loop():
         sys.exit(f"{other['chat']} writes a chat down in other tokens than {chat}, so it cannot grade this model's answers token by token. Choose a teacher of the same family.")
     if not data:
         sys.exit("There is nothing to learn from.")
-    order, shuffle = [], random.Random(0)
-    while len(order) < steps * batch:
-        order += shuffle.sample(range(len(data)), len(data))
-    batches = [order[n * batch:(n + 1) * batch] for n in range(steps)]
+
+    def drawn():
+        """The rows of each step. All have their turn before one comes again."""
+        order, shuffle = [], random.Random(0)
+        while len(order) < steps * batch:
+            order += shuffle.sample(range(len(data)), len(data))
+        return [order[n * batch:(n + 1) * batch] for n in range(steps)]
+
+    batches, picks = drawn(), technique == "rejection_sampling"
     prompts = [] if tasks else [ask(m[:-1]) for m in tests]
     price, said, at, rounds = settings["price"], settings["answer"], settings.get("test_at"), []
     cost = (2 + len(at or [])) * sum(len(p) * price["prefill"] + said * price["sample"] for p in prompts)
-    for n in [] if tasks else [n for b in batches for n in b]:
+    if picks:  # Nobody knows yet which answers are kept, so each is counted as the longest allowed.
+        cost += sum(many * (len(row[0]) * price["prefill"] + room * price["sample"]) for row in data) + steps * batch * longest * price["train"]
+    for n in [] if tasks or picks else [n for b in batches for n in b]:
         if technique == "sft":
             cost += len(data[n][0]) * price["train"]
         else:  # Every answer is asked for, trained on and, for opd, read by the teacher.
@@ -335,6 +345,16 @@ def loop():
         seen = {"reward": sum(rewards) / len(rewards), "all_right": groups.count(1.0) / len(groups), "all_wrong": groups.count(0.0) / len(groups)} if rewards else {"loss": gap / count} if count else {}
         return made, {**seen, "tokens": sum(lengths) / len(lengths), "cut_off": sum(n >= room for n in lengths) / len(lengths)}
 
+    def examples(model):
+        """The good ones among the model's own answers to all prompts, by the tokens it wrote."""
+        how, groups = kit.SamplingParams(max_tokens=room, temperature=settings.get("temperature", 1.0), stop=renderer.get_stop_sequences()), []
+        for start in range(0, len(data), 16):
+            put("progress.json", {"step": 0, "phase": "sampling", "done": start, "of": len(data)})
+            asked = [model.sample(prompt=kit.ModelInput.from_ints(row[0]), num_samples=many, sampling_params=how) for row in data[start:start + 16]]
+            groups += [[(tuple(a.tokens), read(a.tokens), len(a.tokens) < room) for a in answer.result().sequences] for answer in asked]
+        kept = chosen(folder, put, settings, [row[1] for row in data], groups)
+        return [(data[n][0] + list(tokens), [0.0] * len(data[n][0]) + [1.0] * len(tokens)) for n, tokens in kept]
+
     try:
         if where == "fireworks":
             client = service.create_lora_training_client(base_model=name, rank=RANK, seed=0, training_tier="free" if settings["free"] else "paid")
@@ -342,6 +362,10 @@ def loop():
             client = service.create_lora_training_client(base_model=name, rank=RANK, seed=0).result()
         put("progress.json", {"step": 0, "phase": "before"})
         model = teacher = now("before")
+        if picks:
+            data, technique = examples(model), "sft"
+            batches = drawn()
+            put("progress.json", {"step": 0, "phase": "before"})
         if other and where == "fireworks":  # A model that is not being trained is asked over a connection of its own there.
             aside = connect()
             teacher = aside.create_sampling_client(base_model=other["model"], tokenizer=renderer.tokenizer)

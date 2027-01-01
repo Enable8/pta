@@ -5,12 +5,12 @@ import type { Validator } from '@earendil-works/pi-schema';
 import { happened } from './calls.ts';
 import { answerColumns, datasetVersions, getDataset, listDatasets, listTasks, plain, readRows, readTask, scoresFile, sourcesBehind, taskHome } from './datasets.ts';
 import { folders, readJson, readJsonl, readJsonlText, safeName, toJsonl, write, writeJson } from './files.ts';
-import { ANSWER, HOSTS, NEEDS as THERE, answers as answersThere, ask as askThere, goesOn, isHost, missing as missingThere, modelOf as modelThere, modelsAt, plan, priceOf as priceThere, question as hostedQuestion, start as startThere, tested } from './hosted.ts';
+import { ANSWER, HOSTS, NEEDS as THERE, answers as answersThere, ask as askThere, goesOn, isHost, missing as missingThere, modelOf as modelThere, modelsAt, picking, plan, priceOf as priceThere, question as hostedQuestion, start as startThere, tested } from './hosted.ts';
 import type { Host } from './hosted.ts';
 import { keyOf } from './providers.ts';
 import { MOST_TESTS, NEEDS as HERE, alive, answers, ask as askMac, logOf, missing, modelHere, progressOf, question as macQuestion, ready as readyMac, settingsOf, start as startMac, stop as stopMac, testsOf } from './mac.ts';
 import { run } from './run.ts';
-import { STOPPED, anObject, noteShape, open, pointShape, read, roundsShape, runShape, scoresShape, stringIn } from './shapes.ts';
+import { STOPPED, anObject, keptShape, noteShape, open, pointShape, read, roundsShape, runShape, scoresShape, stringIn } from './shapes.ts';
 import type { Conversation } from './mac.ts';
 import type { Answer, Line, Made, Note, Point, Round, Row, Run, RunDetails, Settings } from './shapes.ts';
 import { everyone, mine } from './who.ts';
@@ -84,10 +84,12 @@ export function reading(id: string, from = 0, to = Infinity) {
     const least = values.reduce<(typeof values)[number] | undefined>((a, b) => (a && a.value <= b.value ? a : b), undefined), most = values.reduce<(typeof values)[number] | undefined>((a, b) => (a && a.value >= b.value ? a : b), undefined);
     return [name, { first: values[0], last: values.at(-1), min: least, max: most, not_a_number_at: some.filter((p) => numbers(p).get(name) === null).map((p) => p.step).slice(0, MOST_POINTS), points: Array.from({ length: Math.min(values.length, MOST_POINTS) }, (_, n) => values[Math.round(n * thin)]).map(({ step, value }) => [step, value]) }];
   }));
-  return { run: id, status: it.status, where: it.where, ...(it.error === null ? null : { error: it.error }), ...(it.made ? { model: it.made } : null), technique: it.settings.technique ?? 'sft', step: last?.step ?? 0, of: it.settings.max_steps, ...(last?.at !== undefined && it.status === 'running' ? { seconds_since_last_step: Math.round(Date.now() / 1000 - last.at) } : null), test_rounds: roundsOf(id), notes: notesOf(id).map(({ step, text }) => ({ step, text })), metrics };
+  return { run: id, status: it.status, where: it.where, ...(it.error === null ? null : { error: it.error }), ...(it.made ? { model: it.made } : null), technique: it.settings.technique ?? 'sft', step: last?.step ?? 0, of: it.settings.max_steps, ...(last?.at !== undefined && it.status === 'running' ? { seconds_since_last_step: Math.round(Date.now() / 1000 - last.at) } : null), ...(keptOf(id) ? { answers: keptOf(id) } : null), test_rounds: roundsOf(id), notes: notesOf(id).map(({ step, text }) => ({ step, text })), metrics };
 }
+/** What a rejection sampling kept of the model's own answers, once it is known. */
+const keptOf = (id: string) => readJson(file(id, 'kept.json'), keptShape);
 /** For the page: how far a run is, and what came out. */
-export const detailsOf = (id: string): RunDetails => { const it = getRun(id); return { ...it, ...(it.where !== 'prime' ? { progress: progressOf(file(id, '')), tests: testsOf(file(id, '')) } : { progress: null, tests: null }), points: pointsOf(id).map(({ step, loss, reward }) => ({ step, ...(loss === undefined ? null : { loss }), ...(reward === undefined ? null : { reward }) })), rounds: roundsOf(id), notes: notesOf(id).map(({ step, text }) => ({ step, text })), lines: besides(id), asking: ASKED.includes(it.where) && it.status === 'trained' && refused(it) === null ? Math.ceil(2 * mostToAsk(id, [PAGE]) * 100) / 100 : null, refused: it.status === 'trained' ? refused(it) : null }; };
+export const detailsOf = (id: string): RunDetails => { const it = getRun(id); return { ...it, ...(it.where !== 'prime' ? { progress: progressOf(file(id, '')), tests: testsOf(file(id, '')) } : { progress: null, tests: null }), points: pointsOf(id).map(({ step, loss, reward }) => ({ step, ...(loss === undefined ? null : { loss }), ...(reward === undefined ? null : { reward }) })), rounds: roundsOf(id), notes: notesOf(id).map(({ step, text }) => ({ step, text })), lines: besides(id), kept: keptOf(id), asking: ASKED.includes(it.where) && it.status === 'trained' && refused(it) === null ? Math.ceil(2 * mostToAsk(id, [PAGE]) * 100) / 100 : null, refused: it.status === 'trained' ? refused(it) : null }; };
 export function stop(id: string): void {
   const it = getRun(id);
   if (it.where === 'prime' || it.status !== 'running') { throw new Error('This training cannot be stopped from here.'); }
@@ -191,12 +193,12 @@ const textIn = (row: Row, column: string): string => {
 export function testRows(dataset: string): Array<Row> { const rows = readRows(dataset), held = rows.filter((row) => row['split'] === 'test'); return held.length ? held : rows; }
 /** What agent_rl is ordered with: its tasks say the rest. */
 export interface TaskOrder { name: string; where: Where; dataset: string; benchmark?: string | undefined; base_model: string; settings: Settings }
-export interface Order extends TaskOrder { prompt_column: string; answer_column: string; system_prompt?: string | undefined }
+export interface Order extends TaskOrder { prompt_column: string; /** Only a rejection sampling with graders can do without. */ answer_column?: string | undefined; system_prompt?: string | undefined }
 export function prepare(order: Order | TaskOrder): Run {
   const { name, where, dataset, settings } = order;
   if (existsSync(file(name, 'run.json'))) { throw new Error(`A training "${name}" exists already. Choose another name.`); }
   const { base_model } = order;
-  if (where === 'mac') { modelHere(base_model); }
+  if (where === 'mac' && modelHere(base_model).on && settings.technique) { throw new Error('A decision model picks an answer and writes none, so it learns only from rows with their answers (sft).'); }
   if (!/^[\w.-]+\/[\w.:-]+$/.test(base_model)) { throw new Error('Name the base model as on Hugging Face: owner/model.'); }
   const examples = settings.technique === 'agent_rl' ? tasksOf(order) : rowsOf(order, base_model);
   return save({ id: name, where, dataset, base_model, examples, settings, created: new Date().toISOString(), status: 'prepared', provider_run: null, finished: null, error: null });
@@ -241,6 +243,8 @@ const answersShape = compile(obj({ answers: opt(arr(str())) }, open));
 function rowsOf(order: Order | TaskOrder, base_model: string): number {
   if (!('prompt_column' in order)) { throw new Error('Name the prompt column and the answer column.'); }
   const { name, where, dataset, benchmark, prompt_column, answer_column, system_prompt, settings } = order;
+  const needed = answer_column ?? '';
+  if (!needed && !settings.graders) { throw new Error('Name the answer_column, or graders.'); }
   const rows = readRows(dataset);
   const train = rows.filter((row) => row['split'] !== 'test');
   if (!train.length) { throw new Error('There is no row to train on.'); }
@@ -253,16 +257,18 @@ function rowsOf(order: Order | TaskOrder, base_model: string): number {
     const both = train.filter((row) => row.sources.some((s) => sources.has(s)) || prompts.has(textIn(row, prompt_column)));
     if (both.length) { throw new Error(`${both.length} rows of ${dataset} are also in the benchmark ${other}: ${both.slice(0, 20).map((row) => row.id).join(', ')}. Remove them first.`); }
   }
-  const answers = where === 'mac' && modelHere(base_model).on ? answersIn([...rows, ...tests], answer_column) : undefined;
+  const answers = where === 'mac' && modelHere(base_model).on ? answersIn([...rows, ...tests], needed) : undefined;
   const system = system_prompt ? [{ role: 'system', content: system_prompt }] : [];
-  const exampleOf = (row: Row) => ({ messages: [...system, { role: 'user', content: textIn(row, prompt_column) }, { role: 'assistant', content: textIn(row, answer_column) }] });
+  const exampleOf = (row: Row) => ({ messages: [...system, { role: 'user', content: textIn(row, prompt_column) }, { role: 'assistant', content: needed && textIn(row, needed) }] });
   const examples = train.map(exampleOf);
   write(file(name, 'dataset/train.jsonl'), toJsonl(examples));
+  // A script that grades gets the whole row.
+  if (settings.graders) { write(file(name, 'rows.jsonl'), toJsonl(train)); }
   if (where !== 'prime') {
     const some = tests.slice(0, MOST_TESTS), from = other !== undefined && getDataset(other).kind === 'table' ? other : dataset;
     write(file(name, 'test.jsonl'), toJsonl(some.map(exampleOf)));
     // Together takes the whole job, so nothing can be asked on the way.
-    if (where !== 'together' && some.length && answerColumns(readRows(from)).includes(answer_column)) { writeJson(file(name, 'tested.json'), { dataset: from, version: datasetVersions(from)[0]?.id ?? '', ids: some.map((row) => row.id) }); }
+    if (where !== 'together' && some.length && answerColumns(readRows(from)).includes(needed)) { writeJson(file(name, 'tested.json'), { dataset: from, version: datasetVersions(from)[0]?.id ?? '', ids: some.map((row) => row.id) }); }
     if (where === 'mac') { writeJson(file(name, 'settings.json'), { ...settingsOf(base_model, answers), system, ...settings, test_at: testAt(name, settings) }); }
   } else {
     write(file(name, 'config.toml'), `mode = "sft"
@@ -289,15 +295,17 @@ gpus_per_node = 1
   return examples.length;
 }
 
-/** The question to the person before anything starts. */
-export async function question(id: string): Promise<string> {
+/** The question to the person before anything starts. `grading`: what the graders of the answers do and cost (grading.ts). */
+export async function question(id: string, grading = ''): Promise<string> {
   const it = getRun(id);
-  if (it.where === 'mac') { return `Train "${id}" on this Mac? It teaches ${it.base_model}, which learns from ${it.examples} examples from ${it.dataset}${tested(testAt(id, it.settings))}. ${macQuestion(it.base_model, readFileSync(file(id, 'dataset/train.jsonl'), 'utf8').length + it.examples * (readJson(file(id, 'settings.json'), answersShape)?.answers ?? []).join('').length, (it.settings.max_steps * it.settings.batch_size) / it.examples)}`; }
+  const { technique, samples = 0, max_tokens = 0, max_steps, batch_size } = it.settings, picks = technique === 'rejection_sampling';
+  // A rejection sampling learns from answers of its own, and each may get as long as allowed: 4 characters a token.
+  if (it.where === 'mac') { return `Train "${id}" on this Mac? It teaches ${it.base_model}, which learns from ${it.examples} ${picks ? 'prompts' : 'examples'} from ${it.dataset}${picks ? picking(it.settings) : ''}${tested(testAt(id, it.settings))}. ${macQuestion(it.base_model, readFileSync(file(id, 'dataset/train.jsonl'), 'utf8').length + it.examples * (readJson(file(id, 'settings.json'), answersShape)?.answers ?? []).join('').length + (picks ? it.examples * max_tokens * 4 : 0), (max_steps * batch_size) / it.examples, picks ? it.examples * samples * max_tokens : 0, grading !== '')}${grading}`; }
   if (it.where !== 'prime') {
     const todo = await planOf(it), tasks = tasksIn(id);
     writeJson(file(id, 'settings.json'), todo);
-    const sends = tasks ? `runs ${some(tasks.train.length)} from ${it.dataset}${tasks.test.length ? ` and ${some(tasks.test.length, 'test ')}` : ''} in Docker on this computer, sends their instructions and what their commands print to ${nameOf(it.where)}` : `sends ${it.examples} examples from ${it.dataset}${it.where === 'together' ? '' : ' and its test rows'}`;
-    return `Start training "${id}" at ${nameOf(it.where)}? It ${sends}, ${hostedQuestion(it.where, todo)}`;
+    const sends = tasks ? `runs ${some(tasks.train.length)} from ${it.dataset}${tasks.test.length ? ` and ${some(tasks.test.length, 'test ')}` : ''} in Docker on this computer, sends their instructions and what their commands print to ${nameOf(it.where)}` : `sends ${it.examples} ${picks ? 'prompts' : 'examples'} from ${it.dataset}${it.where === 'together' ? '' : ' and its test rows'}`;
+    return `Start training "${id}" at ${nameOf(it.where)}? It ${sends}, ${hostedQuestion(it.where, todo)}${grading}`;
   }
   return `Start training "${id}" at Prime Intellect? It uploads ${it.examples} examples from ${it.dataset}, trains ${it.base_model} for ${it.settings.max_steps} steps and costs ${await price()}.`;
 }
