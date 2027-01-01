@@ -65,10 +65,10 @@ const rejection = obj({
 const opd = obj({ ...sampled, teacher_model: str({ description: 'The model it learns from: a larger one of the same family that the provider offers, or the base model itself: then the model teaches as it is before this training, and needs a teacher_prompt' }), teacher_prompt: opt(str({ description: 'Said to the teacher before every prompt, in place of the system prompt' })) });
 /** Practice on Harbor tasks: the model works in a container, one script at a time, and the tests of the task say how well it did. */
 const agentRl = obj({
-  name, where: oneOf(['tinker', 'fireworks'], { description: 'Where it trains. The containers run in Docker on this computer' }),
+  name, where: oneOf(['mac', 'tinker', 'fireworks'], { description: 'Where it trains. "mac" is this computer. The containers run in Docker on this computer in every case' }),
   dataset: str({ description: 'The Harbor dataset whose tasks it practises on. Every task must have passed its check' }),
   benchmark: opt(str({ description: 'The Harbor dataset that is the benchmark. Its tasks are the test, and practice tasks that are also in it are refused' })),
-  base_model: str({ description: 'Hugging Face id of a model that the provider trains from here' }), continue_from,
+  base_model: str({ description: 'Hugging Face id of a model that the provider trains from here, or of an LLM of this Mac' }), continue_from,
   max_steps: every.max_steps, learning_rate: every.learning_rate,
   tasks_per_step: int({ description: 'Tasks in one step' }),
   samples: int({ description: 'Tries of each task in a step' }),
@@ -151,7 +151,7 @@ export const handler = createMcpHandler(({ era }) => {
   offer(server, old, 'rl', 'Reinforcement learning: the model answers each prompt several times, and answers that are the one in the answer column become more likely. At Tinker or Fireworks.', rl, (given) => ({ ...samplingOf(given), technique: 'rl' }));
   offer(server, old, 'opd', 'On-policy distillation: the model answers each prompt itself and learns to choose its words as a larger teacher model would. It does not learn from the answer column: only the test rows are compared with it. At Tinker or Fireworks.', opd,
     ({ teacher_model, teacher_prompt, ...given }) => ({ ...samplingOf(given), technique: 'opd', teacher_model, ...(teacher_prompt === undefined ? null : { teacher_prompt }) }));
-  offer(server, old, 'agent_rl', 'Agent RL: the model works on each Harbor task several times in a container, one script at a time, and tries that earn more from the tests of the task than the others become more likely. At Tinker or Fireworks, with the containers in Docker on this computer.', agentRl,
+  offer(server, old, 'agent_rl', 'Agent RL: the model works on each Harbor task several times in a container, one script at a time, and tries that earn more from the tests of the task than the others become more likely. On this Mac, or at Tinker or Fireworks, with the containers in Docker on this computer.', agentRl,
     ({ max_steps, learning_rate, seq_len, tasks_per_step, samples, max_turns, max_tokens, temperature = 1 }) => ({ max_steps, learning_rate, seq_len, batch_size: tasks_per_step, samples, max_turns, max_tokens, temperature, technique: 'agent_rl' }));
   offer(server, old, 'rejection_sampling', 'Rejection sampling: the model as it is answers each prompt several times, the answers that are good enough are kept, and it learns from those as in sft. Good is what equals the answer column, or for free text what the graders give enough points. If no answer is good, nothing is trained. On this Mac, or at Tinker or Fireworks.', rejection,
     ({ max_steps, learning_rate, batch_size, seq_len, samples, max_tokens, temperature = 1, graders, threshold }) => ({ max_steps, learning_rate, batch_size, seq_len, samples, max_tokens, temperature, ...(graders ? { graders } : null), ...(threshold === undefined ? null : { threshold }), technique: 'rejection_sampling' }));

@@ -10,10 +10,11 @@ import { EventsClientExtension } from '@modelcontextprotocol/client/ext/events';
 import { anObject, fieldAt, read, strings } from '../server/shapes.ts';
 import type { JsonObject } from '../server/shapes.ts';
 
-/** A stand-in for uv: the last argument is the folder of the run. It takes two steps, then answers the test row. */
+/** A stand-in for uv: the last argument is the folder of the run. It takes two steps, then answers the test row. asked.txt keeps what it was asked to run. */
 const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
 writeFileSync(join(DATA, 'uv'), `#!/bin/bash
 folder="\${@: -1}"
+echo "$@" > "$folder/asked.txt"
 echo '{"step":1,"phase":"training","loss":0.5}' > "$folder/progress.json"; sleep 1.3
 echo '{"step":2,"phase":"training","loss":0.25}' > "$folder/progress.json"; sleep 1.3
 echo '[{"prompt":"q","right":"a","before":"b","after":"a"}]' > "$folder/tests.json"
@@ -53,7 +54,7 @@ void test('each technique is a tool, and its parameters are what it needs', asyn
   assert.ok(needs('sft').includes('batch_size') && !needs('rl').includes('batch_size'));
   assert.ok(['prompts_per_step', 'samples', 'max_tokens'].every((p) => needs('rl').includes(p)) && !needs('rl').includes('temperature'));
   assert.ok(needs('opd').includes('teacher_model') && fieldAt(named('rl'), 'properties.teacher_model') === undefined);
-  assert.deepEqual([fieldAt(named('agent_rl'), 'properties.where.enum'), needs('agent_rl')], [['tinker', 'fireworks'], ['name', 'where', 'dataset', 'base_model', 'max_steps', 'learning_rate', 'tasks_per_step', 'samples', 'max_turns', 'max_tokens', 'seq_len']]);
+  assert.deepEqual([fieldAt(named('agent_rl'), 'properties.where.enum'), needs('agent_rl')], [['mac', 'tinker', 'fireworks'], ['name', 'where', 'dataset', 'base_model', 'max_steps', 'learning_rate', 'tasks_per_step', 'samples', 'max_turns', 'max_tokens', 'seq_len']]);
   assert.ok(['prompt_column', 'answer_column', 'system_prompt'].every((p) => fieldAt(named('agent_rl'), `properties.${p}`) === undefined));
   assert.ok(['opd', 'agent_rl'].every((tool) => Object.values(read(anObject, named(tool)['properties'], tool)).every((p) => typeof fieldAt(p, 'description') === 'string')));
   assert.deepEqual((await events.list()).events.map((e) => e.name), ['training.progress']);
@@ -163,6 +164,18 @@ void test('agent_rl practises on Harbor tasks that passed their check, and the t
   assert.throws(() => training.getRun('unchecked'), /no training/);
   assert.match((await call('agent_rl', practice('agent', 'exam'), 'accept')).said ?? '', /^Started "agent" at Fireworks\./);
   assert.deepEqual([training.getRun('agent').status, started('agent')], ['running', true]);
+
+  // The same on this Mac, where nothing is sent away. mac.py asks the trained model later, so the settings name its files.
+  const here = { ...practice('here'), where: 'mac', base_model: 'mlx-community/gemma-4-e4b-it-4bit' }, file = (name: string) => readFileSync(join(DATA, 'runs/here', name), 'utf8');
+  assert.match((await call('agent_rl', here)).question ?? '', /^Train "here" on this Mac\? It runs 2 tasks from jobs in Docker on this computer, trains mlx-community\/gemma-4-e4b-it-4bit for 2 steps\. In each step it works on 2 tasks 4 times each, with at most 6 answers of 256 tokens for a try, .* It costs nothing, and no record leaves this computer\. This computer has to stay awake until it is done\. First it downloads the open model, 5\.2 GB\.$/);
+  const used = read(anObject, JSON.parse(file('settings.json')), 'settings.json');
+  assert.deepEqual([used['where'], used['model'], typeof used['revision'], used['system'], used['price'], used['most'], used['technique'], used['samples'], used['max_turns']], ['mac', 'mlx-community/gemma-4-e4b-it-4bit', 'string', [], { train: 0, prefill: 0, sample: 0 }, 0, 'agent_rl', 4, 6]);
+  assert.match((await call('agent_rl', { ...here, name: 'decides', base_model: 'jaredpalmer/kev-0.8b' })).said ?? '', /A decision model picks an answer and writes none, so it learns only from rows with their answers \(sft\)/);
+  // One model at a time trains here, so an earlier test must have ended.
+  while (training.trainsHere()) { await new Promise((later) => { setTimeout(later, 200); }); }
+  assert.match((await call('agent_rl', here, 'accept')).said ?? '', /^Started "here" on this Mac\./);
+  while (!existsSync(join(DATA, 'runs/here/asked.txt')) || !file('asked.txt')) { await new Promise((later) => { setTimeout(later, 100); }); }
+  assert.match(file('asked.txt'), /server\/hosted\.py train /);
 });
 void test('a client of the protocol before 2026-07-28 sees the tools, and its call prepares nothing', async () => {
   const old = new Client({ name: 'old', version: '1.0.0' });

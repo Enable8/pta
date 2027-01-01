@@ -8,6 +8,7 @@
 Fireworks and Tinker lend the GPUs, and the training loop runs here: sft on the rows' answers, or rl and opd on answers the model writes itself.
 rejection_sampling lets the untrained model answer every prompt several times, keeps the good answers (kept.py), and goes on with them as sft does.
 agent_rl has tasks.json in place of the rows: the model works on Harbor tasks in Docker on this computer, and learns from the tries that went better.
+agent_rl also trains a model of this Mac (`where` is mac). Then mackit.py stands in for the host, and nothing leaves this computer.
 Together takes the whole job, so a second start only goes on watching it.
 """
 import json, math, os, random, signal, subprocess, sys, threading, time
@@ -103,17 +104,25 @@ def format_of(chat):
     return next((n for n in names if "disable" in n), next((n for n in names if "low" in n), names[0]))
 
 def writer(chat, format=None):
+    if where == "mac":
+        import mackit
+        return mackit.Writer(name, settings["revision"])
     from tinker_cookbook import renderers
     from tinker_cookbook.tokenizer_utils import get_tokenizer
     return renderers.get_renderer(format or format_of(chat), get_tokenizer(chat))
 
 def words(renderer):
     """How a chat becomes tokens for the model, and its tokens become text again."""
+    if where == "mac":
+        return renderer.ask, renderer.read
     from tinker_cookbook.renderers import get_text_content
     return (lambda messages: renderer.build_generation_prompt(messages).to_ints()), (lambda tokens: get_text_content(renderer.parse_response(list(tokens))[0]).strip())
 
 def lender():
     """The library of the host, and what opens a session there."""
+    if where == "mac":
+        import mackit as kit
+        return kit, lambda: kit.ServiceClient(folder, settings["revision"])
     if where == "fireworks":
         from fireworks.training import sdk as kit
         return kit, lambda: kit.FiretitanServiceClient(api_key=os.environ["FIREWORKS_API_KEY"], base_url="https://api.fireworks.ai/training/v1/serverless")
@@ -170,7 +179,7 @@ def talk():
 
 def loop():
     chat = settings["chat"]  # The name at Hugging Face, which decides how a chat is written down.
-    format = begun.get("format") or format_of(chat)
+    format = None if where == "mac" else begun.get("format") or format_of(chat)  # mackit.py writes a chat down as the model's own files say.
     renderer = writer(chat, format)
     technique, many, room, other = settings.get("technique") or "sft", settings.get("samples", 1), settings.get("max_tokens", 0), settings.get("teacher")
     tasks = json.loads((folder / "tasks.json").read_text()) if technique == "agent_rl" else None
@@ -235,7 +244,7 @@ def loop():
     def now(label):
         """The model as it is at this moment, to be asked. Before the first step that is the untrained model, or the one it goes on from."""
         nonlocal sampler
-        if where == "tinker":  # Nothing is kept there under a name.
+        if where != "fireworks":  # Nothing is kept under a name at Tinker or on this Mac.
             return client.save_weights_and_get_sampling_client().result()
         sampler = client.save_weights_for_sampler(label).result().path
         return service.create_sampling_client(model_path=sampler, tokenizer=renderer.tokenizer)
@@ -407,8 +416,8 @@ def loop():
                 answers(now(f"test-{step + 1}") if technique == "sft" else model, "", step + 1)
         put("progress.json", {"step": steps, "phase": "after", **seen})  # The last step's numbers stay to be read.
         after = answers(now("after"), "after", steps)
-        if where == "tinker":
-            made, session, state = client.save_weights_for_sampler("final").result().path, None, None  # Its path names the training, and another can go on from it.
+        if where != "fireworks":
+            made, session, state = client.save_weights_for_sampler("final").result().path, None, None  # At Tinker its path names the training, and another can go on from it. On this Mac it is the folder of the add-on.
         else:
             session = service.training_session_name
             with kit.FireworksClient(api_key=os.environ["FIREWORKS_API_KEY"]) as account:
@@ -429,6 +438,13 @@ def loop():
 if __name__ == "__main__":
     if mode == "train":
         signal.signal(signal.SIGTERM, stopped)
-        put("model.json", together() if where == "together" else loop())
+        try:
+            put("model.json", together() if where == "together" else loop())
+        except SystemExit as end:
+            if where != "mac":
+                raise
+            # Python would wait for the thread of the model, which may still download it, load it or write an answer.
+            print(end.code, file=sys.stderr, flush=True)
+            os._exit(1)
     else:
         print("\n" + json.dumps(talk()))

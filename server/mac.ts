@@ -68,10 +68,11 @@ export const question = (model: string, characters: number, passes: number, writ
   const it = modelHere(model), { gb, speed, memory } = it, minutes = Math.max(2, Math.ceil((characters / 4 / speed / 60) * passes + writes / WRITES / 60));
   return `${graded ? 'The training itself costs nothing and runs on this computer.' : 'It costs nothing and no record leaves this computer.'} It takes very roughly ${minutes < 90 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`} and about ${memory} GB of memory, so the Mac will be slower.${downloaded(it) ? '' : ` First it downloads the open model, ${gb} GB.`}`;
 };
-export function start(folder: string): number {
+/** `tasks`: practice on Harbor tasks. That is the loop of hosted.py, which asks this Mac through mackit.py. */
+export function start(folder: string, tasks = false): number {
   release();
   const log = openSync(join(folder, 'log.txt'), 'w');
-  const child = spawn('uv', args('train', folder), { env, detached: true, stdio: ['ignore', log, log] });
+  const child = spawn('uv', tasks ? withPackages('python', join(ROOT, 'server/hosted.py'), 'train', folder) : args('train', folder), { env, detached: true, stdio: ['ignore', log, log] });
   child.on('error', () => undefined);
   closeSync(log);
   child.unref();
