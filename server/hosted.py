@@ -2,6 +2,7 @@
 
   hosted.py train <run folder>    reads settings.json, dataset/train.jsonl and test.jsonl; writes progress.json, metrics.jsonl, rounds.json, tests.json and, last, model.json
   hosted.py ask <run folder>      reads a prompt from stdin, prints what the model says before and after the training
+  hosted.py reply <run folder>    reads what another app asks from stdin (endpoint.ts), prints what the trained model says next
   hosted.py score <run folder>    reads a list of conversations from stdin, prints what the trained model says next in each, how long it took and how many tokens it read and wrote
 
 Fireworks and Tinker lend the GPUs, and the training loop runs here: sft on the rows' answers, or rl and opd on answers the model writes itself.
@@ -129,8 +130,9 @@ def talk():
     made, given = json.loads((folder / "run.json").read_text())["made"], sys.stdin.read()
     renderer = writer(settings["chat"], made.get("format"))
     (ask, read), (kit, connect) = words(renderer), lender()
-    system = [{"role": "system", "content": made["system"]}] if made.get("system") else []
-    how = kit.SamplingParams(max_tokens=settings["answer"], temperature=0.0, stop=renderer.get_stop_sequences())
+    asked = json.loads(given) if mode == "reply" else {}  # Here the instructions are in the messages already.
+    system = [{"role": "system", "content": made["system"]}] if made.get("system") and not asked else []
+    how = kit.SamplingParams(max_tokens=asked.get("max_tokens", settings["answer"]), temperature=asked.get("temperature", 0.0), top_p=asked.get("top_p", 1.0), stop=renderer.get_stop_sequences())
 
     def say(model, messages):
         start, prompt = time.monotonic(), ask([*system, *messages])
@@ -143,6 +145,9 @@ def talk():
     service = connect()
     try:
         trained = opened(model_path=made["sampler"] if where == "fireworks" else made["name"])
+        if asked:
+            it = say(trained, asked["messages"])
+            return {**it, "end": "length" if it["wrote"] >= asked["max_tokens"] else "stop"}
         with ThreadPoolExecutor(6) as pool:
             if mode == "score":
                 return list(pool.map(lambda messages: say(trained, messages), json.loads(given)))

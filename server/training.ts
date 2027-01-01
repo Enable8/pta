@@ -5,14 +5,14 @@ import type { Validator } from '@earendil-works/pi-schema';
 import { happened } from './calls.ts';
 import { answerColumns, datasetVersions, getDataset, listDatasets, listTasks, plain, readRows, readTask, scoresFile, sourcesBehind, taskHome } from './datasets.ts';
 import { folders, readJson, readJsonl, readJsonlText, safeName, toJsonl, write, writeJson } from './files.ts';
-import { ANSWER, HOSTS, NEEDS as THERE, answers as answersThere, ask as askThere, goesOn, isHost, missing as missingThere, modelOf as modelThere, modelsAt, plan, priceOf as priceThere, question as hostedQuestion, start as startThere, tested } from './hosted.ts';
+import { ANSWER, HOSTS, NEEDS as THERE, answers as answersThere, ask as askThere, goesOn, isHost, missing as missingThere, modelOf as modelThere, modelsAt, plan, priceOf as priceThere, question as hostedQuestion, reply as replyThere, start as startThere, tested } from './hosted.ts';
 import type { Host } from './hosted.ts';
 import { keyOf } from './providers.ts';
-import { MOST_TESTS, NEEDS as HERE, alive, answers, ask as askMac, logOf, missing, modelHere, progressOf, question as macQuestion, ready as readyMac, settingsOf, start as startMac, stop as stopMac, testsOf } from './mac.ts';
+import { MOST_TESTS, NEEDS as HERE, alive, answers, ask as askMac, logOf, missing, modelHere, progressOf, question as macQuestion, ready as readyMac, reply as replyMac, settingsOf, start as startMac, stop as stopMac, testsOf } from './mac.ts';
 import { run } from './run.ts';
 import { STOPPED, anObject, noteShape, open, pointShape, read, roundsShape, runShape, scoresShape, stringIn } from './shapes.ts';
 import type { Conversation } from './mac.ts';
-import type { Answer, Line, Made, Note, Point, Round, Row, Run, RunDetails, Settings } from './shapes.ts';
+import type { Answer, Prompt, Line, Made, Note, Point, Reply, Round, Row, Run, RunDetails, Settings } from './shapes.ts';
 import { everyone, mine } from './who.ts';
 
 /** On this Mac (mac.ts), at Prime Intellect, or at one of the others (hosted.ts). */
@@ -144,6 +144,11 @@ export async function answersOf(id: string, conversations: ReadonlyArray<Convers
   if (known) { throw new Error(`It was trained on ${known} of the ${prompts.length} prompts it would be tested with.`); }
   const said = await (isHost(where) ? answersThere(where, file(id, ''), hostKey(where), conversations) : answers(file(id, ''), conversations)), { prefill, sample } = priceOf(id);
   return said.map((a) => ({ said: a.said, seconds: a.seconds, cost: ((a.read ?? 0) * prefill + (a.wrote ?? 0) * sample) / 1e6 }));
+}
+/** What a trained model answers another app (endpoint.ts). Nothing is measured here, so it may be asked about what it learned from. */
+export async function reply(id: string, asked: Prompt, heard: (piece: string) => void, gone: AbortSignal): Promise<Reply> {
+  const { where } = canBeAsked(id);
+  return isHost(where) ? replyThere(where, file(id, ''), hostKey(where), asked) : replyMac(file(id, ''), asked, heard, gone);
 }
 export const listRuns = (): Array<Run> => folders(HOME()).filter((id) => existsSync(file(id, 'run.json'))).map(getRun);
 export const trainedModels = (): Array<Run> => listRuns().filter((r) => r.status === 'trained').sort((a, b) => (b.finished ?? '').localeCompare(a.finished ?? ''));

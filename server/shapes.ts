@@ -259,6 +259,15 @@ export type Line = Static<typeof line>;
 export type Answer = Static<typeof answer>;
 export const runShape = compile(runSchema), runsShape = compile(arr(runSchema)), runDetailsShape = compile(runDetails), progressShape = compile(progress), testsShape = compile(tests), pointShape = compile(point), roundsShape = compile(arr(obj({ step: num(), said: arr(str()) }, open))), noteShape = compile(note), answerShape = compile(answer), timedShape = compile(arr(obj({ said: str(), seconds: num(), /** Tokens, where they cost. */ read: opt(num()), wrote: opt(num()) }, open)));
 
+/** What another app asks a trained model, and how it is answered. `read` and `wrote` are tokens. `wrong`: the model cannot read that. */
+export interface Prompt { messages: ReadonlyArray<{ role: 'system' | 'user' | 'assistant'; content: string }>; max_tokens: number; temperature: number; top_p: number }
+const reply = union([obj({ said: str(), read: num(), wrote: num(), end: oneOf(['stop', 'length']) }, open), obj({ wrong: str() })]);
+export type Reply = Static<typeof reply>;
+/** What another app needs to ask a model. Off: no key yet, and what it costs there in dollars per million tokens. */
+const endpoint = union([obj({ on: lit(true), address: str(), model: str(), key: str() }), obj({ on: lit(false), price: obj({ prefill: num(), sample: num() }) })]);
+export const replyShape = compile(reply), endpointShape = compile(endpoint);
+export type Endpoint = Static<typeof endpoint>;
+
 // Chats
 
 /** `agent` and `trigger`: only in a chat that a trigger started. */
