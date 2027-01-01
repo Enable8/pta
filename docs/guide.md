@@ -44,7 +44,7 @@ What a person changes on these pages lies in `data/team/` as markdown files over
 
 ## Your models in other apps
 
-A trained model answers any program that can talk to OpenAI, while Groundwork is open (`server/endpoint.ts`). Under Try it, "Use it in other apps" has the address, the name of the model and the key.
+A trained model answers any program that can talk to OpenAI, while PTA is open (`server/endpoint.ts`). Under Try it, "Use it in other apps" has the address, the name of the model and the key.
 
 ```python
 from openai import OpenAI

@@ -46,7 +46,7 @@ function SignIn({ logins }: { logins: ReadonlyArray<keyof typeof LOGINS> }) {
       const { url } = await api('/auth/sign-in/social', signInShape, { provider, callbackURL: '/' }); location.href = url;
     } catch (error_) { fail(messageOf(error_)); }
   };
-  return <div className="sign-in"><Mark size={28} /><h1>Groundwork</h1>{waiting && <p className="soft">Finish in your browser</p>}{logins.map((id) => <button key={id} type="button" className="btn" onClick={() => void start(id)}>Continue with {LOGINS[id]}</button>)}<Failed error={error} /></div>;
+  return <div className="sign-in"><Mark size={28} /><h1>PTA</h1>{waiting && <p className="soft">Finish in your browser</p>}{logins.map((id) => <button key={id} type="button" className="btn" onClick={() => void start(id)}>Continue with {LOGINS[id]}</button>)}<Failed error={error} /></div>;
 }
 function Start() {
   const { data, error } = useApi('/account', accountShape);
@@ -59,7 +59,7 @@ function App({ name }: { name: string | null }) {
   return (
     <div className="app">
       <nav className="side" aria-label="Main">
-        <Link to="/" className="brand"><Mark size={20} />Groundwork</Link>
+        <Link to="/" className="brand"><Mark size={20} />PTA</Link>
         <div className="entries"><Link to="/" className="entry" current={!tab}><Icon name="plus" />New project</Link>
           {TABS.map(([id, name, icon]) => <Link key={id} to={`/${id}`} className="entry" current={tab === id}><Icon name={icon} />{name}</Link>)}
           <button type="button" className="entry" aria-haspopup="dialog" onClick={() => setSettings(true)}><Icon name="settings" />Settings</button></div>

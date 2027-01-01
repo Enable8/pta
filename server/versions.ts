@@ -6,7 +6,7 @@ import { read, rowShape } from './shapes.ts';
 import type { Changes, Kind, Row, Version } from './shapes.ts';
 
 /** Each dataset folder is a small git repository of its own, and every change to it is a commit. */
-const { PATH = '' } = process.env, WHO = 'Groundwork', MAIL = 'groundwork@localhost';
+const { PATH = '' } = process.env, WHO = 'PTA', MAIL = 'pta@localhost';
 // Settings of the person, such as signing or hooks, have no place here.
 const env = { PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: WHO, GIT_AUTHOR_EMAIL: MAIL, GIT_COMMITTER_NAME: WHO, GIT_COMMITTER_EMAIL: MAIL };
 const git = (folder: string, ...args: Array<string>): string => execFileSync('git', ['--git-dir', join(folder, '.git'), '--work-tree', folder, '-c', 'core.quotepath=off', ...args], { cwd: folder, env, encoding: 'utf8', maxBuffer: 500_000_000, stdio: ['ignore', 'pipe', 'pipe'] });

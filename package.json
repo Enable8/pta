@@ -1,5 +1,5 @@
 {
-  "name": "groundwork",
+  "name": "pta",
   "private": true,
   "type": "module",
   "main": "desktop/main.ts",

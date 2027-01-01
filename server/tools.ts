@@ -39,6 +39,7 @@ export const setup = (role: Role, { model, effort }: { model: string; effort?: s
 type Api = Parameters<ToolRegistration['execute']>[1];
 type Ctx = Parameters<ToolRegistration['execute']>[2];
 
+// PTA was called Groundwork before. These kinds keep that name, because the saved chats are read by it.
 /** Which agent works in a conversation. Without a name it is the one the chat belongs to. */
 export const RoleDoc = defineDoc<{ agent: string | null; /** Handed out by a teammate, not by the lead. */ helps?: boolean }>({ kind: 'groundwork.agent', version: 1, scope: 'conversation', history: 'latest', fork: 'initial', initial: () => ({ agent: null }), checkpointWhen: () => false });
 
@@ -163,7 +164,7 @@ async function recordsFor(api: Api, context: Ctx, dataset: string, sources: Read
 
 const dataset = str({ description: 'Name of the dataset' });
 const not_in = opt(str({ description: 'Another dataset. What stands behind its rows or tasks is skipped. Name the benchmark here when you build training data' }));
-const listDatasetsTool = defineTool({ name: 'list_local_datasets', description: 'The datasets in Groundwork: those built here, and public ones that were added. To search Hugging Face, Harbor Hub or Kaggle, use find_datasets.', parameters: obj({}), replay: 'safe', async execute() { return show(listDatasets()); } });
+const listDatasetsTool = defineTool({ name: 'list_local_datasets', description: 'The datasets in PTA: those built here, and public ones that were added. To search Hugging Face, Harbor Hub or Kaggle, use find_datasets.', parameters: obj({}), replay: 'safe', async execute() { return show(listDatasets()); } });
 const createDatasetTool = defineTool({
   name: 'create_dataset', description: 'Create an empty dataset. "table" holds rows with columns. "harbor" holds RL tasks in the Harbor format.',
   parameters: obj({ name: str({ description: 'Lowercase letters, digits and hyphens' }), kind: oneOf(['table', 'harbor']), description: str({ description: 'One plain sentence' }) }),
@@ -332,13 +333,13 @@ const scoreModels = defineTool({
     return { ...show(await score(plan, codeIn(async () => await sandboxOf(api, context) ?? await newSandbox(api, context)), context.abortSignal)), details: { dataset: order.dataset } };
   },
 });
-const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or be asked by a grader. That goes for those on this Mac too, also after a training. Those of the type "trained here" were trained in Groundwork, on this Mac or at the provider their id starts with. Those of the types "base model on this Mac" and "decision model on this Mac" are the open models a training on this Mac can start from, as they are before it. They are free.', parameters: obj({}), replay: 'safe', async execute() {
+const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or be asked by a grader. That goes for those on this Mac too, also after a training. Those of the type "trained here" were trained in PTA, on this Mac or at the provider their id starts with. Those of the types "base model on this Mac" and "decision model on this Mac" are the open models a training on this Mac can start from, as they are before it. They are free.', parameters: obj({}), replay: 'safe', async execute() {
   // Without the newest list, the prices of the training stand.
   await freshPrices(candidates().map((c) => c.id)).catch(() => undefined);
   return show(candidates());
 } });
 
-const listGradersTool = defineTool({ name: 'list_graders', description: 'The graders in Groundwork: each asks a model questions, or is a script.', parameters: obj({}), replay: 'safe', async execute() { return show(listGraders()); } });
+const listGradersTool = defineTool({ name: 'list_graders', description: 'The graders in PTA: each asks a model questions, or is a script.', parameters: obj({}), replay: 'safe', async execute() { return show(listGraders()); } });
 const saveGraderTool = defineTool({
   name: 'save_grader', description: 'Make a grader for free text, or replace the one with this name. Give either `script`, or `model`, `prompt` and `questions`. A script is Python with a function grade(prompt, generated, row) that gives a number from 0 to 1, or several by name such as {"short": True, "language": 0.5}. It runs in the sandbox. Take it for all that code can tell: length, language, a word that must or must not be there. A model reads the prompt and answers the questions: a decision model answers fast and cheaply, an LLM also says why. In the prompt, {generated} stands for the text to grade and {prompt} for the task it was written for. Everything else it has to know stands in the prompt. A question, or a whole script, with `weight` 3 counts three times as much as one with 1, which is what it gets when you give none. A new weight needs no new measurement. A noul is a yes or no, and yes has to be the good answer. A score goes through its levels from the worst to the best. A choice names the `right` option. The person sees and changes it under Graders. Nothing is asked yet, so it costs nothing.',
   parameters: obj({ name: str({ description: 'Lowercase letters, digits and hyphens' }), description: str({ description: 'What it is for, in one plain sentence' }), script: opt(str()), weight: opt(num({ description: 'Of a script' })), model: opt(str({ description: 'A decision model or an LLM from list_models' })), prompt: opt(str()), questions: opt(map(question, { description: 'By a short name, such as same_writer. At most 10' })) }),
@@ -399,7 +400,7 @@ const all: ReadonlyArray<ToolRegistration> = [
     readTasks, checkTasks, readProvider, ...trainingTools, webSearch, shell, importFileTool, listModels, listGradersTool, saveGraderTool, tryGradersTool, scoreModels, askTrained,
   ].map(inTurn),
 ];
-export const Tools = defineExtension({ name: 'groundwork', tasks: [Job], tools: all.filter((t) => !scripts.includes(t)) });
+export const Tools = defineExtension({ name: 'pta', tasks: [Job], tools: all.filter((t) => !scripts.includes(t)) });
 
 // What a person added
 
@@ -485,7 +486,7 @@ function usedBy(name: string, args: JsonObject, { output, details }: ToolExecuti
   return { on: SANDBOX, did: [{ text: name === 'shell' ? noted(stringIn(args, 'command') ?? '') : inWords(args), ...(end === undefined ? null : { got: end }) }] };
 }
 /** Notes each call, and tells the triggers. A chat that a trigger started tells them nothing, so they cannot go in a circle. */
-export const callsOf = (chat: string, agent: () => string, tells: boolean) => defineExtension({ name: 'groundwork-calls', hooks: [hook(ToolTask, {
+export const callsOf = (chat: string, agent: () => string, tells: boolean) => defineExtension({ name: 'pta-calls', hooks: [hook(ToolTask, {
   async afterTool(call, result, api, context) {
     const ok = result.isError !== true, theirs = (await api.snapshot(RoleDoc, api.conversationId, context))?.agent ?? agent(), named = stringIn(call.arguments, 'skill'), dataset = stringIn(call.arguments, 'name');
     noteCall({ tool: call.name, agent: theirs, chat, ok, ...(call.name === 'read_skill' && named !== undefined ? { skill: named } : null), ...(fieldIn(result.details, 'refused') === true ? { refused: true } : usedBy(call.name, given(call.arguments), result)) });

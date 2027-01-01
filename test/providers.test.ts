@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 process.env.DATA_DIR = DATA;
 for (const name of ['PRIME_API_KEY', 'FIREWORKS_API_KEY', 'TOGETHER_API_KEY', 'TINKER_API_KEY']) {delete process.env[name]; }
 const { IDS, about, connect, disconnect, keyOf, listProviders } = await import('../server/providers.ts');

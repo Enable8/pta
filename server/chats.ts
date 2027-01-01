@@ -18,7 +18,7 @@ import { Approval, Codemode, JobsDoc, ProjectDoc, Tools, callsOf, inTurn, ownToo
 import { mine } from './who.ts';
 
 interface Open { harness: Harness; root: Conversation; registry: ReturnType<typeof createRegistry> }
-const own = () => defineExtension({ name: 'groundwork-own', tools: ownTools().map(inTurn) });
+const own = () => defineExtension({ name: 'pta-own', tools: ownTools().map(inTurn) });
 /** What a chat works with: its own agent, or the lead, as they are written today. */
 const agentOf = (chat: Chat) => setup(roleOr(chat.agent), chat.model === undefined ? undefined : { model: chat.model, effort: chat.effort });
 const HOME = () => mine('chats');
@@ -47,7 +47,7 @@ export function openChat(id: string): Promise<Open> {
     const registry = createRegistry();
     registry.install(Tools); registry.install(Codemode); registry.install(own()); registry.install(callsOf(id, () => roleOr(chat.agent).id, chat.trigger === undefined));
     const harness = await Harness.open(await openNodeSqliteStorage(join(home, 'session.sqlite')), {
-      models, registry, identity: { attribution: null, client: 'groundwork' }, onReport: (report) => console.error(`[${id.slice(0, 8)}]`, report.kind, report.error),
+      models, registry, identity: { attribution: null, client: 'pta' }, onReport: (report) => console.error(`[${id.slice(0, 8)}]`, report.kind, report.error),
     }, context);
     const root = await harness.root(context, { agent: agentOf(chat) });
     await root.configure(agentOf(chat), context);

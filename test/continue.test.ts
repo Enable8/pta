@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 /** A stand-in for uv. Each training leaves weights that name it, "bad" breaks. */
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 writeFileSync(join(DATA, 'uv'), `#!/bin/bash
 folder="\${@: -1}"; name=$(basename "$folder")
 if [[ "$*" == *" score "* ]]; then echo '[{"said":"1","seconds":1}]'; exit; fi
@@ -95,5 +95,5 @@ void test('a provider is told which weights to go on from, and the question name
   change({ finished: new Date(Date.now() - 31 * 86_400_000).toISOString() });
   assert.throws(() => training.prepare(order('f3', 'far', { ...there, continue_from: 'f1' })), /for 30 days, and they are over/);
   change({}, { state: undefined });
-  assert.throws(() => training.prepare(order('f3', 'far', { ...there, continue_from: 'f1' })), /before Groundwork kept/);
+  assert.throws(() => training.prepare(order('f3', 'far', { ...there, continue_from: 'f1' })), /before PTA kept/);
 });

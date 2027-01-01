@@ -169,7 +169,7 @@ export const goOn = async (folder: string, conversation: Conversation): Promise<
 export const reply = (folder: string, asked: Prompt, heard: (piece: string) => void, gone: AbortSignal): Promise<Reply> => turn(folder, 'chat', asked, replyShape, 9, heard, gone);
 /** A folder as that of a run, for an open model as it is before any training. `system` is said to it before each conversation. */
 export async function withBase<T>(model: string, system: string, work: (folder: string) => Promise<T>, answers?: ReadonlyArray<string>): Promise<T> {
-  const folder = mkdtempSync(join(tmpdir(), 'groundwork-'));
+  const folder = mkdtempSync(join(tmpdir(), 'pta-'));
   try {
     writeJson(join(folder, 'settings.json'), { ...settingsOf(model, answers), system: system ? [{ role: 'system', content: system }] : [] });
     return await work(folder);

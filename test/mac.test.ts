@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 /** A stand-in for uv: the last argument is the folder of the run. "slow" trains until it is stopped, "bad" breaks. */
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 writeFileSync(join(DATA, 'uv'), `#!/bin/bash
 folder="\${@: -1}"
 if [[ "$*" == *"mac.py score"* ]]; then cat > "$folder/asked.json"; echo '[{"said":"hello","seconds":1}]'; exit; fi

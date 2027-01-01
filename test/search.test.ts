@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { JsonObject } from '../server/shapes.ts';
 
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 process.env.DATA_DIR = DATA;
 for (const name of ['EXA', 'FIRECRAWL', 'TAVILY', 'BRAVE', 'PARALLEL']) { delete process.env[`${name}_API_KEY`]; }
 const { chosen, connectEngine, disconnectEngine, listEngines, searchWeb } = await import('../server/search.ts');

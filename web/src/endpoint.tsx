@@ -10,7 +10,7 @@ export function InOtherApps({ id, place, here }: { id: string; place: string; he
   return <>
     <Failed error={error ?? failed} />
     {data && (data.on ? <>
-      <p className="soft">Works with apps that take an OpenAI-compatible address, while Groundwork is open.</p>
+      <p className="soft">Works with apps that take an OpenAI-compatible address, while PTA is open.</p>
       <dl className="facts is-copied">{([['Address', data.address, data.address], ['Model', data.model, data.model], ['Key', data.key, `${data.key.slice(0, 7)}…`]] as const).map(([name, text, shown]) => <div key={name}><dt>{name}</dt><dd><code>{shown}</code><Copy name={name} text={text} /></dd></div>)}</dl>
       {!here && turn(false)}
     </> : <>

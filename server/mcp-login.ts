@@ -34,7 +34,7 @@ const waiting = new Map<string, Waiting>();
 export interface Wish { scopes?: string | undefined; client?: Login['client'] | undefined }
 export async function beginLogin(url: string, back: string, keep: (it: Login) => Promise<void>, wish: Wish = {}): Promise<McpLogin> {
   const { at, how } = await placeOf(url), { metadata, resource } = how, scope = wish.scopes ?? rightsOf(at), state = randomUUID(), methods = metadata?.token_endpoint_auth_methods_supported;
-  const us = wish.client ?? await registerClient(at.authorizationServerUrl, { ...how, ...(scope === undefined ? null : { scope }), clientMetadata: { client_name: 'Groundwork', redirect_uris: [back], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], ...(!methods || methods.includes('none') ? { token_endpoint_auth_method: 'none' } : null) } });
+  const us = wish.client ?? await registerClient(at.authorizationServerUrl, { ...how, ...(scope === undefined ? null : { scope }), clientMetadata: { client_name: 'PTA', redirect_uris: [back], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], ...(!methods || methods.includes('none') ? { token_endpoint_auth_method: 'none' } : null) } });
   const { authorizationUrl, codeVerifier } = await startAuthorization(at.authorizationServerUrl, { clientInformation: us, redirectUrl: back, state, ...(metadata ? { metadata } : null), ...(resource ? { resource } : null), ...(scope === undefined ? null : { scope }) });
   waiting.set(state, { person: me(), used: false, state: { done: false, error: null }, async end(code, iss) {
     validateAuthorizationResponseIssuer({ iss, expectedIssuer: metadata?.issuer, issParameterSupported: metadata?.authorization_response_iss_parameter_supported === true });

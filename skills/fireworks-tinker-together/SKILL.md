@@ -50,7 +50,7 @@ In every step the model works on tasks_per_step tasks, samples times each. It wo
 
 - The earlier model has to be of the same provider and base model. The size of the add-on stays.
 - Tinker: every model trained there from here, for as long as it is not deleted there.
-- Fireworks: for 30 days after its training. Older models lack what it takes, and Groundwork says so. Never tried.
+- Fireworks: for 30 days after its training. Older models lack what it takes, and PTA says so. Never tried.
 - Together: every finished job. Never tried.
 
 ## What was measured

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { JsonObject } from '../server/shapes.ts';
 
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 process.env['DATA_DIR'] = DATA;
 after(() => rmSync(DATA, { recursive: true }));
 const sets = await import('../server/datasets.ts'), { CLOSE, OPEN, pack, unpack } = await import('../server/mount.ts');

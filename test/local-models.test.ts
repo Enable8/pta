@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-')), HUB = join(DATA, 'models/hub');
+const DATA = mkdtempSync(join(tmpdir(), 'pta-')), HUB = join(DATA, 'models/hub');
 /** A stand-in for uv: says what the chip can do, downloads a model (the one of Qwen3.5 never ends, Ministral fails), and loads one. */
 writeFileSync(join(DATA, 'uv'), `#!${process.execPath}
 const fs = require('node:fs'), args = process.argv, at = args.indexOf('download');

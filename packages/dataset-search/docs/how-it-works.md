@@ -1,6 +1,6 @@
 # How the public datasets are indexed
 
-Written 2026-12-30. Updated 2027-01-01, when the search became this package. Paths of data are below the `folder` that the package is given. In Groundwork that is `data`.
+Written 2026-12-30. Updated 2027-01-01, when the search became this package. Paths of data are below the `folder` that the package is given. In PTA that is `data`.
 
 The search for public datasets runs on this computer and asks no language model. It keeps an index of three hubs: Hugging Face, Harbor Hub and Kaggle. This note says how each hub gets into that index, and what a search adds to it.
 
@@ -128,7 +128,7 @@ A request waits 60 seconds at most. After an error of the server it is sent agai
 
 **At a search** (`findKaggle`). Each search with words runs `kaggle datasets list --search=<words>` once. That takes 0.5 to 0.9 seconds and gives 20 datasets. `put` writes those that the table does not hold.
 
-**Why the program.** The web list of Kaggle answers without a login, and it also gives a subtitle, tags and a license. In a test it stopped answering after about 120 requests. The program uses the login in the home folder of the owner. Groundwork does not read that login.
+**Why the program.** The web list of Kaggle answers without a login, and it also gives a subtitle, tags and a license. In a test it stopped answering after about 120 requests. The program uses the login in the home folder of the owner. PTA does not read that login.
 
 ## From an `Entry` to a row: `put`
 
@@ -152,7 +152,7 @@ The spelling uses these counts, added over the three hubs. A word in fewer than 
 
 ## What a search does with the index
 
-In Groundwork two callers use `find`: the page, through `GET /api/hubs/<hub>?q=`, and the agents, through the tool `find_datasets`.
+In PTA two callers use `find`: the page, through `GET /api/hubs/<hub>?q=`, and the agents, through the tool `find_datasets`.
 
 1. It drops filler words, such as "give me all the datasets related to".
 2. It starts the full reads that are due.

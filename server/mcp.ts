@@ -60,7 +60,7 @@ async function connect({ id, url, header, key, login: signed, nango }: Place): P
     until.set(nameOf(id ?? ''), end - EARLY);
     return connect({ name: '', header: 'Authorization', ...at });
   }
-  const client = new Client({ name: 'groundwork', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } });
+  const client = new Client({ name: 'pta', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } });
   await client.connect(new StreamableHTTPClientTransport(await checkAddress(url), { requestInit: { headers: headersWith(header, key) }, ...(signed ? { authProvider: signedIn(id, signed) } : null), fetch: fetchThere }), { timeout: 20_000 });
   return client;
 }

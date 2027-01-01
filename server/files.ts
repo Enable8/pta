@@ -14,7 +14,7 @@ export function holdData(): DatabaseSync {
   try { lock.exec('BEGIN EXCLUSIVE'); return lock; }
   catch (error) {
     lock.close();
-    if (error instanceof Error && error.message === 'database is locked') { throw new Error(`Groundwork already runs on the data in ${DATA}. Stop it, then start again.`, { cause: error }); }
+    if (error instanceof Error && error.message === 'database is locked') { throw new Error(`PTA already runs on the data in ${DATA}. Stop it, then start again.`, { cause: error }); }
     throw error;
   }
 }

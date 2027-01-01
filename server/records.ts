@@ -24,7 +24,7 @@ const opening = new Map<string, Promise<string>>();
 async function volumeOf(chat: string): Promise<string> {
   const file = home(chat, 'volume.json'), known = readJson(file, volumeShape);
   if (known) { return known.id; }
-  const going = opening.get(file) ?? (async () => { const id = await openVolume(`groundwork-${chat}`); writeJson(file, { id, sandboxes: [] }); return id; })().finally(() => opening.delete(file));
+  const going = opening.get(file) ?? (async () => { const id = await openVolume(`pta-${chat}`); writeJson(file, { id, sandboxes: [] }); return id; })().finally(() => opening.delete(file));
   opening.set(file, going);
   return going;
 }

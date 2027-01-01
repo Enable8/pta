@@ -78,7 +78,7 @@ function asked(body: unknown) {
 function modelFor(name: string): Run {
   const it = askable().find((r) => modelId(r) === name);
   if (!it) { throw refusal(404, `There is no model "${name}" here.`, 'model_not_found'); }
-  if (!isOn(it)) { throw refusal(403, `"${name}" is not on for other apps. Turn it on in Groundwork, on the page of the model.`, 'model_not_on'); }
+  if (!isOn(it)) { throw refusal(403, `"${name}" is not on for other apps. Turn it on in PTA, on the page of the model.`, 'model_not_on'); }
   if (!isHost(it.where) && trainsHere()) { throw refusal(503, 'A model is training on this Mac now. Ask again when that is over.'); }
   return it;
 }
@@ -93,11 +93,11 @@ export const endpoint = new Hono();
 endpoint.onError((error, c) => c.json(inOpenAIs(error), isRefusal(error) ? error.status : 500, { 'x-should-retry': 'false' }));
 endpoint.use('*', async (c, next) => {
   const person = personOf(/^Bearer (.+)$/i.exec(c.req.header('authorization') ?? '')?.[1] ?? '');
-  if (person === undefined) { throw refusal(401, 'This is not the key of Groundwork. It stands on the page of a trained model.', 'invalid_api_key'); }
+  if (person === undefined) { throw refusal(401, 'This is not the key of PTA. It stands on the page of a trained model.', 'invalid_api_key'); }
   return as(person, next);
 });
 const seconds = (iso: string | null) => Math.floor((iso === null ? Date.now() : Date.parse(iso)) / 1000);
-endpoint.get('/models', (c) => c.json({ object: 'list', data: askable().filter(isOn).map((r) => ({ id: modelId(r), object: 'model', created: seconds(r.finished), owned_by: 'groundwork' })) }));
+endpoint.get('/models', (c) => c.json({ object: 'list', data: askable().filter(isOn).map((r) => ({ id: modelId(r), object: 'model', created: seconds(r.finished), owned_by: 'pta' })) }));
 endpoint.post('/chat/completions', async (c) => {
   const { model, messages, stream: inPieces, usage: counts, ...how } = asked(await c.req.json().catch(() => { throw refusal(400, 'The request is not JSON.'); })), run = modelFor(model), system = run.made?.system;
   // The instructions it was trained with, unless the app brings its own.
@@ -125,4 +125,4 @@ endpoint.post('/chat/completions', async (c) => {
     await sent;
   });
 });
-endpoint.all('*', () => { throw refusal(404, 'Groundwork answers at /v1/chat/completions and /v1/models.'); });
+endpoint.all('*', () => { throw refusal(404, 'PTA answers at /v1/chat/completions and /v1/models.'); });

@@ -166,7 +166,7 @@ const places = new Set<string>();
 process.once('exit', () => { for (const folder of places) { rmSync(folder, { recursive: true, force: true }); } });
 /** Harbor can only run tasks that lie in a folder. */
 async function readTasks({ id, version }: Omit<From, 'size'>): Promise<Contents> {
-  const to = mkdtempSync(join(tmpdir(), 'groundwork-'));
+  const to = mkdtempSync(join(tmpdir(), 'pta-'));
   places.add(to);
   const { code, out } = await run('harbor', ['download', `${id}@${version}`, '-o', to], { env: { HARBOR_TELEMETRY: '0' }, minutes: 15 });
   const folder = join(to, id.slice(id.indexOf('/') + 1)), all = folders(folder).filter((t) => existsSync(join(folder, t, 'task.toml')));
