@@ -54,20 +54,20 @@ function KeyRow({ it, part, reload }: { it: SearchProvider; part: typeof KEYED[n
   );
 }
 
-/** Asks the server for something that can need a login, and stays until the person has signed in. */
-function useLogin() {
+/** Asks the server for something that can need a login, and stays until the person has signed in, or until `gone` says that they gave up. */
+export function useLogin() {
   const on = useRef(true);
   useEffect(() => { on.current = true; return () => { on.current = false; }; }, []);
-  return async (path: string, body: unknown, needed: boolean): Promise<void> => {
+  return async (path: string, body: unknown, needed: boolean, gone?: () => boolean): Promise<void> => {
     // Opened before anything is asked: a browser opens a window only right after a click.
     const at = needed ? window.open('about:blank', '', 'width=560,height=760') : null;
     try {
       const { login } = await api(path, mcpAddedShape, body);
-      if (!login) { return; }
+      if (!login || gone?.()) { return; }
       if (!at) { throw new Error('Your browser blocked the window. Allow pop-ups for this page and try again.'); }
       at.location.href = login.url;
       // Some login pages hide their window from us, which looks the same as closing it. So only the server is asked.
-      while (on.current) {
+      while (on.current && !gone?.()) {
         await new Promise((next) => { setTimeout(next, 1000); });
         const { done, error } = await api(`/mcp/logins/${login.state}`, mcpLoginShape);
         if (error !== null) { throw new Error(error); }

@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { messageOf, providersShape } from '../../server/shapes.ts';
 import type { About, Provider } from '../../server/shapes.ts';
 import { send, useApi } from './api.ts';
 import { Back, Failed, Text } from './bits.tsx';
+import { useLogin } from './connectors.tsx';
 import { Icon } from './icons.tsx';
 import { Link, go } from './main.tsx';
 
@@ -19,21 +20,31 @@ function Details({ name, about: { meta, body }, children }: { name: string; abou
   );
 }
 
-/** Either the button to connect, or the sign with a button that forgets the key. A key from the environment is not ours to forget. */
+/** Either the button to connect, or the sign with a button that forgets the key. A key from the environment is not ours to forget. Where the provider signs in through the browser, Connect opens its page and waits for the approval there; a key can still be pasted. */
 function Row({ it, label, reload, whole = false }: { it: Omit<Provider, 'about'>; label: ReactNode; reload: () => void; whole?: boolean }) {
   const [open, show] = useState(false), [key, set] = useState(''), [busy, wait] = useState(false), [error, fail] = useState<string | null>(null);
   const act = async (work: () => Promise<void>) => {
     wait(true); fail(null);
     try { await work(); set(''); show(false); reload(); } catch (error_) { fail(messageOf(error_)); } finally { wait(false); }
   };
+  // `away`: the person is at the provider's page. Each sign-in has a number, so one that was given up stops asking.
+  const [away, leave] = useState(false), turn = useRef(0), login = useLogin();
+  const stop = () => { turn.current += 1; leave(false); };
+  const signIn = async () => {
+    const mine = (turn.current += 1), gone = () => turn.current !== mine;
+    leave(true); fail(null);
+    // After a sign-in that failed, a key can still be pasted.
+    try { await login(`/providers/${it.id}/sign-in`, {}, true, gone); if (!gone()) { reload(); } } catch (error_) { if (!gone()) { fail(messageOf(error_)); show(true); } } finally { if (!gone()) { leave(false); } }
+  };
   return (
     <div className={whole ? 'provider is-whole' : 'provider'}>
       <div className="provider-line">
         <span className="tile is-logo"><img src={`/logos/${it.logo}`} alt="" /></span>{label}
         {it.connected ? <span className="status"><Icon name="tick" size={14} />{whole && it.connected === 'env' ? `Connected by ${it.env}` : 'Connected'}</span>
-          : !open && <button type="button" className="btn" aria-label={`Connect ${it.name}`} onClick={() => show(true)}>Connect</button>}
+          : !open && !away && <button type="button" className="btn" aria-label={`Connect ${it.name}`} onClick={() => (it.signIn ? void signIn() : show(true))}>Connect</button>}
         {it.connected === 'key' && <button type="button" className="btn" aria-label={`Disconnect ${it.name}`} disabled={busy} onClick={() => void act(() => send(`/providers/${it.id}`, undefined, 'DELETE'))}>Disconnect</button>}
       </div>
+      {away && !it.connected && <div className="provider-wait"><span className="soft">Approve the sign-in at {it.name}.</span><button type="button" className="btn" onClick={() => { stop(); show(true); }}>Paste a key instead</button><button type="button" className="btn" onClick={stop}>Cancel</button></div>}
       {open && !it.connected && (
         <form onSubmit={(e) => { e.preventDefault(); void act(() => send(`/providers/${it.id}`, { key })); }}>
           <input type="password" autoFocus autoComplete="off" spellCheck={false} aria-label={`API key of ${it.name}`} placeholder="Paste your API key" value={key} onChange={(e) => set(e.target.value)} />

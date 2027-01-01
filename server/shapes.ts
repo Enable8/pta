@@ -105,7 +105,8 @@ export const triggersShape = compile(arr(trigger)), triggerEditShape = compile(o
 
 const about = obj({ meta: map(str()), body: str() }, open);
 const keyed = { id: str(), name: str(), logo: str(), keys: str(), env: str(), connected: nullable(oneOf(['key', 'env'])) };
-const provider = obj({ ...keyed, about }, open), searchProvider = obj({ ...keyed, about: str(), price: str() }, open);
+/** `signIn`: the person can approve in the browser instead of pasting a key. */
+const provider = obj({ ...keyed, about, signIn: bool() }, open), searchProvider = obj({ ...keyed, about: str(), price: str() }, open);
 const providers = obj({ local: obj({ about, missing: nullable(str()) }, open), hosted: arr(provider) }, open);
 /** An open model that this Mac can train. `gb`, `run` and `train` in GB: its download, and what it takes on the graphics chip to answer and to be trained. */
 const openModel = obj({ id: str(), name: str(), /** It picks one of the answers it is given, and writes nothing. */ decides: bool(), gb: num(), run: num(), train: num(), state: oneOf(['absent', 'downloading', 'here', 'training']), /** GB that lie here. */ came: num(), /** GB on the graphics chip, null when it is not there. */ loaded: nullable(num()), /** Models trained from it. */ children: num(), error: nullable(str()) }, open);
