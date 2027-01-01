@@ -198,7 +198,7 @@ export const scoresShape = compile(arr(scoreSchema));
 /** `answers`: the mean of each question, by grader. */
 const place = obj({ ...score, cases: num(), success: num(), cost: num(), seconds: num(), answers: opt(map(map(num()))) }, open);
 export type Place = Static<typeof place>;
-export const scoreboardShape = compile(obj({ newest: num(), versions: arr(obj({ number: num(), places: arr(place), graders: arr(graded) }, open)) }, open));
+export const scoreboardShape = compile(obj({ newest: num(), versions: arr(obj({ number: num(), places: arr(place), graders: arr(graded), /** The open models among them that can be trained on this Mac. */ bases: arr(str()), recommended: opt(str()) }, open)) }, open));
 
 // Training
 

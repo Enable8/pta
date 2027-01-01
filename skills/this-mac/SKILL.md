@@ -2,11 +2,26 @@
 name: Training on this Mac
 description: What training on this Mac can do, how to choose settings for mcp__training__sft, and what was measured here
 ---
-Free, and the training sends nothing away. It teaches one model, Qwen3 4B, a small add-on (LoRA) from a table dataset. Harbor tasks cannot be trained here.
+Free, and the training sends nothing away. It teaches a small open model an add-on (LoRA) from a table dataset. Harbor tasks cannot be trained here.
+
+## Which base model
+
+Take the one the person picked. They can see on the benchmark how each does before training: the lead measures that. When they picked none, take Qwen3 4B, the only one a whole project was trained with here, and say in one line that there are others. More than one can be trained on the same dataset, one after the other, and measured on the same benchmark.
+
+| base_model | Download | Languages, by its maker |
+| --- | --- | --- |
+| mlx-community/Qwen3-4B-Instruct-2507-4bit | 2.3 GB | not looked up |
+| mlx-community/Qwen3.5-4B-4bit | 3.0 GB | 201 |
+| mlx-community/gemma-4-e4b-it-4bit | 5.2 GB | 35 and more, 140 in its first training |
+| mlx-community/gemma-4-e2b-it-4bit | 3.6 GB | as E4B |
+| mlx-community/Ministral-3-3B-Instruct-2512-4bit | 2.8 GB | dozens; names 11, Hebrew is not among them |
+| mlx-community/granite-4.1-3b-4bit | 2.1 GB | 12 tested in its successor 4.2; Hebrew is not among them |
+
+All answer without thinking first, in the training and after it.
 
 ## Settings for mcp__training__sft, with where "mac"
 
-- **learning_rate**: 5e-5. It worked here in the one task that was tried. Rates from other tools do not carry over: this one multiplies the add-on by 20.
+- **learning_rate**: 5e-5, but 1e-5 for Ministral: at 5e-5 it broke and gave only empty answers. Rates from other tools do not carry over: this one multiplies the add-on by 20.
 - **batch_size**: 4.
 - **max_steps** = rows / batch_size x passes. Take 3 passes, or up to 8 below 200 rows. Never less than 2: after one pass our model was worse than untrained (84 against 91 of 155), half a pass later better (105).
 - **seq_len**: above the longest prompt and answer together, at about 4 characters per token. A longer row stops the training, it is not cut. Keep it below 2048.
@@ -15,6 +30,8 @@ Free, and the training sends nothing away. It teaches one model, Qwen3 4B, a sma
 ## What was measured
 
 An M4 Pro with 24 GB, 878 complaints to be sorted into 11 issues, 3 passes: 81 minutes and 5.4 GB. Right on 258 new cases: 60% before, 68% after. The gain was in the common issues; with every issue counted equally there was none.
+
+All six were also trained for under two minutes on short made-up rows, only to see that they learn. That says nothing about which one is best for a task. Memory with rows of about 1,000 tokens and batch_size 4: Qwen3, Ministral and Granite about 6 GB, Qwen3.5 8 GB, Gemma 4 E2B 10 GB, Gemma 4 E4B 12 GB. When the Mac has too little, lower batch_size. Qwen3.5 takes about 4 times as long to train as Qwen3.
 
 ## Read the result with care
 

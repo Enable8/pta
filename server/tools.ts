@@ -323,7 +323,7 @@ const importFileTool = defineTool({
 
 const scoreModels = defineTool({
   name: 'score_models', callers, description: 'Measure how models do on a dataset: success, cost and time. The person sees the question with two buttons first, and the result under the tab Benchmark, once finish_step names the dataset as the benchmark. Models answer the test rows of a table, or work on every Harbor task in Docker. In the result, success is a share, and cost (dollars) and seconds are averages for one row or task. Harbor tasks bring their own tests. For free text in a table name `graders`: each model writes a text for every row, every grader gives it points, and success is the mean of all their answers, by weight. Takes minutes.',
-  parameters: obj({ dataset, models: arr(str(), { description: 'Ids from list_models' }), instructions: opt(str({ description: 'Table only: what to decide and what each answer means. Every model that was not trained here gets the same. The list of answers is added by itself' })), prompt_column: opt(str({ description: 'Table only: what the model reads' })), answer_column: opt(str({ description: 'Table only: the right answer, from a short list' })), graders: opt(arr(str(), { description: 'Table only: names from list_graders, for free text. Then answer_column is not needed' })) }),
+  parameters: obj({ dataset, models: arr(str(), { description: 'Ids from list_models' }), instructions: opt(str({ description: 'Table only: what to decide and what each answer means. Every model that was not trained here gets the same, also the base models on this Mac. The list of answers is added by itself' })), prompt_column: opt(str({ description: 'Table only: what the model reads' })), answer_column: opt(str({ description: 'Table only: the right answer, from a short list' })), graders: opt(arr(str(), { description: 'Table only: names from list_graders, for free text. Then answer_column is not needed' })) }),
   async execute(order, api, context) {
     await ready(order.dataset);
     await freshPrices(order.models);
@@ -336,7 +336,7 @@ const scoreModels = defineTool({
     return { ...show(await score(plan, codeIn(async () => await sandboxOf(api, context) ?? await newSandbox(api, context)), context.abortSignal)), details: { dataset: order.dataset } };
   },
 });
-const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or be asked by a grader. Those of the type "trained here" were trained in Groundwork, on this Mac or at the provider their id starts with.', parameters: obj({}), replay: 'safe', async execute() {
+const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or be asked by a grader. Those of the type "trained here" were trained in Groundwork, on this Mac or at the provider their id starts with. Those of the type "base model on this Mac" are the open models a training on this Mac can start from, as they are before it. They are free.', parameters: obj({}), replay: 'safe', async execute() {
   // Without the newest list, the prices of the training stand.
   await freshPrices(candidates().map((c) => c.id)).catch(() => undefined);
   return show(candidates());

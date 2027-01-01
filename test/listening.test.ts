@@ -36,7 +36,7 @@ void test('the trainer starts a training, hears when it ends, and its report com
   sets.createDataset('rows', 'table', 'Rows');
   await sets.addRows('rows', [{ data: { q: 'one', a: '1', split: 'train' }, sources: [] }, { data: { q: 'two', a: '2', split: 'test' }, sources: [] }]);
   answers('Train on rows', [calls('delegate', { agent: 'trainer', title: 'Train', task: 'Train on rows' }), ...['The trainer has started.', 'Ask me anything meanwhile.', 'Halfway, noted.', 'Broken, noted.', 'Quiet, noted.', 'Good news.'].map(says)], [
-    calls('mcp__training__sft', { name: 'mine', where: 'mac', dataset: 'rows', base_model: '', prompt_column: 'q', answer_column: 'a', max_steps: 5, learning_rate: 5e-5, batch_size: 4, seq_len: 512 }),
+    calls('mcp__training__sft', { name: 'mine', where: 'mac', dataset: 'rows', base_model: 'mlx-community/Qwen3-4B-Instruct-2507-4bit', prompt_column: 'q', answer_column: 'a', max_steps: 5, learning_rate: 5e-5, batch_size: 4, seq_len: 512 }),
     ...['It runs.', 'Halfway: step 3 of 5.', 'The loss of step 4 is no number.', 'No step for 1000 seconds.', 'It learned the tone.'].map(says),
   ]);
   const chat = chats.createChat('Train it'), root: Array<Update> = [], theirs: Array<Update> = [], rests = () => root.at(-1)?.live.busy === false;

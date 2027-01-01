@@ -1,10 +1,12 @@
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { compile, obj, str } from '@earendil-works/pi-schema';
 import type { Validator } from '@earendil-works/pi-schema';
-import { DATA, ROOT, readJson } from './files.ts';
+import { DATA, ROOT, readJson, writeJson } from './files.ts';
 import { answerShape, messageOf, progressShape, read, testsShape, timedShape } from './shapes.ts';
 import type { Answer } from './shapes.ts';
 
@@ -12,11 +14,25 @@ import type { Answer } from './shapes.ts';
 export const possible = process.platform === 'darwin' && process.arch === 'arm64';
 /** What is missing before this computer can train. Null: nothing. */
 export const missing = (): string | null => (!possible ? 'Needs a Mac with an Apple chip' : (process.env.PATH ?? '').split(delimiter).some((p) => existsSync(join(p, 'uv'))) ? null : 'Needs uv: docs.astral.sh/uv');
-export const MODEL = 'mlx-community/Qwen3-4B-Instruct-2507-4bit', REVISION = '50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b';
+/** The open models that can be trained here, each in the one version that was tried. `gb` is its download, `speed` the tokens a second and `memory` the GB that a training took, measured on an M4 Pro. */
+export const MODELS: ReadonlyArray<{ name: string; id: string; revision: string; gb: number; speed: number; memory: number }> = [
+  { name: 'Qwen3 4B', id: 'mlx-community/Qwen3-4B-Instruct-2507-4bit', revision: '50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b', gb: 2.3, speed: 250, memory: 6 },
+  { name: 'Qwen3.5 4B', id: 'mlx-community/Qwen3.5-4B-4bit', revision: '0e7ffd5c629ef7719d4cbc04069232580bfa9d9c', gb: 3, speed: 60, memory: 8 },
+  { name: 'Gemma 4 E4B', id: 'mlx-community/gemma-4-e4b-it-4bit', revision: '475b9088d29754a3379866cf5aeb6b41acd313c2', gb: 5.2, speed: 170, memory: 12 },
+  { name: 'Gemma 4 E2B', id: 'mlx-community/gemma-4-e2b-it-4bit', revision: '238767527555cb75a05732a84dff5d6ba0dd6809', gb: 3.6, speed: 360, memory: 10 },
+  { name: 'Ministral 3 3B', id: 'mlx-community/Ministral-3-3B-Instruct-2512-4bit', revision: 'a962dcb09eee4169c890e544c9eb938f1113fdee', gb: 2.8, speed: 255, memory: 6 },
+  { name: 'Granite 4.1 3B', id: 'mlx-community/granite-4.1-3b-4bit', revision: 'b1b476b5a17c46b7d6cd663b4a8ed44b66720aef', gb: 2.1, speed: 310, memory: 6 },
+];
+export function modelHere(id: string) {
+  const it = MODELS.find((m) => m.id === id);
+  if (!it) { throw new Error(`This Mac cannot train "${id}". It trains ${MODELS.map((m) => m.id).join(', ')}.`); }
+  return it;
+}
 export const MOST_TESTS = 50, NEEDS = ['mlx-lm==0.32.2'];
 
 const HOME = join(DATA, 'models');
-const downloaded = () => existsSync(join(HOME, 'hub', `models--${MODEL.replace('/', '--')}`, 'snapshots', REVISION));
+/** Whether the open model lies on this Mac already. */
+export const downloaded = (id: string, revision: string) => existsSync(join(HOME, 'hub', `models--${id.replace('/', '--')}`, 'snapshots', revision));
 const { PATH = '', HOME: USER = '' } = process.env, env = { PATH, HOME: USER, HF_HOME: HOME, HF_HUB_DISABLE_TELEMETRY: '1' };
 const args = (...rest: Array<string>) => ['run', '--no-project', '--python', '3.12', ...NEEDS.flatMap((n) => ['--with', n]), 'python', join(ROOT, 'server/mac.py'), ...rest];
 
@@ -27,10 +43,9 @@ export const logOf = (folder: string): string => { try { return readFileSync(joi
 export function alive(folder: string, pid: number): boolean {
   try { return execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' }).includes(folder); } catch { return false; }
 }
-/** Judged by one measurement on an M4 Pro: about 250 tokens a second. */
-export const question = (characters: number, passes: number): string => {
-  const minutes = Math.max(2, Math.ceil((characters / 4 / 250 / 60) * passes));
-  return `It costs nothing and no record leaves this computer. It takes very roughly ${minutes < 90 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`} and about 6 GB of memory, so the Mac will be slower.${downloaded() ? '' : ' First it downloads the open model, 2.3 GB.'}`;
+export const question = (model: string, characters: number, passes: number): string => {
+  const { id, revision, gb, speed, memory } = modelHere(model), minutes = Math.max(2, Math.ceil((characters / 4 / speed / 60) * passes));
+  return `It costs nothing and no record leaves this computer. It takes very roughly ${minutes < 90 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`} and about ${memory} GB of memory, so the Mac will be slower.${downloaded(id, revision) ? '' : ` First it downloads the open model, ${gb} GB.`}`;
 };
 export function start(folder: string): number {
   release();
@@ -66,17 +81,18 @@ function talk<T>(what: 'score', folder: string, text: string, shape: Validator<T
 }
 
 /** The model that is being tried. It stays in memory between questions, because loading takes far longer than answering. */
-type Loaded = { folder: string; child: ChildProcessWithoutNullStreams; problem: string; over: boolean; idle?: NodeJS.Timeout; heard?: ((line: string | null) => void) | undefined };
+type Use = 'ask' | 'chat';
+type Loaded = { folder: string; use: Use; child: ChildProcessWithoutNullStreams; problem: string; over: boolean; idle?: NodeJS.Timeout; heard?: ((line: string | null) => void) | undefined };
 let loaded: Loaded | null = null;
 const IDLE = 3 * 60_000;
 /** It ends by itself when nothing more can come, after what it is answering now. */
 function release(): void { const it = loaded; loaded = null; if (it) { clearTimeout(it.idle); it.child.stdin.end(); } }
 function rest(it: Loaded): void { clearTimeout(it.idle); it.idle = setTimeout(() => { if (loaded === it) { release(); } }, IDLE).unref(); }
 /** Loads the model, if it is not there already. */
-export function ready(folder: string): Loaded {
-  if (loaded?.folder === folder && !loaded.over) { rest(loaded); return loaded; }
+export function ready(folder: string, use: Use = 'ask'): Loaded {
+  if (loaded?.folder === folder && loaded.use === use && !loaded.over) { rest(loaded); return loaded; }
   release();
-  const child = spawn('uv', args('ask', folder), { env, stdio: ['pipe', 'pipe', 'pipe'] }), it: Loaded = { folder, child, problem: '', over: false };
+  const child = spawn('uv', args(use, folder), { env, stdio: ['pipe', 'pipe', 'pipe'] }), it: Loaded = { folder, use, child, problem: '', over: false };
   const end = () => { it.over = true; it.heard?.(null); };
   createInterface({ input: child.stdout }).on('line', (line) => { if (line.startsWith('{')) { it.heard?.(line); } });
   child.stderr.on('data', (d) => { it.problem = (it.problem + d).slice(-4000); }); child.stdin.on('error', () => undefined);
@@ -84,15 +100,27 @@ export function ready(folder: string): Loaded {
   loaded = it; rest(it);
   return it;
 }
-export const ask = (folder: string, text: string): Promise<Answer> => next(async () => {
-  const it = ready(folder), late = setTimeout(() => { it.child.kill(); }, 3 * 60_000);
+const turn = <T>(folder: string, use: Use, said: unknown, shape: Validator<T>, minutes: number): Promise<T> => next(async () => {
+  const it = ready(folder, use), late = setTimeout(() => { it.child.kill(); }, minutes * 60_000);
   clearTimeout(it.idle);
   try {
-    const line = await new Promise<string | null>((done) => { it.heard = done; it.child.stdin.write(`${JSON.stringify(text)}\n`); });
+    const line = await new Promise<string | null>((done) => { it.heard = done; it.child.stdin.write(`${JSON.stringify(said)}\n`); });
     if (line === null) { throw new Error(it.problem.trim().split('\n').at(-1) || 'The model did not answer.'); }
-    return read(answerShape, JSON.parse(line), 'The answer of the model');
+    return read(shape, JSON.parse(line), 'The answer of the model');
   } finally { clearTimeout(late); it.heard = undefined; if (loaded === it) { rest(it); } }
 });
+export const ask = (folder: string, text: string): Promise<Answer> => turn(folder, 'ask', text, answerShape, 3);
 export type Conversation = ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>;
 /** What the model says next in each conversation, with the time it took. */
 export const answers = (folder: string, conversations: ReadonlyArray<Conversation>) => talk('score', folder, JSON.stringify(conversations), timedShape, 60);
+const saidShape = compile(obj({ said: str() }));
+/** What the model says next in one conversation. It stays loaded for the next one. Shorter than the 10 minutes that solver.py waits. */
+export const goOn = async (folder: string, conversation: Conversation): Promise<string> => (await turn(folder, 'chat', conversation, saidShape, 9)).said;
+/** A folder as that of a run, for an open model as it is before any training. `system` is said to it before each conversation. */
+export async function withBase<T>(model: string, system: string, work: (folder: string) => Promise<T>): Promise<T> {
+  const { id, revision } = modelHere(model), folder = mkdtempSync(join(tmpdir(), 'groundwork-'));
+  try {
+    writeJson(join(folder, 'settings.json'), { model: id, revision, system: system ? [{ role: 'system', content: system }] : [] });
+    return await work(folder);
+  } finally { if (loaded?.folder === folder) { release(); } rmSync(folder, { recursive: true, force: true }); }
+}
