@@ -34,5 +34,7 @@ A grader gives a free text points. It is only of use when good texts get more th
 - **Real answers to something else.** They keep the style, but have to fail on the facts.
 - **Bland ones** that you write: right in the facts, but in the words of an assistant. They have to fail on the style.
 - **Almost right ones** that you write: one wrong date, name or number.
+- **Broken ones**: real answers in which you put words that do not exist. They have to fail on the language.
+- **Real answers in other words**, when a text should sound like a certain person: say the same as short and plain, without their habits. When these get as much as the real ones, the grader cannot tell good models apart. Report that, also when all else is right.
 
 Look at each question on its own. One that gives every text the same says nothing: have it made sharper or taken out. One that fails real answers is wrong, whatever else it does well. Then read the prompt of the grader: does it hold personal details, or texts that are also in the benchmark or the training? Does it ask two things in one question? Does it ask a model for something that code can count?

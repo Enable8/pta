@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { scoreboardShape } from '../../server/shapes.ts';
 import type { Graded, Kind, Place } from '../../server/shapes.ts';
 import { useApi } from './api.ts';
-import { Failed } from './bits.tsx';
+import { Failed, Fold } from './bits.tsx';
 import { Icon } from './icons.tsx';
 import { Link } from './main.tsx';
 
@@ -18,7 +18,7 @@ const money = (usd: number) => (usd > 0 && usd < 0.01 ? `$${usd.toPrecision(2)}`
 /** How models did on a dataset: success against cost and against time, and a table with the best first. */
 export function Scoreboard({ dataset, kind }: { dataset: string; kind: Kind }) {
   const { data, error } = useApi(`/datasets/${dataset}/scores`, scoreboardShape, 4000), [chosen, choose] = useState<number | null>(null), [over, point] = useState<string | null>(null);
-  const shown = data?.versions.find((v) => v.number === chosen) ?? data?.versions[0], places = shown?.places ?? [];
+  const shown = data?.versions.find((v) => v.number === chosen) ?? data?.versions[0], places = shown?.places ?? [], prompts = Map.groupBy(places.filter((p) => p.instructions), (p) => p.instructions);
   // One answer costs too little to read, so a table counts a thousand.
   const many = kind === 'table' ? 1000 : 1, one = kind === 'table' ? 'row' : 'task', costName = kind === 'table' ? 'Cost of 1,000 rows' : 'Cost of a task', timeName = `Time for a ${one}`;
   return (
@@ -34,8 +34,9 @@ export function Scoreboard({ dataset, kind }: { dataset: string; kind: Kind }) {
         </div>
         <div className="table is-scores"><table>
           <thead><tr><th>Model</th><th>Success</th><th>{costName}</th><th>{timeName}</th><th>{kind === 'table' ? 'Rows' : 'Tasks'}</th></tr></thead>
-          <tbody>{places.map((p) => <tr key={p.model} className={over === p.model ? 'is-over' : ''} onPointerEnter={() => point(p.model)} onPointerLeave={() => point(null)}><td>{p.name}</td><td>{percent(p.success)}</td><td>{money(p.cost * many)}</td><td>{time(p.seconds)}</td><td>{p.cases}</td></tr>)}</tbody>
+          <tbody>{places.map((p) => <tr key={p.model} className={over === p.model ? 'is-over' : ''} onPointerEnter={() => point(p.model)} onPointerLeave={() => point(null)}><td>{p.name}{p.instructions && <span className="soft"> + prompt</span>}</td><td>{percent(p.success)}</td><td>{money(p.cost * many)}</td><td>{time(p.seconds)}</td><td>{p.cases}</td></tr>)}</tbody>
         </table></div>
+        {prompts.size > 0 && <div className="folds">{[...prompts].map(([said, told]) => <Fold key={said} name={`The prompt of ${told.map((p) => p.name).join(', ')}${told[0].given ? `: ${told[0].given}` : ''}`}><pre className="code">{said}</pre></Fold>)}</div>}
         {shown.graders.length > 0 && <div className="table is-scores"><table>
           <thead><tr><th>Grader</th>{places.map((p) => <th key={p.model}>{p.name}</th>)}</tr></thead>
           {shown.graders.map((g) => { const asked = [...new Set(places.flatMap((p) => Object.keys(p.answers?.[g.name] ?? {})))]; return <tbody key={g.name}>

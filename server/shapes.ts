@@ -190,7 +190,7 @@ const scoreCase = obj({ id: str(), score: num(), said: str(), cost: num(), secon
 /** `weights`: by question. The scores of a script share its one `weight`. */
 const graded = obj({ name: str(), model: opt(str()), mark: str(), weight, weights: opt(map(num())) }, open);
 export type Graded = Static<typeof graded>;
-const score = { model: str(), name: str(), at: str(), version: str(), /** The mark changes when the grader does. One without a model is code. */ graders: opt(arr(graded)) }, scoreSchema = obj({ ...score, cases: arr(scoreCase) }, open);
+const score = { model: str(), name: str(), at: str(), version: str(), /** The mark changes when the grader does. One without a model is code. */ graders: opt(arr(graded)), /** What a model that was not trained here was told, and in a few words what that holds. */ instructions: opt(str()), given: opt(str()) }, scoreSchema = obj({ ...score, cases: arr(scoreCase) }, open);
 export type ScoreCase = Static<typeof scoreCase>;
 export type Score = Static<typeof scoreSchema>;
 export const scoresShape = compile(arr(scoreSchema));
