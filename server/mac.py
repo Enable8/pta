@@ -77,6 +77,7 @@ if sys.argv[1] in ("chat", "score"):
     model.eval()
 
 if sys.argv[1] == "chat":
+    print("\n" + json.dumps({"gpu": mx.get_active_memory()}), flush=True)
     for line in sys.stdin:
         messages = [*settings["system"], *json.loads(line)]
         # A longer one would not fit in the memory. An answer without a script ends the work, and the task is judged as it stands.
