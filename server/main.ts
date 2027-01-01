@@ -11,7 +11,7 @@ if (existsSync(join(ROOT, '.env'))) { process.loadEnvFile(join(ROOT, '.env')); }
 // Before the parts below open anything.
 let lock: ReturnType<typeof holdData>;
 try { lock = holdData(); } catch (error) { console.error(messageOf(error)); process.exit(1); }
-const [chats, sets, team, tools, custom, graders, mcp, triggers, training, providers, scores, hubs, find, search, sandboxes, logins, calls, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./team.ts'), import('./tools.ts'), import('./custom.ts'), import('./graders.ts'), import('./mcp.ts'), import('./triggers.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./find.ts'), import('./search.ts'), import('./sandbox.ts'), import('./mcp-login.ts'), import('./calls.ts'), import('./shapes.ts')]);
+const [chats, sets, team, tools, custom, graders, mcp, triggers, training, providers, scores, hubs, find, search, sandboxes, logins, calls, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./team.ts'), import('./tools.ts'), import('./custom.ts'), import('./graders.ts'), import('./mcp.ts'), import('./triggers.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./find.ts'), import('./search.ts'), import('./sandbox.ts'), import('./mcp-login.ts'), import('./calls.ts'), import('./shapes.ts')]), local = await import('./local-models.ts');
 
 const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'), { headersOf, signInFor } = await import('./app.ts'), trainingServer = (await import('./training-mcp.ts')).handler, { tellEnded, tellOnTheWay, training: inTraining } = await import('./listening.ts');
 const PORT = Number(process.env.PORT || 4320), HOME = `http://127.0.0.1:${PORT}`, BACK = `${HOME}/signed-in/mcp`;
@@ -83,6 +83,10 @@ app.get('/api/connectors', (c) => c.json(mcp.connectors));
 app.get('/api/log/:part/:id', (c) => c.json(calls.logOf(`${c.req.param('part')}/${c.req.param('id')}`, Number(c.req.query('offset') ?? 0))));
 app.get('/api/models', (c) => c.json(training.trainedModels()));
 app.delete('/api/models/:id', (c) => { training.deleteModel(c.req.param('id')); return c.json({}); });
+
+app.get('/api/local-models', async (c) => c.json(await local.listOpen()));
+app.post('/api/local-models/:name/:what', async (c) => { await local.act(c.req.param('name'), c.req.param('what')); return c.json({}); });
+app.delete('/api/local-models/:name', (c) => { local.remove(c.req.param('name')); return c.json({}); });
 
 // Training for any MCP client: a tool for each technique, and events that tell how far a training is.
 app.all('/api/training', (c) => trainingServer.fetch(c.req.raw));

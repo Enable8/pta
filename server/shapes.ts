@@ -105,6 +105,13 @@ const about = obj({ meta: map(str()), body: str() }, open);
 const keyed = { id: str(), name: str(), logo: str(), keys: str(), env: str(), connected: nullable(oneOf(['key', 'env'])) };
 const provider = obj({ ...keyed, about }, open), searchProvider = obj({ ...keyed, about: str(), price: str() }, open);
 const providers = obj({ local: obj({ about, missing: nullable(str()) }, open), hosted: arr(provider) }, open);
+/** An open model that this Mac can train. `gb`, `run` and `train` in GB: its download, and what it takes on the graphics chip to answer and to be trained. */
+const openModel = obj({ id: str(), name: str(), gb: num(), run: num(), train: num(), state: oneOf(['absent', 'downloading', 'here', 'training']), /** GB that lie here. */ came: num(), /** GB on the graphics chip, null when it is not there. */ loaded: nullable(num()), /** Models trained from it. */ children: num(), error: nullable(str()) }, open);
+/** `chip` is null until it was asked, or when it cannot be. Its `gb` is what the graphics chip may use of the memory. */
+const openModels = obj({ missing: nullable(str()), chip: nullable(obj({ name: str(), gb: num() }, open)), free: num(), models: arr(openModel) }, open);
+export type OpenModel = Static<typeof openModel>;
+export type OpenModels = Static<typeof openModels>;
+export const openModelsShape = compile(openModels);
 export type About = Static<typeof about>;
 export type Provider = Static<typeof provider>;
 export type SearchProvider = Static<typeof searchProvider>;

@@ -14,6 +14,7 @@ import { DatasetBody, Datasets } from './datasets.tsx';
 import { Deletable } from './deletable.tsx';
 import { Graders } from './graders.tsx';
 import { Icon, Mark } from './icons.tsx';
+import { LocalModels } from './local-models.tsx';
 import { Providers } from './providers.tsx';
 import { Models, NewChat } from './pages.tsx';
 import { Skills } from './skills.tsx';
@@ -26,7 +27,7 @@ export const Link = ({ to, className, children, current }: { to: string; classNa
   <a href={to} className={className} aria-current={current ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) { return; } e.preventDefault(); go(to); }}>{children}</a>
 );
 
-const TABS = [['datasets', 'Datasets', 'data'], ['graders', 'Graders', 'grade'], ['models', 'Models', 'model'], ['connectors', 'Connectors', 'plug'], ['providers', 'Training Providers', 'train'], ['agents', 'Agents', 'agent'], ['skills', 'Skills', 'sheet'], ['tools', 'Tools', 'tool']] as const;
+const TABS = [['datasets', 'Datasets', 'data'], ['graders', 'Graders', 'grade'], ['models', 'Models', 'model'], ['local-models', 'Local Models', 'server'], ['connectors', 'Connectors', 'plug'], ['providers', 'Training Providers', 'train'], ['agents', 'Agents', 'agent'], ['skills', 'Skills', 'sheet'], ['tools', 'Tools', 'tool']] as const;
 const says = ({ state, agents, created, training }: ChatInfo) => (state === 'asks' ? 'Waiting for you' : state === 'working' ? (agents ? `${count(agents, 'agent')} working` : 'The lead is working') : training ? 'Training' : day(created));
 const Project = ({ chat, current, onDeleted }: { chat: ChatInfo; current: boolean; onDeleted: () => void }) => (
   <Deletable name={chat.title} path={`/chats/${chat.id}`} question="Delete this project? Its datasets and models stay." onDeleted={onDeleted}>
@@ -68,7 +69,7 @@ function App({ name }: { name: string | null }) {
       <div className="page">
         {tab === 'chats' && first ? <ChatPage key={first} id={first} info={chats?.find((c) => c.id === first)} />
           : tab === 'datasets' ? (first ? <div className="plain"><DatasetBody key={first} name={first} task={second} onTask={(task) => go(`/datasets/${first}${task ? `/${task}` : ''}`)} onBack={() => go('/datasets')} /></div> : <Datasets />)
-          : tab === 'graders' ? <Graders name={first} /> : tab === 'models' ? <Models id={first} tab={second} /> : tab === 'connectors' ? <Connectors id={first} second={second} /> : tab === 'providers' ? <Providers id={first} /> : tab === 'agents' ? <Agents id={first} tab={second} /> : tab === 'skills' ? <Skills id={first} tab={second} /> : tab === 'tools' ? <Tools name={first} /> : <NewChat />}
+          : tab === 'graders' ? <Graders name={first} /> : tab === 'models' ? <Models id={first} tab={second} /> : tab === 'local-models' ? <LocalModels /> : tab === 'connectors' ? <Connectors id={first} second={second} /> : tab === 'providers' ? <Providers id={first} /> : tab === 'agents' ? <Agents id={first} tab={second} /> : tab === 'skills' ? <Skills id={first} tab={second} /> : tab === 'tools' ? <Tools name={first} /> : <NewChat />}
         {!tab && <button type="button" className="tool settings-open" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => setSettings(true)}><Icon name="settings" /></button>}
         {settings && <Settings onClose={() => setSettings(false)} />}
       </div>

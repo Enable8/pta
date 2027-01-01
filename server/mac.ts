@@ -1,27 +1,27 @@
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { compile, obj, str } from '@earendil-works/pi-schema';
+import { compile, map, num, obj, str } from '@earendil-works/pi-schema';
 import type { Validator } from '@earendil-works/pi-schema';
 import { DATA, ROOT, readJson, writeJson } from './files.ts';
-import { answerShape, messageOf, progressShape, read, testsShape, timedShape } from './shapes.ts';
+import { answerShape, messageOf, open, progressShape, read, testsShape, timedShape } from './shapes.ts';
 import type { Answer } from './shapes.ts';
 
 /** Training on this Mac. The work is done by mac.py in a process of its own, which goes on when the server stops. */
 export const possible = process.platform === 'darwin' && process.arch === 'arm64';
 /** What is missing before this computer can train. Null: nothing. */
 export const missing = (): string | null => (!possible ? 'Needs a Mac with an Apple chip' : (process.env.PATH ?? '').split(delimiter).some((p) => existsSync(join(p, 'uv'))) ? null : 'Needs uv: docs.astral.sh/uv');
-/** The open models that can be trained here, each in the one version that was tried. `gb` is its download, `speed` the tokens a second and `memory` the GB that a training took, measured on an M4 Pro. */
-export const MODELS: ReadonlyArray<{ name: string; id: string; revision: string; gb: number; speed: number; memory: number }> = [
-  { name: 'Qwen3 4B', id: 'mlx-community/Qwen3-4B-Instruct-2507-4bit', revision: '50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b', gb: 2.3, speed: 250, memory: 6 },
-  { name: 'Qwen3.5 4B', id: 'mlx-community/Qwen3.5-4B-4bit', revision: '0e7ffd5c629ef7719d4cbc04069232580bfa9d9c', gb: 3, speed: 60, memory: 8 },
-  { name: 'Gemma 4 E4B', id: 'mlx-community/gemma-4-e4b-it-4bit', revision: '475b9088d29754a3379866cf5aeb6b41acd313c2', gb: 5.2, speed: 170, memory: 12 },
-  { name: 'Gemma 4 E2B', id: 'mlx-community/gemma-4-e2b-it-4bit', revision: '238767527555cb75a05732a84dff5d6ba0dd6809', gb: 3.6, speed: 360, memory: 10 },
-  { name: 'Ministral 3 3B', id: 'mlx-community/Ministral-3-3B-Instruct-2512-4bit', revision: 'a962dcb09eee4169c890e544c9eb938f1113fdee', gb: 2.8, speed: 255, memory: 6 },
-  { name: 'Granite 4.1 3B', id: 'mlx-community/granite-4.1-3b-4bit', revision: 'b1b476b5a17c46b7d6cd663b4a8ed44b66720aef', gb: 2.1, speed: 310, memory: 6 },
+/** The open models that can be trained here, each in the one version that was tried. `gb` is its download, `speed` the tokens a second, `run` the GB on the graphics chip while it answers a text of 4,000 tokens, and `memory` those that a training took, measured on an M4 Pro. */
+export const MODELS: ReadonlyArray<{ name: string; id: string; revision: string; gb: number; speed: number; run: number; memory: number }> = [
+  { name: 'Qwen3 4B', id: 'mlx-community/Qwen3-4B-Instruct-2507-4bit', revision: '50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b', gb: 2.3, speed: 250, run: 3.7, memory: 6 },
+  { name: 'Qwen3.5 4B', id: 'mlx-community/Qwen3.5-4B-4bit', revision: '0e7ffd5c629ef7719d4cbc04069232580bfa9d9c', gb: 3, speed: 60, run: 4.6, memory: 8 },
+  { name: 'Gemma 4 E4B', id: 'mlx-community/gemma-4-e4b-it-4bit', revision: '475b9088d29754a3379866cf5aeb6b41acd313c2', gb: 5.2, speed: 170, run: 5.2, memory: 12 },
+  { name: 'Gemma 4 E2B', id: 'mlx-community/gemma-4-e2b-it-4bit', revision: '238767527555cb75a05732a84dff5d6ba0dd6809', gb: 3.6, speed: 360, run: 3.6, memory: 10 },
+  { name: 'Ministral 3 3B', id: 'mlx-community/Ministral-3-3B-Instruct-2512-4bit', revision: 'a962dcb09eee4169c890e544c9eb938f1113fdee', gb: 2.8, speed: 255, run: 3.2, memory: 6 },
+  { name: 'Granite 4.1 3B', id: 'mlx-community/granite-4.1-3b-4bit', revision: 'b1b476b5a17c46b7d6cd663b4a8ed44b66720aef', gb: 2.1, speed: 310, run: 3.4, memory: 6 },
 ];
 export function modelHere(id: string) {
   const it = MODELS.find((m) => m.id === id);
@@ -30,11 +30,18 @@ export function modelHere(id: string) {
 }
 export const MOST_TESTS = 50, NEEDS = ['mlx-lm==0.32.2'];
 
-const HOME = join(DATA, 'models');
-/** Whether the open model lies on this Mac already. */
-export const downloaded = (id: string, revision: string) => existsSync(join(HOME, 'hub', `models--${id.replace('/', '--')}`, 'snapshots', revision));
-const { PATH = '', HOME: USER = '' } = process.env, env = { PATH, HOME: USER, HF_HOME: HOME, HF_HUB_DISABLE_TELEMETRY: '1' };
-const args = (...rest: Array<string>) => ['run', '--no-project', '--python', '3.12', ...NEEDS.flatMap((n) => ['--with', n]), 'python', join(ROOT, 'server/mac.py'), ...rest];
+export const HOME = join(DATA, 'models'), hubFolder = (id: string): string => join(HOME, 'hub', `models--${id.replace('/', '--')}`);
+const weightsShape = compile(obj({ weight_map: map(str()) }, open));
+/** Whether the whole open model lies on this Mac already. Its folder is there as soon as the first small file is. */
+export function downloaded(id: string, revision: string): boolean {
+  const at = join(hubFolder(id), 'snapshots', revision), parts = existsSync(at) ? readJson(join(at, 'model.safetensors.index.json'), weightsShape)?.weight_map : undefined;
+  return ['config.json', 'tokenizer.json', ...(parts ? new Set(Object.values(parts)) : ['model.safetensors'])].every((f) => existsSync(join(at, f)));
+}
+const { PATH = '', HOME: USER = '' } = process.env;
+export const env = { PATH, HOME: USER, HF_HOME: HOME, HF_HUB_DISABLE_TELEMETRY: '1' };
+/** What uv is told to run a program with the packages that are needed here. */
+export const withPackages = (...program: Array<string>) => ['run', '--no-project', '--python', '3.12', ...NEEDS.flatMap((n) => ['--with', n]), ...program];
+const args = (...rest: Array<string>) => withPackages('python', join(ROOT, 'server/mac.py'), ...rest);
 
 export const progressOf = (folder: string) => readJson(join(folder, 'progress.json'), progressShape);
 export const testsOf = (folder: string) => readJson(join(folder, 'tests.json'), testsShape);
@@ -59,9 +66,11 @@ export function start(folder: string): number {
 }
 export function stop(folder: string, pid: number): void { if (alive(folder, pid)) { process.kill(-pid); } }
 
-let asking: Promise<unknown> = Promise.resolve();
+let asking: Promise<unknown> = Promise.resolve(), waiting = 0;
 /** One at a time. */
-function next<T>(work: () => Promise<T>): Promise<T> { const answer = asking.then(work); asking = answer.catch(() => undefined); return answer; }
+function next<T>(work: () => Promise<T>): Promise<T> { waiting++; const answer = asking.then(work).finally(() => { waiting--; }); asking = answer.catch(() => undefined); return answer; }
+/** Whether a model on this Mac is loading or answering. */
+export const answering = (): boolean => waiting > 0;
 /** Loads the model anew, and gives the memory back afterwards. */
 function talk<T>(what: 'score', folder: string, text: string, shape: Validator<T>, minutes: number): Promise<T> {
   return next(() => new Promise<T>((done, fail) => {
@@ -82,19 +91,22 @@ function talk<T>(what: 'score', folder: string, text: string, shape: Validator<T
 
 /** The model that is being tried. It stays in memory between questions, because loading takes far longer than answering. */
 type Use = 'ask' | 'chat';
-type Loaded = { folder: string; use: Use; child: ChildProcessWithoutNullStreams; problem: string; over: boolean; idle?: NodeJS.Timeout; heard?: ((line: string | null) => void) | undefined };
+type Loaded = { folder: string; use: Use; child: ChildProcessWithoutNullStreams; problem: string; over: boolean; /** Bytes on the graphics chip, once it is there. */ gpu: number | null; up: Promise<void>; /** The person loaded it, and it stays until they unload it or the room is needed. */ stays: boolean; idle?: NodeJS.Timeout; heard?: ((line: string | null) => void) | undefined };
 let loaded: Loaded | null = null;
 const IDLE = 3 * 60_000;
 /** It ends by itself when nothing more can come, after what it is answering now. */
-function release(): void { const it = loaded; loaded = null; if (it) { clearTimeout(it.idle); it.child.stdin.end(); } }
-function rest(it: Loaded): void { clearTimeout(it.idle); it.idle = setTimeout(() => { if (loaded === it) { release(); } }, IDLE).unref(); }
+export function release(): void { const it = loaded; loaded = null; if (it) { clearTimeout(it.idle); it.child.stdin.end(); } }
+function rest(it: Loaded): void { clearTimeout(it.idle); if (it.stays) { return; } it.idle = setTimeout(() => { if (loaded === it) { release(); } }, IDLE).unref(); }
+const gpuShape = compile(obj({ gpu: num() }));
 /** Loads the model, if it is not there already. */
 export function ready(folder: string, use: Use = 'ask'): Loaded {
   if (loaded?.folder === folder && loaded.use === use && !loaded.over) { rest(loaded); return loaded; }
   release();
-  const child = spawn('uv', args(use, folder), { env, stdio: ['pipe', 'pipe', 'pipe'] }), it: Loaded = { folder, use, child, problem: '', over: false };
-  const end = () => { it.over = true; it.heard?.(null); };
-  createInterface({ input: child.stdout }).on('line', (line) => { if (line.startsWith('{')) { it.heard?.(line); } });
+  const child = spawn('uv', args(use, folder), { env, stdio: ['pipe', 'pipe', 'pipe'] }), { promise: up, resolve: isUp } = Promise.withResolvers<void>(), it: Loaded = { folder, use, child, problem: '', over: false, gpu: null, up, stays: false };
+  const end = () => { it.over = true; isUp(); it.heard?.(null); };
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    if (line.startsWith('{"gpu"')) { it.gpu = read(gpuShape, JSON.parse(line), 'What the model takes').gpu; isUp(); } else if (line.startsWith('{')) { it.heard?.(line); }
+  });
   child.stderr.on('data', (d) => { it.problem = (it.problem + d).slice(-4000); }); child.stdin.on('error', () => undefined);
   child.on('error', (error) => { it.problem = messageOf(error); end(); }); child.on('close', end);
   loaded = it; rest(it);
@@ -110,6 +122,18 @@ const turn = <T>(folder: string, use: Use, said: unknown, shape: Validator<T>, m
   } finally { clearTimeout(late); it.heard = undefined; if (loaded === it) { rest(it); } }
 });
 export const ask = (folder: string, text: string): Promise<Answer> => turn(folder, 'ask', text, answerShape, 3);
+const openShape = compile(obj({ model: str() }, open));
+/** The open model that is on the graphics chip now, also when a model trained from it is asked. */
+export const onGpu = (): { model: string; gpu: number | null } | null => { const model = loaded && !loaded.over ? readJson(join(loaded.folder, 'settings.json'), openShape)?.model : undefined; return model === undefined ? null : { model, gpu: loaded?.gpu ?? null }; };
+/** Takes an open model onto the graphics chip and leaves it there. */
+export const load = (model: string): Promise<void> => next(async () => {
+  const { id, revision } = modelHere(model), folder = join(HOME, 'open', id.replace('/', '--'));
+  mkdirSync(folder, { recursive: true }); writeJson(join(folder, 'settings.json'), { model: id, revision, system: [] });
+  const it = ready(folder, 'chat'), late = setTimeout(() => { it.child.kill(); }, 5 * 60_000);
+  it.stays = true; clearTimeout(it.idle);
+  await it.up; clearTimeout(late);
+  if (it.over) { if (loaded === it) { loaded = null; } throw new Error(it.problem.trim().split('\n').at(-1) || 'The model could not be loaded.'); }
+});
 export type Conversation = ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>;
 /** What the model says next in each conversation, with the time it took. */
 export const answers = (folder: string, conversations: ReadonlyArray<Conversation>) => talk('score', folder, JSON.stringify(conversations), timedShape, 60);
