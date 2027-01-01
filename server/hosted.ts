@@ -8,7 +8,7 @@ import type { Conversation } from './mac.ts';
 import { answerShape, open, read, timedShape } from './shapes.ts';
 import type { Answer, Run, Settings } from './shapes.ts';
 
-/** Training at Fireworks, Tinker and Together. The work is done by hosted.py in a process of its own, which goes on when the server stops. */
+/** Training at Fireworks, Tinker and Together. The work is done by hosted.py in a process of its own, which goes on when the server stops. hosted.py also trains a model of this Mac on Harbor tasks, so that is planned here too. */
 export type Host = Exclude<Run['where'], 'mac' | 'prime'>;
 export const HOSTS: Readonly<Record<Host, { name: string; env: string }>> = {
   fireworks: { name: 'Fireworks', env: 'FIREWORKS_API_KEY' }, tinker: { name: 'Tinker', env: 'TINKER_API_KEY' }, together: { name: 'Together AI', env: 'TOGETHER_API_KEY' },
@@ -47,17 +47,17 @@ export async function modelsAt(where: Host): Promise<ReadonlyArray<Model>> {
 /** The longest answer to a test row or to a question, in tokens. */
 export const ANSWER = 1000;
 export interface Size { examples: number; characters: number; tests: number; testCharacters: number; /** After which steps the test rows are answered on the way. Without it there is nothing to count, and they are answered before and after only. */ testAt?: ReadonlyArray<number> | undefined; settings: Settings }
-/** What hosted.py gets, with the most it may cost. It counts the tokens exactly and does not start above that. */
-export async function plan(where: Host, name: string, base: string, { examples, characters, tests, testCharacters, testAt, settings }: Size) {
-  const all = await modelsAt(where), it = all.find((m) => m.model === base);
-  if (!it) { throw new Error(`${HOSTS[where].name} cannot train "${base}" from here. It can train: ${all.map((m) => m.model).join(', ')}.`); }
+/** What hosted.py gets, with the most it may cost. It counts the tokens exactly and does not start above that. On this Mac nothing costs. */
+export async function plan(where: Host | 'mac', name: string, base: string, { examples, characters, tests, testCharacters, testAt, settings }: Size) {
+  const all: ReadonlyArray<Model> = where === 'mac' ? [{ model: base, train: 0, prefill: 0, sample: 0 }] : await modelsAt(where), it = all.find((m) => m.model === base), there = where === 'mac' ? 'This Mac' : HOSTS[where].name;
+  if (!it) { throw new Error(`${there} cannot train "${base}" from here. It can train: ${all.map((m) => m.model).join(', ')}.`); }
   const { max_steps, batch_size, seq_len, technique = 'sft', samples = 4, max_tokens = 256, max_turns = 10, temperature = 1, teacher_model, teacher_prompt } = settings, epochs = Math.max(1, Math.round((max_steps * batch_size) / examples));
   if (technique !== 'sft' && where === 'together') { throw new Error('Together AI trains from here only on rows with their answers (sft).'); }
   const agent = technique === 'agent_rl', lacks = agent ? ['Harbor', 'Docker'].filter((program) => !onPath(program.toLowerCase())) : [];
   if (lacks.length) { throw new Error(`The model works on the tasks with Harbor in Docker on this computer, and ${lacks.join(' and ')} ${lacks.length > 1 ? 'are' : 'is'} not installed here.`); }
   // The untrained model is its own teacher when no other is named, and then only the instructions differ.
   const other = technique === 'opd' && teacher_model && teacher_model !== base ? all.find((m) => m.model === teacher_model) : undefined;
-  if (technique === 'opd' && teacher_model && teacher_model !== base && !other) { throw new Error(`${HOSTS[where].name} has no "${teacher_model}" to be the teacher. It has: ${all.map((m) => m.model).join(', ')}.`); }
+  if (technique === 'opd' && teacher_model && teacher_model !== base && !other) { throw new Error(`${there} has no "${teacher_model}" to be the teacher. It has: ${all.map((m) => m.model).join(', ')}.`); }
   if (other && where === 'fireworks' && other.prefill === 0) { throw new Error(`At Fireworks ${other.model} is free only while it is the model being trained. As a teacher it costs, and that price is not known here.`); }
   if (technique === 'opd' && !other && !teacher_prompt) { throw new Error('On-policy distillation needs a teacher: another model (teacher_model), or instructions that only the teacher reads (teacher_prompt).'); }
   // Together counts every row as long as the longest allowed. Elsewhere 3 characters per token, and room for what a chat adds, is on the safe side.
@@ -76,12 +76,12 @@ export async function plan(where: Host, name: string, base: string, { examples, 
 }
 /** Said before a yes, because each test on the way takes time and may cost. */
 export const tested = (at: ReadonlyArray<number> | undefined): string => (at?.length ? `. It answers the test rows before, ${at.length === 1 ? 'once' : `${at.length} times`} on the way, and after` : '');
-export function question(where: Host, { most, epochs, max_steps, model, technique = 'sft', batch_size, samples, max_tokens, max_turns, teacher, test_at }: Awaited<ReturnType<typeof plan>>): string {
+export function question(where: Host | 'mac', { most, epochs, max_steps, model, technique = 'sft', batch_size, samples, max_tokens, max_turns, teacher, test_at }: Awaited<ReturnType<typeof plan>>): string {
   const long = where === 'together' ? `${epochs} ${epochs === 1 ? 'pass' : 'passes'}` : `${max_steps} steps`;
   const each = `. In each step it answers ${batch_size} prompts ${samples} times with at most ${max_tokens} tokens, and learns from `;
   const tries = `. In each step it works on ${batch_size} tasks ${samples} times each, with at most ${max_turns} answers of ${max_tokens} tokens for a try, and learns from the tries that went better than the others`;
   const how = { sft: '', rl: `${each}the answers that equal the one in the row`, opd: `${each}how ${teacher ? teacher.chat : 'the untrained model with the teacher\'s instructions'} grades them`, agent_rl: tries }[technique];
-  return `trains ${model} for ${long}${how}${tested(test_at)}${how || test_at?.length ? '. It' : ' and'} costs ${most > 0 ? `at most $${most.toFixed(2)}` : 'nothing: this model is free there'}.${where === 'together' ? '' : ' This computer has to stay awake until it is done.'}`;
+  return `trains ${model} for ${long}${how}${tested(test_at)}${how || test_at?.length ? '. It' : ' and'} costs ${most > 0 ? `at most $${most.toFixed(2)}` : where === 'mac' ? 'nothing, and no record leaves this computer' : 'nothing: this model is free there'}.${where === 'together' ? '' : ' This computer has to stay awake until it is done.'}`;
 }
 
 const onPath = (program: string): boolean => (process.env.PATH ?? '').split(delimiter).some((p) => existsSync(join(p, program)));

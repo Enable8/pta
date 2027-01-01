@@ -52,10 +52,10 @@ const rl = obj(sampled);
 const opd = obj({ ...sampled, teacher_model: str({ description: 'The model it learns from: a larger one of the same family that the provider offers, or the base model itself, which then teaches untrained and needs a teacher_prompt' }), teacher_prompt: opt(str({ description: 'Said to the teacher before every prompt, in place of the system prompt' })) });
 /** Practice on Harbor tasks: the model works in a container, one script at a time, and the tests of the task say how well it did. */
 const agentRl = obj({
-  name, where: oneOf(['tinker', 'fireworks'], { description: 'Where it trains. The containers run in Docker on this computer' }),
+  name, where: oneOf(['mac', 'tinker', 'fireworks'], { description: 'Where it trains. "mac" is this computer. The containers run in Docker on this computer in every case' }),
   dataset: str({ description: 'The Harbor dataset whose tasks it practises on. Every task must have passed its check' }),
   benchmark: opt(str({ description: 'The Harbor dataset that is the benchmark. Its tasks are the test, and practice tasks that are also in it are refused' })),
-  base_model: str({ description: 'Hugging Face id of a model that the provider trains from here' }),
+  base_model: str({ description: 'Hugging Face id of a model that the provider trains from here, or of an LLM of this Mac' }),
   max_steps: every.max_steps, learning_rate: every.learning_rate,
   tasks_per_step: int({ description: 'Tasks in one step' }),
   samples: int({ description: 'Tries of each task in a step' }),
@@ -133,7 +133,7 @@ export const handler = createMcpHandler(({ era }) => {
   offer(server, old, 'rl', 'Reinforcement learning: the model answers each prompt several times, and answers that are the one in the answer column become more likely. At Tinker or Fireworks.', rl, (given) => ({ ...samplingOf(given), technique: 'rl' }));
   offer(server, old, 'opd', 'On-policy distillation: the model answers each prompt itself and learns to choose its words as a larger teacher model would. It does not learn from the answer column: only the test rows are compared with it. At Tinker or Fireworks.', opd,
     ({ teacher_model, teacher_prompt, ...given }) => ({ ...samplingOf(given), technique: 'opd', teacher_model, ...(teacher_prompt === undefined ? null : { teacher_prompt }) }));
-  offer(server, old, 'agent_rl', 'Agent RL: the model works on each Harbor task several times in a container, one script at a time, and tries that earn more from the tests of the task than the others become more likely. At Tinker or Fireworks, with the containers in Docker on this computer.', agentRl,
+  offer(server, old, 'agent_rl', 'Agent RL: the model works on each Harbor task several times in a container, one script at a time, and tries that earn more from the tests of the task than the others become more likely. On this Mac, or at Tinker or Fireworks, with the containers in Docker on this computer.', agentRl,
     ({ max_steps, learning_rate, seq_len, tasks_per_step, samples, max_turns, max_tokens, temperature = 1 }) => ({ max_steps, learning_rate, seq_len, batch_size: tasks_per_step, samples, max_turns, max_tokens, temperature, technique: 'agent_rl' }));
   server.registerTool('read_training', { description: 'The numbers of one training so far, also while it runs: the step, how long ago the last one was, how many test rows were right in each round, the notes, and for each metric the first, last, lowest and highest value and at most 40 points. Loss and reward are of the rows of that step, so they jump. It changes nothing.', annotations: { readOnlyHint: true }, inputSchema: shape(reads) }, ({ run, from_step, to_step }) => said(JSON.stringify(reading(run, from_step, to_step))));
   return server;

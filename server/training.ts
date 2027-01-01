@@ -8,7 +8,7 @@ import { folders, readJson, readJsonl, readJsonlText, safeName, toJsonl, write, 
 import { ANSWER, HOSTS, NEEDS as THERE, answers as answersThere, ask as askThere, goesOn, isHost, missing as missingThere, modelOf as modelThere, modelsAt, plan, priceOf as priceThere, question as hostedQuestion, start as startThere, tested } from './hosted.ts';
 import type { Host } from './hosted.ts';
 import { keyOf } from './providers.ts';
-import { MOST_TESTS, NEEDS as HERE, alive, answers, ask as askMac, logOf, missing, modelHere, progressOf, question as macQuestion, ready as readyMac, settingsOf, start as startMac, stop as stopMac, testsOf } from './mac.ts';
+import { MOST_TESTS, NEEDS as HERE, alive, answers, ask as askMac, downloaded, logOf, missing, modelHere, progressOf, question as macQuestion, ready as readyMac, settingsOf, start as startMac, stop as stopMac, testsOf } from './mac.ts';
 import { run } from './run.ts';
 import { STOPPED, anObject, noteShape, open, pointShape, read, roundsShape, runShape, scoresShape, stringIn } from './shapes.ts';
 import type { Conversation } from './mac.ts';
@@ -216,8 +216,9 @@ const some = (n: number, test = ''): string => `${n} ${test}${n === 1 ? 'task' :
  * agent_rl practises on the tasks themselves. The run gets a copy of them:
  * the tasks of a public dataset lie in a folder that is gone when the server ends, and the training goes on without the server.
  */
-function tasksOf({ name, where, dataset, benchmark }: TaskOrder): number {
-  if (where !== 'tinker' && where !== 'fireworks') { throw new Error('Tasks are practised on at Tinker or Fireworks only.'); }
+function tasksOf({ name, where, dataset, benchmark, base_model }: TaskOrder): number {
+  if (where !== 'mac' && where !== 'tinker' && where !== 'fireworks') { throw new Error('Tasks are practised on on this Mac, at Tinker or at Fireworks only.'); }
+  if (where === 'mac' && modelHere(base_model).on) { throw new Error('A decision model picks one of its answers. It cannot work on tasks. Take an LLM.'); }
   const train = passed(dataset), tests = benchmark === undefined ? [] : passed(benchmark);
   if (benchmark !== undefined) {
     // A model that practised on the benchmark would look better on it than it is.
@@ -292,24 +293,27 @@ gpus_per_node = 1
 /** The question to the person before anything starts. */
 export async function question(id: string): Promise<string> {
   const it = getRun(id);
-  if (it.where === 'mac') { return `Train "${id}" on this Mac? It teaches ${it.base_model}, which learns from ${it.examples} examples from ${it.dataset}${tested(testAt(id, it.settings))}. ${macQuestion(it.base_model, readFileSync(file(id, 'dataset/train.jsonl'), 'utf8').length + it.examples * (readJson(file(id, 'settings.json'), answersShape)?.answers ?? []).join('').length, (it.settings.max_steps * it.settings.batch_size) / it.examples)}`; }
+  const tasks = tasksIn(id), here = it.where === 'mac';
+  if (here && !tasks) { return `Train "${id}" on this Mac? It teaches ${it.base_model}, which learns from ${it.examples} examples from ${it.dataset}${tested(testAt(id, it.settings))}. ${macQuestion(it.base_model, readFileSync(file(id, 'dataset/train.jsonl'), 'utf8').length + it.examples * (readJson(file(id, 'settings.json'), answersShape)?.answers ?? []).join('').length, (it.settings.max_steps * it.settings.batch_size) / it.examples)}`; }
   if (it.where !== 'prime') {
-    const todo = await planOf(it), tasks = tasksIn(id);
-    writeJson(file(id, 'settings.json'), todo);
-    const sends = tasks ? `runs ${some(tasks.train.length)} from ${it.dataset}${tasks.test.length ? ` and ${some(tasks.test.length, 'test ')}` : ''} in Docker on this computer, sends their instructions and what their commands print to ${nameOf(it.where)}` : `sends ${it.examples} examples from ${it.dataset}${it.where === 'together' ? '' : ' and its test rows'}`;
-    return `Start training "${id}" at ${nameOf(it.where)}? It ${sends}, ${hostedQuestion(it.where, todo)}`;
+    const todo = await planOf(it), base = here ? modelHere(it.base_model) : null;
+    // mac.py asks the trained model later, and needs to know which files it is.
+    writeJson(file(id, 'settings.json'), here ? { ...todo, ...settingsOf(it.base_model), system: [] } : todo);
+    const sends = tasks ? `runs ${some(tasks.train.length)} from ${it.dataset}${tasks.test.length ? ` and ${some(tasks.test.length, 'test ')}` : ''} in Docker on this computer${here ? '' : `, sends their instructions and what their commands print to ${nameOf(it.where)}`}` : `sends ${it.examples} examples from ${it.dataset}${it.where === 'together' ? '' : ' and its test rows'}`;
+    return `${here ? `Train "${id}" on this Mac` : `Start training "${id}" at ${nameOf(it.where)}`}? It ${sends}, ${hostedQuestion(it.where, todo)}${base && !downloaded(base) ? ` First it downloads the open model, ${base.gb} GB.` : ''}`;
   }
   return `Start training "${id}" at Prime Intellect? It uploads ${it.examples} examples from ${it.dataset}, trains ${it.base_model} for ${it.settings.max_steps} steps and costs ${await price()}.`;
 }
 async function planOf(it: Run) {
-  if (!isHost(it.where)) { throw new Error('This training needs no such plan.'); }
+  const { where } = it, tasks = tasksIn(it.id);
+  // On this Mac only practice on tasks goes this way.
+  if (where === 'prime' || (where === 'mac' && !tasks)) { throw new Error('This training needs no such plan.'); }
   const gone = missingThere();
   if (gone !== null) { throw new Error(gone); }
-  const tasks = tasksIn(it.id);
-  if (tasks) { return plan(it.where, it.id, it.base_model, { examples: tasks.train.length, characters: 0, tests: tasks.test.length, testCharacters: 0, settings: it.settings }); }
+  if (tasks) { return plan(where, it.id, it.base_model, { examples: tasks.train.length, characters: 0, tests: tasks.test.length, testCharacters: 0, settings: it.settings }); }
   const text = (name: string) => readJsonl(file(it.id, name), exampleShape), length = (all: ReturnType<typeof text>) => all.reduce((sum, e) => sum + e.messages.reduce((n, m) => n + m.content.length, 0), 0);
   const train = text('dataset/train.jsonl'), tests = text('test.jsonl');
-  return plan(it.where, it.id, it.base_model, { examples: train.length, characters: length(train), tests: tests.length, testCharacters: length(tests), testAt: testAt(it.id, it.settings), settings: it.settings });
+  return plan(where, it.id, it.base_model, { examples: train.length, characters: length(train), tests: tests.length, testCharacters: length(tests), testAt: testAt(it.id, it.settings), settings: it.settings });
 }
 async function price(): Promise<string> {
   const { onDemand = [] } = answerOf(gpus, await must('train', 'gpus', '-o', 'json'));
@@ -323,7 +327,7 @@ export async function start(id: string): Promise<Run> {
   if (it.status !== 'prepared') { throw new Error(`"${id}" was started already.`); }
   if (it.where === 'mac') {
     if (trainsHere()) { throw new Error('Another model is training on this Mac now. One at a time.'); }
-    return save({ ...it, status: 'running', provider_run: String(startMac(file(id, ''))) });
+    return save({ ...it, status: 'running', provider_run: String(startMac(file(id, ''), Boolean(tasksIn(id)))) });
   }
   if (it.where !== 'prime') { return save({ ...it, status: 'running', provider_run: String(startThere(it.where, file(id, ''), hostKey(it.where))) }); }
   const volume = `groundwork-${id}`;

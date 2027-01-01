@@ -33,7 +33,7 @@ Ask what comes out. If you can write down all possible answers before you see a 
 | Typical | sorting, extracting, answering in the house style | agents that use tools over several steps |
 | Needs | 100 rows or more, better 500 to 2,000 | tasks that a base model solves sometimes, not never and not always |
 
-From here, examples train with sft, and practice comes in two forms. rl takes a table whose answer column holds the one right answer. agent_rl takes Harbor tasks: the model works on each task several times in a container, one script at a time, and tries that earn more from the tests of the task become more likely. It runs at Tinker or Fireworks with the containers in Docker on this computer, every task must have passed its check, and the tasks of the benchmark are not practised on. opd is neither: the model learns to choose its words as a teacher model would.
+From here, examples train with sft, and practice comes in two forms. rl takes a table whose answer column holds the one right answer. agent_rl takes Harbor tasks: the model works on each task several times in a container, one script at a time, and tries that earn more from the tests of the task become more likely. It runs on this Mac, at Tinker or at Fireworks, always with the containers in Docker on this computer. Every task must have passed its check, and the tasks of the benchmark are not practised on. opd is neither: the model learns to choose its words as a teacher model would.
 
 When both would work, choose examples. When there are few examples and a good check, choose practice. The two combine well: examples first, then practice.
 

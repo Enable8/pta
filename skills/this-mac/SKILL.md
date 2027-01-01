@@ -1,8 +1,8 @@
 ---
 name: Training on this Mac
-description: What training on this Mac can do, how to choose settings for mcp__training__sft, and what was measured here
+description: What training on this Mac can do, how to choose settings for mcp__training__sft and agent_rl, and what was measured here
 ---
-Free, and the training sends nothing away. It teaches a small open model an add-on (LoRA) from a table dataset. Harbor tasks cannot be trained here.
+Free, and the training sends nothing away. It teaches a small open model an add-on (LoRA) from a table dataset (sft), or by practice on Harbor tasks (agent_rl).
 
 ## Which base model
 
@@ -35,7 +35,26 @@ For a goal that is a decision there are also two decision models, made by Jared 
 - **seq_len**: above the longest prompt and answer together, at about 4 characters per token. A longer row stops the training, it is not cut. Keep it below 2048.
 - **system_prompt**: the best prompt you have for the untrained model. In one trial it alone moved the untrained model from 23 to 91 of 155 right. The same prompt is used before and after, so the comparison is fair.
 
+## Settings for mcp__training__agent_rl, with where "mac"
+
+The six LLMs above can practise on Harbor tasks here. The decision models cannot. The model works in Docker on this Mac, so Harbor and Docker must be installed and Docker must be running.
+
+- Choose the settings as the skill about Fireworks, Tinker and Together says for agent_rl. The training loop is the same one.
+- **learning_rate**: 1e-4 is the only one tried here. The add-on has rank 16 and is multiplied by 2, on the last 16 layers. That is not the add-on of sft on this Mac, so its learning rates say nothing here.
+- **seq_len**: 4096. The Mac reads a whole conversation again at every answer, so long ones are slow.
+
 ## What was measured
+
+Agent RL, on 1 January 2027, with Qwen3 4B on an M4 Pro with 24 GB. Three small tasks made up to test the plumbing, each asking for one fact about a file. tasks_per_step 3, samples 4, max_turns 6, max_tokens 512, seq_len 4096, learning rate 1e-4.
+
+- 6 steps took 12 minutes: 72 tries with 139 answers, and a change of the weights in every step.
+- Mean reward of the steps: 0.92, 0.83, 0.92, 0.75, 0.83, 0.92. Two tasks were solved in every try, so only the third could teach anything, and it did not get better: 3, 2, 3, 1, 2 and 3 of 4 tries right. So this shows that it runs here, not that a model learns here.
+- Measured apart from that run, on single answers: one answer to a conversation of 2,000 tokens took about 5 seconds, and learning from it 9 seconds. At 9,400 tokens: 26 and 64 seconds, and 10 GB of memory.
+- A stop while the tries ran ended the training, Harbor and its containers within 13 seconds.
+- The other five LLMs were tried on one answer each, not on tasks: each answered, learned from it, and its add-on could be loaded again.
+
+Sft:
+
 
 An M4 Pro with 24 GB, 878 complaints to be sorted into 11 issues, 3 passes: 81 minutes and 5.4 GB. Right on 258 new cases: 60% before, 68% after. The gain was in the common issues; with every issue counted equally there was none.
 
