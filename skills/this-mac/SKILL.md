@@ -35,6 +35,10 @@ For a goal that is a decision there are also two decision models, made by Jared 
 - **seq_len**: above the longest prompt and answer together, at about 4 characters per token. A longer row stops the training, it is not cut. Keep it below 2048.
 - **system_prompt**: the best prompt you have for the untrained model. In one trial it alone moved the untrained model from 23 to 91 of 155 right. The same prompt is used before and after, so the comparison is fair.
 
+## Going on from an earlier model (continue_from)
+
+Any finished model from this Mac can go on, decision models too. Start with a low learning rate. With Granite 4.1 3B and 18 made-up rows, two trainings in a row at 2e-5 kept what the model knew and added the new rows. At 1e-4 one gave garbage on the way and forgot the earlier rows, but a new training at 1e-4 on the same rows ended just as badly. That was one run each.
+
 ## What was measured
 
 An M4 Pro with 24 GB, 878 complaints to be sorted into 11 issues, 3 passes: 81 minutes and 5.4 GB. Right on 258 new cases: 60% before, 68% after. The gain was in the common issues; with every issue counted equally there was none.

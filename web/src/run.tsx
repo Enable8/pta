@@ -20,7 +20,7 @@ export function Training({ run }: { run: RunDetails }) {
   const says = { prepared: 'Not started', failed: stopped ? `You stopped it${at ? ` at step ${at} of ${settings.max_steps}` : ''}` : 'Ended without a model', trained: 'Trained', running: run.where === 'prime' || run.where === 'together' ? `Training ${PLACES[run.where]}` : !progress ? 'Getting the model ready' : progress.phase === 'training' && !testing ? `Step ${at} of ${settings.max_steps}${typeof progress.reward === 'number' && !run.points.length ? `, reward ${progress.reward.toFixed(2)}` : ''}` : `${tasks ? 'Working on the test tasks' : 'Answering the test rows'} ${progress.phase === 'training' ? `at step ${testing?.step ?? at}` : `${progress.phase} the training`}${testing ? `, ${testing.done} of ${testing.of}` : ''}` }[run.status];
   return (
     <>
-      <div className="live"><p className="text">{says}. {run.id} {run.status === 'failed' ? 'was learning' : 'learns'} from {count(run.examples, tasks ? 'task' : 'example')} of {run.dataset}.</p>
+      <div className="live"><p className="text">{says}. {run.id} {run.continues && `${run.status === 'failed' ? 'went' : 'goes'} on from ${run.continues.run} and `}{run.status === 'failed' ? 'was learning' : 'learns'} from {count(run.examples, tasks ? 'task' : 'example')} of {run.dataset}.</p>
         {run.status === 'running' && run.where !== 'prime' && <button type="button" className="btn" onClick={() => void send(`/runs/${run.id}/stop`).catch((error_: unknown) => fail(messageOf(error_)))}>Stop the training</button>}
         {bar && <div className="bar"><i style={{ width: `${(100 * (progress?.phase === 'after' ? settings.max_steps : at)) / settings.max_steps}%` }} /></div>}</div>
       <Failed error={error ?? (stopped ? null : run.error)} />
@@ -44,7 +44,7 @@ export function TryIt({ run }: { run: RunDetails }) {
       {run.asking !== null && run.asking > 0 && <p className="soft">A question of a page costs at most about ${run.asking.toFixed(2)} {PLACES[run.where]}. The model answers twice, as it was before the training and as it is now.</p>}
       {asked && <article className="card case"><div className="value">{asked.prompt}</div>{asked.said ? <Pair {...asked.said} /> : <p className="now" role="status"><span className="shimmer">Answering</span></p>}</article>}
       <section><h3>Test rows</h3>{tests.length === 0 ? <p className="soft">The dataset had no test rows, so nothing was measured.</p> : <>
-        <p>The same answer as the record: {right('before')} of {tests.length} before training, {right('after')} of {tests.length} after. The model never saw these rows.</p>
+        <p>The same answer as the record: {right('before')} of {tests.length} before training{run.continues && `, as ${run.continues.run}`}, {right('after')} of {tests.length} after. The model never saw these rows.</p>
         <div className="tests">{tests.map((t, n) => <article className="card case" key={n}><div className="value">{t.prompt}</div><p className="soft">The record says: {t.right}</p><Pair {...t} /></article>)}</div></>}</section>
     </>
   );

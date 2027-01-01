@@ -229,12 +229,15 @@ const pastTraining = obj({
 /** What somebody needs to use a trained model later, wherever it lies. What is not known is left out. */
 const made = obj({
   name: opt(str()), /** The folder of the add-on on this Mac. */ folder: opt(str()), /** The saved weights that Fireworks can ask, for 30 days. */ sampler: opt(str()),
+  /** What a training at Fireworks can go on from, for 30 days. */ state: opt(str()), /** At a provider, the weights it went on from. They are asked beside it. */ start: opt(str()),
   /** The base model as that place calls it. */ base: str(), revision: opt(str()), lora: opt(obj({ rank: num(), layers: opt(num()), scale: opt(num()) }, open)),
   /** How a chat is written down for it, as a renderer of tinker-cookbook. */ format: opt(str()), /** The instructions in every example it learned from. */ system: opt(str()),
   /** The first one first. A model can go through several, each with its own technique and dataset. */ trainings: arr(pastTraining),
 }, open);
+/** The model a training goes on from, as it was then. It may be deleted later. */
+const continued = obj({ run: str(), made }, open);
 const run = {
-  id: str(), where: trainedAt, dataset: str(), base_model: str(), examples: num(), settings, created: str(),
+  id: str(), continues: opt(continued), where: trainedAt, dataset: str(), base_model: str(), examples: num(), settings, created: str(),
   status: oneOf(['prepared', 'running', 'trained', 'failed']), provider_run: nullable(str()), finished: nullable(str()), error: nullable(str()), made: opt(made),
 };
 const progress = obj({ step: num(), phase: oneOf(['before', 'training', 'after']), loss: opt(nullable(num())), reward: opt(nullable(num())) }, open);

@@ -37,6 +37,13 @@ In every step the model works on tasks_per_step tasks, samples times each. It wo
 - The time a task gives its agent counts here too. A try that runs out of it is judged by what it left.
 - What the model said in each try stays in the folder of the training, under jobs, as conversation.json.
 
+## Going on from an earlier model (continue_from)
+
+- The earlier model has to be of the same provider and base model. The size of the add-on stays.
+- Tinker: every model trained there from here, for as long as it is not deleted there.
+- Fireworks: for 30 days after its training. Older models lack what it takes, and Groundwork says so. Never tried.
+- Together: every finished job. Never tried.
+
 ## What was measured
 
 On 29 December 2026, on the free models, with 24 to 40 code snippets from the public dataset malicious-code-trial and 10 test rows. The model answers malicious or harmless.

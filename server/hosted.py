@@ -14,7 +14,8 @@ from pathlib import Path
 
 mode, folder = sys.argv[1], Path(sys.argv[2])
 settings = json.loads((folder / "settings.json").read_text())
-RANK = 16  # The size of the add-on.
+begun = settings.get("start") or {}  # The model that this training goes on from. Only its weights come along: the optimizer starts anew, because the rows, the technique and the learning rate can be others.
+RANK = begun.get("rank") or 16  # The size of the add-on. It stays the same when a training goes on.
 where, name, steps, batch, longest = settings["where"], settings["model"], settings["max_steps"], settings["batch_size"], settings["seq_len"]
 
 
@@ -52,9 +53,10 @@ def together():
     client, job = Together(), folder / "job.json"
     if not job.exists():
         file = client.files.upload(file=folder / "dataset/train.jsonl", purpose="fine-tune")
-        order = {"training_file": file.id, "model": name, "n_epochs": settings["epochs"]}
+        # Without a size of its own, the job goes on with the add-on of the earlier one. With another size it would merge that one into the base model.
+        order = {"training_file": file.id, "n_epochs": settings["epochs"], **({"from_checkpoint": begun["path"]} if begun else {"model": name})}
         for _ in range(60):
-            price = client.fine_tuning.estimate_price(**order, training_method={"method": "sft", "train_on_inputs": "auto"}, training_type={"type": "Lora", "lora_r": RANK, "lora_alpha": 32})
+            price = client.fine_tuning.estimate_price(**order, training_method={"method": "sft", "train_on_inputs": "auto"}, **({} if begun else {"training_type": {"type": "Lora", "lora_r": RANK, "lora_alpha": 32}}))
             if price.estimation_available or price.unavailable_reason != "train_file_not_validated":
                 break
             time.sleep(5)
@@ -66,7 +68,7 @@ def together():
             sys.exit(f"Together AI asks ${price.estimated_total_price}, more than the ${settings['most']:.2f} you agreed to. Nothing was started.")
         # Never sent twice: a second try could be a second bill.
         # Packed rows would be so few that hardly a step is left of a small dataset.
-        made = client.with_options(max_retries=0).fine_tuning.create(**order, lora=True, lora_r=RANK, lora_alpha=32, packing=False, max_seq_length=longest, learning_rate=settings["learning_rate"], train_on_inputs="auto", suffix=folder.name[:40])
+        made = client.with_options(max_retries=0).fine_tuning.create(**order, **({} if begun else {"lora": True, "lora_r": RANK, "lora_alpha": 32}), packing=False, max_seq_length=longest, learning_rate=settings["learning_rate"], train_on_inputs="auto", suffix=folder.name[:40])
         put("job.json", {"id": made.id})
     id = json.loads(job.read_text())["id"]
     try:
@@ -146,7 +148,7 @@ def talk():
         with ThreadPoolExecutor(6) as pool:
             if mode == "score":
                 return list(pool.map(lambda messages: say(trained, messages), json.loads(given)))
-            untrained = opened(base_model=name)
+            untrained = opened(model_path=made["start"]) if made.get("start") else opened(base_model=name)
             before, after = pool.map(lambda model: say(model, [{"role": "user", "content": given}])["said"], [untrained, trained])
             return {"before": before, "after": after}
     except kit.TinkerError if where == "tinker" else Exception as error:  # Fireworks has no one kind for its errors.
@@ -160,7 +162,8 @@ def talk():
 
 def loop():
     chat = settings["chat"]  # The name at Hugging Face, which decides how a chat is written down.
-    renderer = writer(chat)
+    format = begun.get("format") or format_of(chat)
+    renderer = writer(chat, format)
     technique, many, room, other = settings.get("technique") or "sft", settings.get("samples", 1), settings.get("max_tokens", 0), settings.get("teacher")
     tasks = json.loads((folder / "tasks.json").read_text()) if technique == "agent_rl" else None
     ask, read = words(renderer)
@@ -215,7 +218,7 @@ def loop():
         return kit.Datum(model_input=kit.ModelInput.from_ints(tokens[:-1]), loss_fn_inputs={"target_tokens": tensor(tokens[1:], "int64"), "weights": tensor([w / total for w in weights], "float32")})
 
     def now(label):
-        """The model as it is at this moment, to be asked. Before the first step the add-on does nothing, so this is the untrained model too."""
+        """The model as it is at this moment, to be asked. Before the first step that is the untrained model, or the one it goes on from."""
         nonlocal sampler
         if where == "tinker":  # Nothing is kept there under a name.
             return client.save_weights_and_get_sampling_client().result()
@@ -338,10 +341,18 @@ def loop():
     try:
         if where == "fireworks":
             client = service.create_lora_training_client(base_model=name, rank=RANK, seed=0, training_tier="free" if settings["free"] else "paid")
+            if begun:
+                client.load_state(begun["path"]).result()
+        elif begun:
+            try:  # The base model is named, because one model can be there in several versions with other prices.
+                client = service.create_training_client_from_state(begun["path"], base_model=name).result()
+            except kit.NotFoundError:
+                sys.exit("Tinker no longer has the model it was to go on from. Its weights were deleted there or have expired.")
         else:
             client = service.create_lora_training_client(base_model=name, rank=RANK, seed=0).result()
         put("progress.json", {"step": 0, "phase": "before"})
         model = teacher = now("before")
+        start = begun.get("path") if where == "tinker" else sampler  # Fireworks asks only what was saved for that.
         if other and where == "fireworks":  # A model that is not being trained is asked over a connection of its own there.
             aside = connect()
             teacher = aside.create_sampling_client(base_model=other["model"], tokenizer=renderer.tokenizer)
@@ -368,18 +379,22 @@ def loop():
         put("progress.json", {"step": steps, "phase": "after", **seen})  # The last step's numbers stay to be read.
         after = answers(now("after"), "after", steps)
         if where == "tinker":
-            made, session = client.save_weights_for_sampler("final").result().path, None  # Its path names the training.
+            made, session, state = client.save_weights_for_sampler("final").result().path, None, None  # Its path names the training, and another can go on from it.
         else:
             session = service.training_session_name
             with kit.FireworksClient(api_key=os.environ["FIREWORKS_API_KEY"]) as account:
                 last = max((c for c in account.list_training_session_checkpoints(session) if c.get("promotable")), key=lambda c: c["createTime"])
                 made = account.promote_session_checkpoint(name=last["name"], output_model_id=settings["name"], base_model=name).get("name", settings["name"])
+            try:  # A training there cannot go on from the model itself. Without this the model is as good.
+                state = client.save_state("state").result().path
+            except Exception as error:
+                state = print(f"No training can go on from it: {error}", flush=True)
     finally:
         leave(service)
         if aside:
             aside.close()
     put("tests.json", [{"prompt": m["name"] if tasks else m[-2]["content"], "right": "1" if tasks else m[-1]["content"], "before": b, "after": a} for m, b, a in zip(tests, before, after)])
-    return {"model": made, "job": session, "rank": RANK, "format": format_of(chat), "sampler": sampler}
+    return {"model": made, "job": session, "rank": RANK, "format": format, "sampler": sampler, "state": state, **({"start": start} if begun else {})}
 
 
 if __name__ == "__main__":
