@@ -7,7 +7,7 @@ import { int, num, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import type { Schema, Static } from '@earendil-works/pi-schema';
 import { ready } from './datasets.ts';
 import { readJson, writeJson } from './files.ts';
-import { missing, progressOf } from './mac.ts';
+import { MODELS, missing, progressOf } from './mac.ts';
 import { anObject, read } from './shapes.ts';
 import type { JsonObject, Run, Settings } from './shapes.ts';
 import { connected, file, getRun, listRuns, nameOf, prepare, question, reading, start } from './training.ts';
@@ -31,7 +31,7 @@ const name = str({ description: 'Lowercase letters, digits and hyphens. The trai
 const every = {
   dataset: str({ description: 'The table dataset to learn from. Rows whose "split" is "test" are kept out of the training' }),
   benchmark: opt(str({ description: 'The dataset that is the benchmark. Its rows are the test, and training rows that are also in it are refused. A table needs the same prompt and answer columns' })),
-  base_model: str({ description: 'Hugging Face id, for example Qwen/Qwen3-4B. For Fireworks, Together and Tinker one that the provider trains from here. This Mac always uses its own Qwen3 4B' }),
+  base_model: str({ description: `Hugging Face id, for example Qwen/Qwen3-4B. For Fireworks, Together and Tinker one that the provider trains from here. For this Mac one of ${MODELS.map((m) => m.id).join(', ')}` }),
   prompt_column: str({ description: 'The column the model reads' }),
   answer_column: str({ description: 'The column with the right answer' }),
   system_prompt: opt(str({ description: 'Said to the model before every prompt, in the training and in the test' })),

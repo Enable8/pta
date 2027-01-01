@@ -61,7 +61,7 @@ export function DatasetBody({ name, task, scores = false, onTask, onBack, judgin
   useEffect(() => { card.current?.parentElement?.scrollTo(0, 0); }, [shown]);
   if (task) { return <TaskView key={task} dataset={name} task={task} onBack={() => onTask(undefined)} />; }
   if (view === 'history') { return <History dataset={name} onBack={() => look(null)} />; }
-  if (scores && data) { return <Scoreboard dataset={name} kind={data.kind} />; }
+  if (scores && data) { return <Scoreboard dataset={name} kind={data.kind} judging={judging} />; }
   if (row) {
     // A column with longer texts gets a part of its own, in every row alike. What is short in all rows stands in one line above them, so that a short answer is seen at once.
     const texts = columns.filter((c) => rows.some((r) => !short(cell(r[c])))), parts = texts.length ? texts : columns, facts = columns.filter((c) => !parts.includes(c) && cell(row[c]) !== '');

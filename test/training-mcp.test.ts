@@ -32,7 +32,7 @@ after(async () => { await client.close(); await handler.close(); at.close(); rmS
 sets.createDataset('rows', 'table', 'Rows');
 await sets.addRows('rows', [{ data: { q: 'one', a: '1', split: 'train' }, sources: [] }, { data: { q: 'two', a: '2', split: 'test' }, sources: [] }]);
 const every = (name: string) => ({ name, dataset: 'rows', prompt_column: 'q', answer_column: 'a', max_steps: 2, learning_rate: 5e-5, seq_len: 512 });
-const order = (name: string): JsonObject => ({ ...every(name), where: 'mac', base_model: '', batch_size: 4 });
+const order = (name: string): JsonObject => ({ ...every(name), where: 'mac', base_model: 'mlx-community/gemma-4-e4b-it-4bit', batch_size: 4 });
 const sampled = (name: string): JsonObject => ({ ...every(name), where: 'fireworks', base_model: 'thinkingmachines/Inkling-2-Small', prompts_per_step: 4, samples: 2, max_tokens: 16 });
 const practice = (name: string, benchmark?: string): JsonObject => ({ name, where: 'fireworks', base_model: 'thinkingmachines/Inkling-2-Small', dataset: 'jobs', ...(benchmark ? { benchmark } : null), max_steps: 2, learning_rate: 1e-5, tasks_per_step: 2, samples: 4, max_turns: 6, max_tokens: 256, seq_len: 4096 });
 /** One round: the question, or what the tool said. */
@@ -60,7 +60,7 @@ void test('each technique is a tool, and its parameters are what it needs', asyn
 });
 void test('a call asks first, a yes starts it, and a subscriber hears of every step until it is trained', async () => {
   const first = await call('sft', order('good'));
-  assert.match(first.question ?? '', /Train "good" on this Mac\?.*1 examples.*costs nothing/);
+  assert.match(first.question ?? '', /Train "good" on this Mac\? It teaches mlx-community\/gemma-4-e4b-it-4bit.*1 examples.*costs nothing.*5\.2 GB/);
   assert.equal((await call('sft', order('good'))).question, first.question, 'the same call asks again');
   assert.deepEqual([training.listRuns().map((r) => `${r.id} ${r.status}`), started('good')], [['good prepared'], false]);
   const heard: Array<JsonObject> = [], news = await events.subscribe({ name: 'training.progress', arguments: { run: 'good' }, cursor: '0' });
@@ -90,6 +90,7 @@ void test('a no starts nothing, and a yes counts only for the training that was 
   assert.ok((await call('sft', order('unasked'), 'accept')).question, 'a yes to a question that was never asked');
   assert.deepEqual([training.getRun('no').status, training.getRun('unasked').status, started('no'), started('unasked')], ['prepared', 'prepared', false, false]);
   assert.match((await call('sft', { ...order('away'), where: 'tinker', base_model: 'Qwen/Qwen3-4B' })).said ?? '', /Tinker is not connected/);
+  assert.match((await call('sft', { ...order('away'), base_model: 'Qwen/Qwen3-4B' })).said ?? '', /This Mac cannot train "Qwen\/Qwen3-4B"\. It trains .*gemma-4-e4b/);
   assert.throws(() => training.getRun('away'), /no training/);
 });
 void test('what rl and opd ask for arrives as the settings of the run', async () => {

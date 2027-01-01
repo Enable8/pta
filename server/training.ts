@@ -8,7 +8,7 @@ import { folders, readJson, readJsonl, readJsonlText, safeName, toJsonl, write, 
 import { ANSWER, HOSTS, NEEDS as THERE, answers as answersThere, ask as askThere, goesOn, isHost, missing as missingThere, modelOf as modelThere, modelsAt, plan, priceOf as priceThere, question as hostedQuestion, start as startThere, tested } from './hosted.ts';
 import type { Host } from './hosted.ts';
 import { keyOf } from './providers.ts';
-import { MODEL, MOST_TESTS, NEEDS as HERE, REVISION, alive, answers, ask as askMac, logOf, missing, progressOf, question as macQuestion, ready as readyMac, start as startMac, stop as stopMac, testsOf } from './mac.ts';
+import { MOST_TESTS, NEEDS as HERE, alive, answers, ask as askMac, logOf, missing, modelHere, progressOf, question as macQuestion, ready as readyMac, start as startMac, stop as stopMac, testsOf } from './mac.ts';
 import { run } from './run.ts';
 import { STOPPED, anObject, noteShape, open, pointShape, read, roundsShape, runShape, scoresShape, stringIn } from './shapes.ts';
 import type { Conversation } from './mac.ts';
@@ -195,7 +195,8 @@ export interface Order extends TaskOrder { prompt_column: string; answer_column:
 export function prepare(order: Order | TaskOrder): Run {
   const { name, where, dataset, settings } = order;
   if (existsSync(file(name, 'run.json'))) { throw new Error(`A training "${name}" exists already. Choose another name.`); }
-  const base_model = where === 'mac' ? MODEL : order.base_model;
+  const { base_model } = order;
+  if (where === 'mac') { modelHere(base_model); }
   if (!/^[\w.-]+\/[\w.:-]+$/.test(base_model)) { throw new Error('Name the base model as on Hugging Face: owner/model.'); }
   const examples = settings.technique === 'agent_rl' ? tasksOf(order) : rowsOf(order, base_model);
   return save({ id: name, where, dataset, base_model, examples, settings, created: new Date().toISOString(), status: 'prepared', provider_run: null, finished: null, error: null });
@@ -254,7 +255,7 @@ function rowsOf(order: Order | TaskOrder, base_model: string): number {
     write(file(name, 'test.jsonl'), toJsonl(some.map(exampleOf)));
     // Together takes the whole job, so nothing can be asked on the way.
     if (where !== 'together' && some.length && answerColumns(readRows(from)).includes(answer_column)) { writeJson(file(name, 'tested.json'), { dataset: from, version: datasetVersions(from)[0]?.id ?? '', ids: some.map((row) => row.id) }); }
-    if (where === 'mac') { writeJson(file(name, 'settings.json'), { model: MODEL, revision: REVISION, system, ...settings, test_at: testAt(name, settings) }); }
+    if (where === 'mac') { writeJson(file(name, 'settings.json'), { model: base_model, revision: modelHere(base_model).revision, system, ...settings, test_at: testAt(name, settings) }); }
   } else {
     write(file(name, 'config.toml'), `mode = "sft"
 max_steps = ${settings.max_steps}
@@ -283,7 +284,7 @@ gpus_per_node = 1
 /** The question to the person before anything starts. */
 export async function question(id: string): Promise<string> {
   const it = getRun(id);
-  if (it.where === 'mac') { return `Train "${id}" on this Mac? It learns from ${it.examples} examples from ${it.dataset}${tested(testAt(id, it.settings))}. ${macQuestion(readFileSync(file(id, 'dataset/train.jsonl'), 'utf8').length, (it.settings.max_steps * it.settings.batch_size) / it.examples)}`; }
+  if (it.where === 'mac') { return `Train "${id}" on this Mac? It teaches ${it.base_model}, which learns from ${it.examples} examples from ${it.dataset}${tested(testAt(id, it.settings))}. ${macQuestion(it.base_model, readFileSync(file(id, 'dataset/train.jsonl'), 'utf8').length, (it.settings.max_steps * it.settings.batch_size) / it.examples)}`; }
   if (it.where !== 'prime') {
     const todo = await planOf(it), tasks = tasksIn(id);
     writeJson(file(id, 'settings.json'), todo);
@@ -307,11 +308,13 @@ async function price(): Promise<string> {
   const best = onDemand.filter((g) => !g.atCapacity).sort((a, b) => a.pricePerGpuHour - b.pricePerGpuHour)[0];
   return best ? `from $${best.pricePerGpuHour.toFixed(2)} per GPU hour (${best.gpuType})` : 'no price available now';
 }
+/** Two models at once would not fit in the memory of a Mac. */
+export const trainsHere = (): boolean => everyone(listRuns).flat().some((r) => r.where === 'mac' && r.status === 'running');
 export async function start(id: string): Promise<Run> {
   const it = getRun(id);
   if (it.status !== 'prepared') { throw new Error(`"${id}" was started already.`); }
   if (it.where === 'mac') {
-    if (everyone(listRuns).flat().some((r) => r.where === 'mac' && r.status === 'running')) { throw new Error('Another model is training on this Mac now. One at a time.'); }
+    if (trainsHere()) { throw new Error('Another model is training on this Mac now. One at a time.'); }
     return save({ ...it, status: 'running', provider_run: String(startMac(file(id, ''))) });
   }
   if (it.where !== 'prime') { return save({ ...it, status: 'running', provider_run: String(startThere(it.where, file(id, ''), hostKey(it.where))) }); }
