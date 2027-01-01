@@ -13,11 +13,13 @@ let lock: ReturnType<typeof holdData>;
 try { lock = holdData(); } catch (error) { console.error(messageOf(error)); process.exit(1); }
 const [chats, sets, team, tools, custom, graders, mcp, triggers, training, providers, scores, hubs, find, search, sandboxes, logins, calls, { hubShape, read }] = await Promise.all([import('./chats.ts'), import('./datasets.ts'), import('./team.ts'), import('./tools.ts'), import('./custom.ts'), import('./graders.ts'), import('./mcp.ts'), import('./triggers.ts'), import('./training.ts'), import('./providers.ts'), import('./scores.ts'), import('./hubs.ts'), import('./find.ts'), import('./search.ts'), import('./sandbox.ts'), import('./mcp-login.ts'), import('./calls.ts'), import('./shapes.ts')]), local = await import('./local-models.ts');
 
-const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'), { headersOf, signInFor } = await import('./app.ts'), trainingServer = (await import('./training-mcp.ts')).handler, { tellEnded, tellOnTheWay, training: inTraining } = await import('./listening.ts');
+const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'), { headersOf, signInFor } = await import('./app.ts'), trainingServer = (await import('./training-mcp.ts')).handler, { endpoint, endpointOf, turn } = await import('./endpoint.ts'), { gradeWaiting } = await import('./grading.ts'), { tellEnded, tellOnTheWay, training: inTraining } = await import('./listening.ts');
 const PORT = Number(process.env.PORT || 4320), HOME = `http://127.0.0.1:${PORT}`, BACK = `${HOME}/signed-in/mcp`;
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 const app = new Hono();
 app.onError((error, c) => c.json({ error: error.message }, 400));
+// The trained models for other apps. They bring a key, and need no login.
+app.route('/v1', endpoint);
 // Other web pages open in the same browser must not be able to talk to the agents.
 app.use('/api/*', async (c, next) => {
   const origin = c.req.header('origin');
@@ -95,6 +97,8 @@ app.get('/api/runs/:id', (c) => c.json(training.detailsOf(c.req.param('id'))));
 app.post('/api/runs/:id/stop', (c) => { training.stop(c.req.param('id')); return c.json({}); });
 app.post('/api/runs/:id/ready', (c) => { training.ready(c.req.param('id')); return c.json({}); });
 app.post('/api/runs/:id/ask', async (c) => c.json(await training.ask(c.req.param('id'), String((await c.req.json<{ text: string }>()).text ?? ''))));
+app.get('/api/runs/:id/endpoint', async (c) => c.json(await endpointOf(c.req.param('id'), HOME)));
+app.post('/api/runs/:id/endpoint', async (c) => { turn(c.req.param('id'), (await c.req.json<{ on: boolean }>()).on === true); return c.json({}); });
 app.get('/api/providers', (c) => c.json({ local: providers.local(), hosted: providers.listProviders() }));
 app.post('/api/providers/:id', async (c) => { await providers.connect(c.req.param('id'), String((await c.req.json<{ key: string }>()).key ?? '')); return c.json({}); });
 app.delete('/api/providers/:id', (c) => { providers.disconnect(c.req.param('id')); return c.json({}); });
@@ -156,6 +160,7 @@ app.get('/*', serveStatic({ path: join(ROOT, 'web/dist/index.html') }));
 everyone(() => { for (const chat of chats.listChats()) { chats.openChat(chat.id).catch((error: unknown) => console.error(`Chat "${chat.title}" cannot be opened:`, error)); } });
 setInterval(() => everyone(() => void training.refresh().catch((error: unknown) => console.error('Training:', messageOf(error)))), 60_000);
 setInterval(() => everyone(() => void tellEnded().catch((error: unknown) => console.error('Training:', messageOf(error)))), 10_000);
+setInterval(() => everyone(() => void gradeWaiting().catch((error: unknown) => console.error('Grading:', messageOf(error)))), 5000);
 setInterval(() => everyone(() => void tellOnTheWay().catch((error: unknown) => console.error('Training:', messageOf(error)))), 10_000);
 setInterval(() => everyone(() => void triggers.tick().catch((error: unknown) => console.error('Triggers:', messageOf(error)))), 60_000);
 

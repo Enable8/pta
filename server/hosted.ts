@@ -5,8 +5,8 @@ import { arr, compile, nullable, num, obj, opt, str } from '@earendil-works/pi-s
 import type { Validator } from '@earendil-works/pi-schema';
 import { ROOT, readJson } from './files.ts';
 import type { Conversation } from './mac.ts';
-import { answerShape, open, read, timedShape } from './shapes.ts';
-import type { Answer, Run, Settings } from './shapes.ts';
+import { answerShape, open, read, replyShape, timedShape } from './shapes.ts';
+import type { Answer, Prompt, Reply, Run, Settings } from './shapes.ts';
 
 /** Training at Fireworks, Tinker and Together. The work is done by hosted.py in a process of its own, which goes on when the server stops. hosted.py also trains a model of this Mac on Harbor tasks, so that is planned here too. */
 export type Host = Exclude<Run['where'], 'mac' | 'prime'>;
@@ -51,7 +51,7 @@ export interface Size { examples: number; characters: number; tests: number; tes
 export async function plan(where: Host | 'mac', name: string, base: string, { examples, characters, tests, testCharacters, testAt, settings }: Size) {
   const all: ReadonlyArray<Model> = where === 'mac' ? [{ model: base, train: 0, prefill: 0, sample: 0 }] : await modelsAt(where), it = all.find((m) => m.model === base), there = where === 'mac' ? 'This Mac' : HOSTS[where].name;
   if (!it) { throw new Error(`${there} cannot train "${base}" from here. It can train: ${all.map((m) => m.model).join(', ')}.`); }
-  const { max_steps, batch_size, seq_len, technique = 'sft', samples = 4, max_tokens = 256, max_turns = 10, temperature = 1, teacher_model, teacher_prompt } = settings, epochs = Math.max(1, Math.round((max_steps * batch_size) / examples));
+  const { max_steps, batch_size, seq_len, technique = 'sft', samples = 4, max_tokens = 256, max_turns = 10, temperature = 1, teacher_model, teacher_prompt } = settings, picks = technique === 'rejection_sampling', epochs = Math.max(1, Math.round((max_steps * batch_size) / examples));
   if (technique !== 'sft' && where === 'together') { throw new Error('Together AI trains from here only on rows with their answers (sft).'); }
   const agent = technique === 'agent_rl', lacks = agent ? ['Harbor', 'Docker'].filter((program) => !onPath(program.toLowerCase())) : [];
   if (lacks.length) { throw new Error(`The model works on the tasks with Harbor in Docker on this computer, and ${lacks.join(' and ')} ${lacks.length > 1 ? 'are' : 'is'} not installed here.`); }
@@ -64,9 +64,10 @@ export async function plan(where: Host | 'mac', name: string, base: string, { ex
   const row = characters / 3 / examples + 60, tokens = where === 'together' ? examples * epochs * seq_len : row * (Math.ceil((max_steps * batch_size) / examples) * examples);
   // In rl and opd every answer is asked for and trained on, and in opd the teacher reads it too.
   const read = technique === 'opd' ? (row + (teacher_prompt?.length ?? 0) / 3 + max_tokens) * (other ?? it).prefill : 0;
+  // In rejection_sampling every prompt is answered once, and nobody knows which answers it will train on, so they are counted as the longest allowed.
   // Nobody knows how long a try at a task gets. It is counted as the longest that hosted.py lets through: every turn reads seq_len tokens and writes max_tokens.
   const tried = max_steps * batch_size * samples, turn = seq_len * it.prefill + max_tokens * it.sample;
-  const learned = technique === 'sft' ? tokens * it.train : agent ? tried * max_turns * (turn + seq_len * it.train) : tried * (row * it.prefill + max_tokens * it.sample + (row + max_tokens) * it.train + read);
+  const learned = technique === 'sft' ? tokens * it.train : picks ? examples * samples * (row * it.prefill + max_tokens * it.sample) + max_steps * batch_size * seq_len * it.train : agent ? tried * max_turns * (turn + seq_len * it.train) : tried * (row * it.prefill + max_tokens * it.sample + (row + max_tokens) * it.train + read);
   const asked = agent ? 2 * tests * samples * max_turns * turn : (2 + (testAt?.length ?? 0)) * ((testCharacters / 3 + 60 * tests) * it.prefill + tests * ANSWER * it.sample);
   const most = Math.max(it.least ?? 0, Math.ceil((learned + asked) / 10_000) / 100);
   return {
@@ -76,12 +77,14 @@ export async function plan(where: Host | 'mac', name: string, base: string, { ex
 }
 /** Said before a yes, because each test on the way takes time and may cost. */
 export const tested = (at: ReadonlyArray<number> | undefined): string => (at?.length ? `. It answers the test rows before, ${at.length === 1 ? 'once' : `${at.length} times`} on the way, and after` : '');
-export function question(where: Host | 'mac', { most, epochs, max_steps, model, technique = 'sft', batch_size, samples, max_tokens, max_turns, teacher, test_at }: Awaited<ReturnType<typeof plan>>): string {
+/** What comes before the first step of a rejection sampling. */
+export const picking = ({ samples, max_tokens, graders, threshold }: Pick<Settings, 'samples' | 'max_tokens' | 'graders' | 'threshold'>): string => `. Before that it answers every prompt ${samples} times with at most ${max_tokens} tokens, and it learns only from the answers that ${graders?.length ? `get at least ${threshold} of 1 from ${graders.join(', ')}` : 'equal the one in the row'}`;
+export function question(where: Host | 'mac', { most, epochs, max_steps, model, technique = 'sft', batch_size, samples, max_tokens, max_turns, teacher, test_at, graders, threshold }: Awaited<ReturnType<typeof plan>>, from?: string): string {
   const long = where === 'together' ? `${epochs} ${epochs === 1 ? 'pass' : 'passes'}` : `${max_steps} steps`;
   const each = `. In each step it answers ${batch_size} prompts ${samples} times with at most ${max_tokens} tokens, and learns from `;
   const tries = `. In each step it works on ${batch_size} tasks ${samples} times each, with at most ${max_turns} answers of ${max_tokens} tokens for a try, and learns from the tries that went better than the others`;
-  const how = { sft: '', rl: `${each}the answers that equal the one in the row`, opd: `${each}how ${teacher ? teacher.chat : 'the untrained model with the teacher\'s instructions'} grades them`, agent_rl: tries }[technique];
-  return `trains ${model} for ${long}${how}${tested(test_at)}${how || test_at?.length ? '. It' : ' and'} costs ${most > 0 ? `at most $${most.toFixed(2)}` : where === 'mac' ? 'nothing, and no record leaves this computer' : 'nothing: this model is free there'}.${where === 'together' ? '' : ' This computer has to stay awake until it is done.'}`;
+  const how = { sft: '', rl: `${each}the answers that equal the one in the row`, opd: `${each}how ${teacher ? teacher.chat : `${from === undefined ? 'the untrained model' : `"${from}"`} with the teacher's instructions`} grades them`, agent_rl: tries, rejection_sampling: picking({ samples, max_tokens, graders, threshold }) }[technique];
+  return `${from === undefined ? '' : `goes on from "${from}", `}trains ${model} for ${long}${how}${tested(test_at)}${how || test_at?.length ? '. It' : ' and'} costs ${most > 0 ? `at most $${most.toFixed(2)}` : where === 'mac' ? 'nothing, and no record leaves this computer' : 'nothing: this model is free there'}.${where === 'together' ? '' : ' This computer has to stay awake until it is done.'}`;
 }
 
 const onPath = (program: string): boolean => (process.env.PATH ?? '').split(delimiter).some((p) => existsSync(join(p, program)));
@@ -100,15 +103,15 @@ export function start(where: Host, folder: string, key: string): number {
   if (!child.pid) { throw new Error('uv is not installed. It runs the training: https://docs.astral.sh/uv'); }
   return child.pid;
 }
-/** `job` is the training as the provider calls it, `format` how tinker-cookbook writes a chat down for it, `sampler` the weights that Fireworks can ask. */
-const made = compile(obj({ model: str(), job: opt(nullable(str())), rank: opt(num()), format: opt(str()), sampler: opt(nullable(str())) }, open));
+/** `job` is the training as the provider calls it, `format` how tinker-cookbook writes a chat down for it, `sampler` the weights that Fireworks can ask, `state` those that a training there can go on from, `start` those that this one went on from. */
+const made = compile(obj({ model: str(), job: opt(nullable(str())), rank: opt(num()), format: opt(str()), sampler: opt(nullable(str())), state: opt(nullable(str())), start: opt(str()) }, open));
 /** The trained model there, once it is done. */
 export const modelOf = (folder: string) => readJson(join(folder, 'model.json'), made);
 /** A job at Together goes on when our process ends. */
 export const goesOn = (folder: string): boolean => existsSync(join(folder, 'job.json'));
 
 /** Several can ask at the same time: the model runs there, and only the tokens are made here. */
-function talk<T>(what: 'ask' | 'score', where: Host, folder: string, key: string, text: string, shape: Validator<T>, minutes: number): Promise<T> {
+function talk<T>(what: 'ask' | 'score' | 'reply', where: Host, folder: string, key: string, text: string, shape: Validator<T>, minutes: number): Promise<T> {
   return new Promise((done, fail) => {
     const child = execFile('uv', args(where, what, folder), { env: envOf(where, key), timeout: minutes * 60_000, maxBuffer: 20_000_000 }, (error, out, problem) => {
       if (error) { fail(new Error(error.killed ? `${HOSTS[where].name} did not answer in ${minutes} minutes.` : missing() ?? (problem.trim().split('\n').at(-1) || 'The model did not answer.'))); return; }
@@ -120,6 +123,8 @@ function talk<T>(what: 'ask' | 'score', where: Host, folder: string, key: string
   });
 }
 export const ask = (where: Host, folder: string, key: string, text: string): Promise<Answer> => talk('ask', where, folder, key, text, answerShape, 3);
+/** What the trained model answers another app. */
+export const reply = (where: Host, folder: string, key: string, asked: Prompt): Promise<Reply> => talk('reply', where, folder, key, JSON.stringify(asked), replyShape, 9);
 /** What the trained model says next in each conversation, with the time and the tokens it took. */
 export const answers = (where: Host, folder: string, key: string, conversations: ReadonlyArray<Conversation>) => talk('score', where, folder, key, JSON.stringify(conversations), timedShape, 60);
 /** Dollars per million tokens to ask a model, by the name the provider has for it. Null: it is not in the list, or the list was not read yet. */

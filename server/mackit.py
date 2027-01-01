@@ -67,9 +67,12 @@ class Training:
     def __init__(self, model, folder, rank, seed):
         mx.random.seed(seed)
         self.model, self.folder, self.grads, self.adam = model, folder, None, None
-        self.config = {"fine_tune_type": "lora", "num_layers": min(LAYERS, len(model.layers)), "lora_parameters": {"rank": rank, "dropout": 0.0, "scale": ALPHA / rank}}
+        began = folder.parent / "start"  # As in mac.py: the add-on of the model that this training goes on from. It keeps the size it has.
+        self.config = json.loads((began / "adapter_config.json").read_text()) if began.exists() else {"fine_tune_type": "lora", "num_layers": min(LAYERS, len(model.layers)), "lora_parameters": {"rank": rank, "dropout": 0.0, "scale": ALPHA / rank}}
         model.freeze()
         utils.linear_to_lora_layers(model, self.config["num_layers"], self.config["lora_parameters"])
+        if began.exists():
+            model.load_weights(str(began / "adapters.safetensors"), strict=False)
         # Without this a Mac with 24 GB runs out of memory. It is on only while the model learns, because it slows answering.
         self.layer = type(model.layers[0])
         self.plain = self.layer.__call__

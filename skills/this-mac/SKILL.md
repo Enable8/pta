@@ -42,8 +42,23 @@ The six LLMs above can practise on Harbor tasks here. The decision models cannot
 - Choose the settings as the skill about Fireworks, Tinker and Together says for agent_rl. The training loop is the same one.
 - **learning_rate**: 1e-4 is the only one tried here. The add-on has rank 16 and is multiplied by 2, on the last 16 layers. That is not the add-on of sft on this Mac, so its learning rates say nothing here.
 - **seq_len**: 4096. The Mac reads a whole conversation again at every answer, so long ones are slow.
+- **continue_from**: a finished model of this Mac, as below. Tried once: one step on from a training of one step, and the weights of the first were in the second.
+
+## Settings for mcp__training__rejection_sampling, with where "mac"
+
+The open model first answers every prompt **samples** times, 4 to begin with, and then learns from the good answers as in sft, so the other settings are the same. **max_steps** counts good answers in place of rows. **seq_len** has to hold the prompt and max_tokens together. Kev cannot be trained this way, and it cannot be the grader here either, because two models at once do not fit. Short answers are mostly copies of each other, and a copy is kept once.
+
+## Going on from an earlier model (continue_from)
+
+Any finished model from this Mac can go on, decision models too. Start with a low learning rate. With Granite 4.1 3B and 18 made-up rows, two trainings in a row at 2e-5 kept what the model knew and added the new rows. At 1e-4 one gave garbage on the way and forgot the earlier rows, but a new training at 1e-4 on the same rows ended just as badly. That was one run each.
 
 ## What was measured
+
+The LLM trainings below, and the settings above, are from before 2 January 2027. Until then each row also taught the filler token after its answer, which weighed most in short answers. Loss from before and after that day cannot be compared.
+
+An M4 Pro with 24 GB, 878 complaints to be sorted into 11 issues, 3 passes: 81 minutes and 5.4 GB. Right on 258 new cases: 60% before, 68% after. The gain was in the common issues; with every issue counted equally there was none.
+
+All six were also trained for under two minutes on short made-up rows, only to see that they learn. That says nothing about which one is best for a task. Memory with rows of about 1,000 tokens and batch_size 4: Qwen3, Ministral and Granite about 6 GB, Kev 0.8B 8 GB, Gemma 4 E2B 10 GB, Gemma 4 E4B 12 GB, Qwen3.5 13 GB, Kev 4B 14 GB. When the Mac has too little, lower batch_size.
 
 Agent RL, on 1 January 2027, with Qwen3 4B on an M4 Pro with 24 GB. Three small tasks made up to test the plumbing, each asking for one fact about a file. tasks_per_step 3, samples 4, max_turns 6, max_tokens 512, seq_len 4096, learning rate 1e-4.
 
@@ -52,13 +67,6 @@ Agent RL, on 1 January 2027, with Qwen3 4B on an M4 Pro with 24 GB. Three small 
 - Measured apart from that run, on single answers: one answer to a conversation of 2,000 tokens took about 5 seconds, and learning from it 9 seconds. At 9,400 tokens: 26 and 64 seconds, and 10 GB of memory.
 - A stop while the tries ran ended the training, Harbor and its containers within 13 seconds.
 - The other five LLMs were tried on one answer each, not on tasks: each answered, learned from it, and its add-on could be loaded again.
-
-Sft:
-
-
-An M4 Pro with 24 GB, 878 complaints to be sorted into 11 issues, 3 passes: 81 minutes and 5.4 GB. Right on 258 new cases: 60% before, 68% after. The gain was in the common issues; with every issue counted equally there was none.
-
-All six were also trained for under two minutes on short made-up rows, only to see that they learn. That says nothing about which one is best for a task. Memory with rows of about 1,000 tokens and batch_size 4: Qwen3, Ministral and Granite about 6 GB, Kev 0.8B 8 GB, Gemma 4 E2B 10 GB, Gemma 4 E4B 12 GB, Qwen3.5 13 GB, Kev 4B 14 GB. When the Mac has too little, lower batch_size.
 
 ## Read the result with care
 

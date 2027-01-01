@@ -7,8 +7,8 @@ import { createInterface } from 'node:readline';
 import { compile, map, num, obj, str } from '@earendil-works/pi-schema';
 import type { Validator } from '@earendil-works/pi-schema';
 import { DATA, ROOT, readJson, writeJson } from './files.ts';
-import { answerShape, messageOf, oddsShape, open, progressShape, read, testsShape, timedShape } from './shapes.ts';
-import type { Answer } from './shapes.ts';
+import { answerShape, messageOf, oddsShape, open, progressShape, read, replyShape, testsShape, timedShape } from './shapes.ts';
+import type { Answer, Prompt, Reply } from './shapes.ts';
 
 /** Training on this Mac. The work is done by mac.py in a process of its own, which goes on when the server stops. */
 export const possible = process.platform === 'darwin' && process.arch === 'arm64';
@@ -61,9 +61,12 @@ export const logOf = (folder: string): string => { try { return readFileSync(joi
 export function alive(folder: string, pid: number): boolean {
   try { return execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' }).includes(folder); } catch { return false; }
 }
-export const question = (model: string, characters: number, passes: number): string => {
-  const it = modelHere(model), { gb, speed, memory } = it, minutes = Math.max(2, Math.ceil((characters / 4 / speed / 60) * passes));
-  return `It costs nothing and no record leaves this computer. It takes very roughly ${minutes < 90 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`} and about ${memory} GB of memory, so the Mac will be slower.${downloaded(it) ? '' : ` First it downloads the open model, ${gb} GB.`}`;
+/** Tokens a second while a model writes several answers at once. Measured with Qwen3 4B. */
+const WRITES = 200;
+/** `writes`: the tokens it writes itself before it learns. `graded`: graders read them, and what that costs and sends is said apart. */
+export const question = (model: string, characters: number, passes: number, writes = 0, graded = false): string => {
+  const it = modelHere(model), { gb, speed, memory } = it, minutes = Math.max(2, Math.ceil((characters / 4 / speed / 60) * passes + writes / WRITES / 60));
+  return `${graded ? 'The training itself costs nothing and runs on this computer.' : 'It costs nothing and no record leaves this computer.'} It takes very roughly ${minutes < 90 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`} and about ${memory} GB of memory, so the Mac will be slower.${downloaded(it) ? '' : ` First it downloads the open model, ${gb} GB.`}`;
 };
 /** `tasks`: practice on Harbor tasks. That is the loop of hosted.py, which asks this Mac through mackit.py. */
 export function start(folder: string, tasks = false): number {
@@ -109,7 +112,7 @@ const IDLE = 3 * 60_000;
 /** It ends by itself when nothing more can come, after what it is answering now. */
 export function release(): void { const it = loaded; loaded = null; if (it) { clearTimeout(it.idle); it.child.stdin.end(); } }
 function rest(it: Loaded): void { clearTimeout(it.idle); if (it.stays) { return; } it.idle = setTimeout(() => { if (loaded === it) { release(); } }, IDLE).unref(); }
-const gpuShape = compile(obj({ gpu: num() }));
+const gpuShape = compile(obj({ gpu: num() })), pieceShape = compile(obj({ piece: str() }));
 /** Loads the model, if it is not there already. */
 export function ready(folder: string, use: Use = 'ask'): Loaded {
   if (loaded?.folder === folder && loaded.use === use && !loaded.over) { rest(loaded); return loaded; }
@@ -124,14 +127,16 @@ export function ready(folder: string, use: Use = 'ask'): Loaded {
   loaded = it; rest(it);
   return it;
 }
-const turn = <T>(folder: string, use: Use, said: unknown, shape: Validator<T>, minutes: number): Promise<T> => next(async () => {
-  const it = ready(folder, use), late = setTimeout(() => { it.child.kill(); }, minutes * 60_000);
-  clearTimeout(it.idle);
+/** `gone`: whoever asked no longer waits. Loading the model anew is quicker than letting it write to the end. */
+const turn = <T>(folder: string, use: Use, said: unknown, shape: Validator<T>, minutes: number, heard?: (piece: string) => void, gone?: AbortSignal): Promise<T> => next(async () => {
+  gone?.throwIfAborted();
+  const it = ready(folder, use), kill = () => { it.child.kill(); }, late = setTimeout(kill, minutes * 60_000);
+  clearTimeout(it.idle); gone?.addEventListener('abort', kill);
   try {
-    const line = await new Promise<string | null>((done) => { it.heard = done; it.child.stdin.write(`${JSON.stringify(said)}\n`); });
+    const line = await new Promise<string | null>((done) => { it.heard = (text) => { if (heard && text?.startsWith('{"piece"')) { heard(read(pieceShape, JSON.parse(text), 'A piece of the answer').piece); } else { done(text); } }; it.child.stdin.write(`${JSON.stringify(said)}\n`); });
     if (line === null) { throw new Error(it.problem.trim().split('\n').at(-1) || 'The model did not answer.'); }
     return read(shape, JSON.parse(line), 'The answer of the model');
-  } finally { clearTimeout(late); it.heard = undefined; if (loaded === it) { rest(it); } }
+  } finally { clearTimeout(late); gone?.removeEventListener('abort', kill); it.heard = undefined; if (loaded === it) { rest(it); } }
 });
 export const ask = (folder: string, text: string): Promise<Answer> => turn(folder, 'ask', text, answerShape, 3);
 const openShape = compile(obj({ model: str() }, open));
@@ -160,6 +165,8 @@ export const answers = (folder: string, conversations: ReadonlyArray<Conversatio
 const saidShape = compile(obj({ said: str() }));
 /** What the model says next in one conversation. It stays loaded for the next one. Shorter than the 10 minutes that solver.py waits. */
 export const goOn = async (folder: string, conversation: Conversation): Promise<string> => (await turn(folder, 'chat', conversation, saidShape, 9)).said;
+/** What the model answers another app, piece by piece while it writes. */
+export const reply = (folder: string, asked: Prompt, heard: (piece: string) => void, gone: AbortSignal): Promise<Reply> => turn(folder, 'chat', asked, replyShape, 9, heard, gone);
 /** A folder as that of a run, for an open model as it is before any training. `system` is said to it before each conversation. */
 export async function withBase<T>(model: string, system: string, work: (folder: string) => Promise<T>, answers?: ReadonlyArray<string>): Promise<T> {
   const folder = mkdtempSync(join(tmpdir(), 'groundwork-'));

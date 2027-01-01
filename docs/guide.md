@@ -42,6 +42,24 @@ What a person changes on these pages lies in `data/team/` as markdown files over
 - **Triggers** start an agent on a schedule, or when a project starts, a dataset or training ends, or a tool is called (`server/triggers.ts`). The chats they start use the model without a question, but everything else that costs money still asks there. They set off no other triggers.
 - `calls.jsonl` has one line per call of a tool: when, which agent, and whether it worked.
 
+## Your models in other apps
+
+A trained model answers any program that can talk to OpenAI, while Groundwork is open (`server/endpoint.ts`). Under Try it, "Use it in other apps" has the address, the name of the model and the key.
+
+```python
+from openai import OpenAI
+client = OpenAI(base_url="http://127.0.0.1:4320/v1", api_key="gw-...")
+client.chat.completions.create(model="mac/my-model", messages=[{"role": "user", "content": "Hello"}])
+```
+
+- It knows `/v1/chat/completions`, with and without `stream`, and `/v1/models`.
+- **Instructions:** the ones a model was trained with are said first, as in the app. A request with a system message of its own replaces them.
+- **Settings:** `temperature` is 0 when the request names none, as in the app. `top_p` and `max_tokens` work, up to 4,000 tokens. Tools, `stop`, pictures, `n`, penalties, `logprobs` and JSON formats are refused with an error, and other settings are ignored.
+- **On this Mac** one answer is made at a time, and a conversation has at most 16,000 tokens. While a model trains here, the others do not answer. A decision model reads the last message and answers with the likeliest of its answers.
+- **At Tinker and Fireworks** a model is off until you turn it on, after a question with the price. Each answer starts a program first, which takes 10 to 20 seconds, and a stream brings it in one piece.
+- **The key** is in `endpoint.json` in the data folder, one for each person, and opens only the models of that person. Delete the file to get a new one. Web pages cannot use the address, and other computers cannot reach it.
+- The app answers a question about a row the model was trained on. A score still refuses it.
+
 ## Wallpaper
 
 Settings, in the menu and at the top right of the first page, has the wallpapers of the first page: Lift-off, the same at night, The Local Line, or none. The browser keeps the choice. The pictures are drawn in code (`web/src/scenery/`), and stand still for a person who asks the system for less motion.
@@ -68,6 +86,14 @@ The search on the page Datasets finds your own datasets and, under Suggested, pu
 The page Local Models lists the open models that this Mac can train (`server/local-models.ts`), LLMs and decision models: which are downloaded, and whether the GPU has room to let each one answer and be trained. macOS says how much memory the GPU may use, and what each model needs was measured. A model can be downloaded, deleted, and loaded onto the GPU or taken off it. One that is loaded there stays until something else needs the room. The files are in `data/models`.
 
 The decision models are [Kev](https://github.com/jaredpalmer/kev): an open Qwen3.5 with an add-on and a small head, which gives each of the given answers a probability (`server/decide.py`). Try it asks one as it is. A training (`sft`, where "mac") goes on from the add-on and the head, so what comes out is a decision model again. `server/mac.py` runs both kinds.
+
+Each technique is a tool of the training server (`server/training-mcp.ts`). With `rejection_sampling` the model as it is answers every training prompt several times, once and before the first step, the good answers are kept (`server/kept.py`), and the training goes on with them as `sft` does, on this Mac, at Tinker or at Fireworks. Good is what equals the answer column, as in `rl`, or what graders give at least the threshold. An answer that was cut off is never kept, an exact copy only once. When none is good, the run fails before anything is trained. The training has no logins, so it writes the answers to `answers.json` in its folder and waits, and the server adds the grades (`server/grading.ts`). A run keeps its graders as they were when the person said yes.
+
+A training can go on from a finished model (`continue_from` of the training tools). It becomes a model of its own, and the earlier one stays as it is. It has to be at the same place and from the same base model.
+
+- Only the weights come along. The optimizer starts anew everywhere, because the rows, the technique and the learning rate can be others.
+- This Mac copies the earlier add-on into the folder of the new training (`start/`). Tinker loads the saved weights of the earlier model, so nothing more is stored there. Fireworks needs a training state of its own, which is saved since 1 January 2027 and kept there for about 30 days. Together gets the name of the earlier model. Prime Intellect cannot do it from here. Fireworks and Together were never tried.
+- `learned.json` in the folder of a training has the prompts and sources it learned from, and `earlier.json` those of all trainings before it. Test rows that are in either are refused, also when an earlier model or its dataset is deleted. A training from before this was kept has its prompts in its folder, and its sources are looked up in its dataset if that is still there.
 
 `score_models` measures models on a dataset, after a yes in the chat (`server/scores.ts`). A table counts when its answers are a short list of values: models answer the test rows, or all rows when none is marked. Besides LLMs, it measures the decision models that OpenRouter offers, which pick one of the given answers. Free text needs graders (`server/graders.ts`, page Graders), each of which gives a text points from 0 to 1. One asks a decision model, also one on this Mac, or an LLM: it has a prompt with `{generated}` for the text and `{prompt}` for its task, and up to 10 questions, each a noul (yes or no), a score or a choice, as in the API of Jev. The other is a Python script, which runs in the sandbox of the agent. The builder writes them, and the reviewer tries them on texts whose quality is known (`try_graders`). Success is the mean of all answers, by the weight of each question or script. A new weight changes the Scoreboard without a new measurement. The Scoreboard also shows the prompt that each model got. A Harbor task brings its own test, so it takes no grader. It also measures the open models that this Mac can train, as they are before a training, and the page marks one of them as recommended. On Harbor tasks all of them work through a small agent (`server/solver.py`) that runs on this computer and sends its commands into Docker, so no login enters the container. The results are in `scores.json` and belong to one version.
 

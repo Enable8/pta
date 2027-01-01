@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { skillShape, skillsShape } from '../../server/shapes.ts';
 import type { Skill, SkillEdit } from '../../server/shapes.ts';
 import { api, send, useApi } from './api.ts';
-import { Failed, Fold, Text, count } from './bits.tsx';
+import { Copy, Failed, Fold, Text, count } from './bits.tsx';
 import { Badge, Field, NewForm, SaveBar, Sheet, Sure, Tabs, Title, UsedBy, Versions, useAct, useAgents, usedText } from './edit.tsx';
 import { when } from './history.tsx';
 import { Icon } from './icons.tsx';
@@ -37,11 +37,6 @@ function Overview({ skills, missed }: { skills: ReadonlyArray<Skill>; missed: Re
   );
 }
 
-function Copy({ text }: { text: string }) {
-  const [done, tell] = useState(false);
-  useEffect(() => { if (!done) { return; } const timer = setTimeout(() => tell(false), 1500); return () => clearTimeout(timer); }, [done]);
-  return <button type="button" className="tool" aria-label={done ? 'Copied' : 'Copy'} title="Copy" onClick={() => void navigator.clipboard.writeText(text).then(() => tell(true), () => tell(false))}><Icon name={done ? 'tick' : 'copy'} /></button>;
-}
 /** The skill as a page to read. Its source and the fields to edit it take the same place. */
 function One({ skill, tab, team, reload }: { skill: Skill; tab: typeof TABS[number][0]; team: ReturnType<typeof useAgents>; reload: () => void }) {
   const [draft, set] = useState<SkillEdit>({}), { busy, error, act } = useAct(), now = { ...skill, ...draft }, path = `/skills/${skill.id}`;

@@ -10,7 +10,7 @@ const API = 'https://api.daytona.com', CORES = 1, GIB = 2;
 /** Minutes until it is deleted, and minutes without a command. Daytona keeps both, so it also ends when this server is gone. */
 const MINUTES = 60, IDLE = 15;
 /** List prices from daytona.com/pricing on 28 December 2026, dollars per hour. It cannot use more than its limits, and its disk is free. */
-const DOLLARS = CORES * 0.0706 + GIB * 0.0113;
+export const DOLLARS = CORES * 0.0706 + GIB * 0.0113;
 /** List price of a volume, dollars for a GiB and month. */
 const KEPT_DOLLARS = 0.08;
 const MOST_SECONDS = 120, MOST_TEXT = 20_000, MOST_BYTES = 50_000_000;

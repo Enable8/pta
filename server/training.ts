@@ -1,18 +1,18 @@
 import { cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { arr, bool, compile, nullable, num, obj, opt, str } from '@earendil-works/pi-schema';
-import type { Validator } from '@earendil-works/pi-schema';
+import type { Static, Validator } from '@earendil-works/pi-schema';
 import { happened } from './calls.ts';
-import { answerColumns, datasetVersions, getDataset, listDatasets, listTasks, plain, readRows, readTask, scoresFile, sourcesBehind, taskHome } from './datasets.ts';
+import { answerColumns, datasetVersions, getDataset, instructionsIn, listDatasets, listTasks, plain, readRows, readTask, scoresFile, sourcesBehind, taskHome } from './datasets.ts';
 import { folders, readJson, readJsonl, readJsonlText, safeName, toJsonl, write, writeJson } from './files.ts';
-import { ANSWER, HOSTS, NEEDS as THERE, answers as answersThere, ask as askThere, goesOn, isHost, missing as missingThere, modelOf as modelThere, modelsAt, plan, priceOf as priceThere, question as hostedQuestion, start as startThere, tested } from './hosted.ts';
+import { ANSWER, HOSTS, NEEDS as THERE, answers as answersThere, ask as askThere, goesOn, isHost, missing as missingThere, modelOf as modelThere, modelsAt, picking, plan, priceOf as priceThere, question as hostedQuestion, reply as replyThere, start as startThere, tested } from './hosted.ts';
 import type { Host } from './hosted.ts';
 import { keyOf } from './providers.ts';
-import { MOST_TESTS, NEEDS as HERE, alive, answers, ask as askMac, downloaded, logOf, missing, modelHere, progressOf, question as macQuestion, ready as readyMac, settingsOf, start as startMac, stop as stopMac, testsOf } from './mac.ts';
+import { MOST_TESTS, NEEDS as HERE, alive, answers, ask as askMac, logOf, missing, downloaded, modelHere, progressOf, question as macQuestion, ready as readyMac, reply as replyMac, settingsOf, start as startMac, stop as stopMac, testsOf } from './mac.ts';
 import { run } from './run.ts';
-import { STOPPED, anObject, noteShape, open, pointShape, read, roundsShape, runShape, scoresShape, stringIn } from './shapes.ts';
+import { STOPPED, anObject, keptShape, noteShape, open, pointShape, read, roundsShape, runShape, scoresShape, stringIn } from './shapes.ts';
 import type { Conversation } from './mac.ts';
-import type { Answer, Line, Made, Note, Point, Round, Row, Run, RunDetails, Settings } from './shapes.ts';
+import type { Answer, Prompt, Line, Made, Note, Point, Reply, Round, Row, Run, RunDetails, Settings } from './shapes.ts';
 import { everyone, mine } from './who.ts';
 
 /** On this Mac (mac.ts), at Prime Intellect, or at one of the others (hosted.ts). */
@@ -84,10 +84,12 @@ export function reading(id: string, from = 0, to = Infinity) {
     const least = values.reduce<(typeof values)[number] | undefined>((a, b) => (a && a.value <= b.value ? a : b), undefined), most = values.reduce<(typeof values)[number] | undefined>((a, b) => (a && a.value >= b.value ? a : b), undefined);
     return [name, { first: values[0], last: values.at(-1), min: least, max: most, not_a_number_at: some.filter((p) => numbers(p).get(name) === null).map((p) => p.step).slice(0, MOST_POINTS), points: Array.from({ length: Math.min(values.length, MOST_POINTS) }, (_, n) => values[Math.round(n * thin)]).map(({ step, value }) => [step, value]) }];
   }));
-  return { run: id, status: it.status, where: it.where, ...(it.error === null ? null : { error: it.error }), ...(it.made ? { model: it.made } : null), technique: it.settings.technique ?? 'sft', step: last?.step ?? 0, of: it.settings.max_steps, ...(last?.at !== undefined && it.status === 'running' ? { seconds_since_last_step: Math.round(Date.now() / 1000 - last.at) } : null), test_rounds: roundsOf(id), notes: notesOf(id).map(({ step, text }) => ({ step, text })), metrics };
+  return { run: id, status: it.status, where: it.where, ...(it.error === null ? null : { error: it.error }), ...(it.made ? { model: it.made } : null), ...(it.continues ? { continues: it.continues.run } : null), technique: it.settings.technique ?? 'sft', step: last?.step ?? 0, of: it.settings.max_steps, ...(last?.at !== undefined && it.status === 'running' ? { seconds_since_last_step: Math.round(Date.now() / 1000 - last.at) } : null), ...(keptOf(id) ? { answers: keptOf(id) } : null), test_rounds: roundsOf(id), notes: notesOf(id).map(({ step, text }) => ({ step, text })), metrics };
 }
+/** What a rejection sampling kept of the model's own answers, once it is known. */
+const keptOf = (id: string) => readJson(file(id, 'kept.json'), keptShape);
 /** For the page: how far a run is, and what came out. */
-export const detailsOf = (id: string): RunDetails => { const it = getRun(id); return { ...it, ...(it.where !== 'prime' ? { progress: progressOf(file(id, '')), tests: testsOf(file(id, '')) } : { progress: null, tests: null }), points: pointsOf(id).map(({ step, loss, reward }) => ({ step, ...(loss === undefined ? null : { loss }), ...(reward === undefined ? null : { reward }) })), rounds: roundsOf(id), notes: notesOf(id).map(({ step, text }) => ({ step, text })), lines: besides(id), asking: ASKED.includes(it.where) && it.status === 'trained' && refused(it) === null ? Math.ceil(2 * mostToAsk(id, [PAGE]) * 100) / 100 : null, refused: it.status === 'trained' ? refused(it) : null }; };
+export const detailsOf = (id: string): RunDetails => { const it = getRun(id); return { ...it, ...(it.where !== 'prime' ? { progress: progressOf(file(id, '')), tests: testsOf(file(id, '')) } : { progress: null, tests: null }), points: pointsOf(id).map(({ step, loss, reward }) => ({ step, ...(loss === undefined ? null : { loss }), ...(reward === undefined ? null : { reward }) })), rounds: roundsOf(id), notes: notesOf(id).map(({ step, text }) => ({ step, text })), lines: besides(id), kept: keptOf(id), asking: ASKED.includes(it.where) && it.status === 'trained' && refused(it) === null ? Math.ceil(2 * mostToAsk(id, [PAGE]) * 100) / 100 : null, refused: it.status === 'trained' ? refused(it) : null }; };
 export function stop(id: string): void {
   const it = getRun(id);
   if (it.where === 'prime' || it.status !== 'running') { throw new Error('This training cannot be stopped from here.'); }
@@ -97,11 +99,12 @@ export function stop(id: string): void {
 }
 /** Where a model can be asked from here. */
 const ASKED: ReadonlyArray<Where> = ['mac', 'tinker', 'fireworks'], /** Characters. */ PAGE = 3000;
+const over30Days = ({ finished }: Pick<Run, 'finished'>): boolean => Date.now() - Date.parse(finished ?? '') > 30 * 86_400_000;
 /** Fireworks keeps the weights that can be asked for 30 days. */
 function refused({ where, made, finished }: Run): string | null {
   if (where !== 'fireworks') { return null; }
   if (!made?.sampler) { return 'It was trained before Groundwork kept what is needed to ask a model at Fireworks.'; }
-  return Date.now() - Date.parse(finished ?? '') > 30 * 86_400_000 ? 'Fireworks lets a model be asked for 30 days after its training, and they are over.' : null;
+  return over30Days({ finished }) ? 'Fireworks lets a model be asked for 30 days after its training, and they are over.' : null;
 }
 /** The trained models that can be asked, and what the scores call one. */
 export const askable = (): Array<Run> => trainedModels().filter((r) => ASKED.includes(r.where) && refused(r) === null);
@@ -135,15 +138,33 @@ export async function ask(id: string, text: string): Promise<Answer> {
   if (!text.trim()) { throw new Error('Write something first.'); }
   return isHost(where) ? askThere(where, file(id, ''), hostKey(where), text) : askMac(file(id, ''), text);
 }
+const lessons = obj({ prompts: arr(str()), sources: arr(str()) }), learnedShape = compile(lessons);
+type Learned = Static<typeof lessons>;
+/** Everything a model learned from, in each training it went through. learned.json is of its own training and earlier.json of all before it, so nothing is missing when a dataset or an earlier model is deleted. */
+function learnedOf(id: string): Learned {
+  const before = readJson(file(id, 'earlier.json'), learnedShape), own = readJson(file(id, 'learned.json'), learnedShape) ?? foundAgain(id);
+  return before ? { prompts: [...new Set([...before.prompts, ...own.prompts])], sources: [...new Set([...before.sources, ...own.sources])] } : own;
+}
+/** For a training from before that was kept. The prompts are in its folder, the sources only in its dataset, as far as that is still there. */
+function foundAgain(id: string): Learned {
+  const { dataset } = getRun(id), tasks = tasksIn(id)?.train;
+  const prompts = tasks ? tasks.map((t) => textOf(t.folder)) : readJsonl(file(id, 'dataset/train.jsonl'), exampleShape).flatMap((e) => e.messages.findLast((m) => m.role === 'user')?.content ?? []), known = new Set<unknown>(prompts);
+  try { return { prompts, sources: tasks ? sourcesBehind(dataset) : readRows(dataset).filter((row) => Object.values(row).some((v) => known.has(typeof v === 'string' ? v : JSON.stringify(v)))).flatMap((row) => row.sources) }; } catch { return { prompts, sources: [] }; }
+}
 /** A trained model goes on with many conversations, and each answer comes with its time and its cost. It must not have learned from what the person said last in any of them. */
 export async function answersOf(id: string, conversations: ReadonlyArray<Conversation>): Promise<Array<{ said: string; seconds: number; cost: number }>> {
   const { where } = canBeAsked(id);
   if (!conversations.length || conversations.some((c) => c.at(-1)?.role !== 'user' || !c.at(-1)?.content.trim())) { throw new Error('Every conversation has to end with a message of the user.'); }
   const prompts = conversations.map((c) => c.at(-1)?.content ?? '');
-  const seen = new Set(readJsonl(file(id, 'dataset/train.jsonl'), exampleShape).map((e) => e.messages.findLast((m) => m.role === 'user')?.content)), known = prompts.filter((p) => seen.has(p)).length;
+  const seen = new Set(learnedOf(id).prompts), known = prompts.filter((p) => seen.has(p)).length;
   if (known) { throw new Error(`It was trained on ${known} of the ${prompts.length} prompts it would be tested with.`); }
   const said = await (isHost(where) ? answersThere(where, file(id, ''), hostKey(where), conversations) : answers(file(id, ''), conversations)), { prefill, sample } = priceOf(id);
   return said.map((a) => ({ said: a.said, seconds: a.seconds, cost: ((a.read ?? 0) * prefill + (a.wrote ?? 0) * sample) / 1e6 }));
+}
+/** What a trained model answers another app (endpoint.ts). Nothing is measured here, so it may be asked about what it learned from. */
+export async function reply(id: string, asked: Prompt, heard: (piece: string) => void, gone: AbortSignal): Promise<Reply> {
+  const { where } = canBeAsked(id);
+  return isHost(where) ? replyThere(where, file(id, ''), hostKey(where), asked) : replyMac(file(id, ''), asked, heard, gone);
 }
 export const listRuns = (): Array<Run> => folders(HOME()).filter((id) => existsSync(file(id, 'run.json'))).map(getRun);
 export const trainedModels = (): Array<Run> => listRuns().filter((r) => r.status === 'trained').sort((a, b) => (b.finished ?? '').localeCompare(a.finished ?? ''));
@@ -165,8 +186,7 @@ function madeOf(it: Run, programs?: ReadonlyArray<string>): Made {
   const { id, where, dataset, examples, settings, created, finished, provider_run } = it, system = readJsonl(file(id, 'dataset/train.jsonl'), exampleShape)[0]?.messages.find((m) => m.role === 'system')?.content;
   const version = listDatasets().some((d) => d.name === dataset) ? datasetVersions(dataset).find((v) => Date.parse(v.at) <= Date.parse(created)) : undefined;
   const there = isHost(where) ? modelThere(file(id, '')) : null, job = where === 'prime' ? provider_run : there?.job;
-  // Every training from here starts from an untrained model, so there is one.
-  const trainings = [{ run: id, where, ...(job ? { job } : null), dataset, ...(version ? { version: { id: version.id, number: version.number } } : null), examples, settings, finished, ...(programs ? { programs: [...programs] } : null) }];
+  const trainings = [...it.continues?.made.trainings ?? [], { run: id, where, ...(job ? { job } : null), dataset, ...(version ? { version: { id: version.id, number: version.number } } : null), examples, settings, finished, ...(programs ? { programs: [...programs] } : null) }];
   const learned = { ...(system === undefined ? null : { system }), trainings };
   if (where === 'mac') {
     const used = readJson(file(id, 'settings.json'), macShape), addOn = readJson(file(id, 'adapters/adapter_config.json'), addOnShape);
@@ -175,7 +195,7 @@ function madeOf(it: Run, programs?: ReadonlyArray<string>): Made {
   if (where === 'prime') { return { base: it.base_model, ...learned }; }
   return {
     ...(provider_run === null ? null : { name: provider_run }), base: readJson(file(id, 'settings.json'), hostedShape)?.model ?? it.base_model,
-    ...(there?.rank === undefined ? null : { lora: { rank: there.rank } }), ...(there?.format === undefined ? null : { format: there.format }), ...(there?.sampler ? { sampler: there.sampler } : null), ...learned,
+    ...(there?.rank === undefined ? null : { lora: { rank: there.rank } }), ...(there?.format === undefined ? null : { format: there.format }), ...(there?.sampler ? { sampler: there.sampler } : null), ...(there?.state ? { state: there.state } : null), ...(there?.start ? { start: there.start } : null), ...learned,
   };
 }
 const trained = (it: Run): Run => save({ ...it, status: 'trained', made: madeOf(it, it.where === 'prime' ? undefined : it.where === 'mac' ? HERE : THERE[it.where]) });
@@ -190,16 +210,38 @@ const textIn = (row: Row, column: string): string => {
 /** The rows of a table that models are tested with: those marked as test, or all of them. */
 export function testRows(dataset: string): Array<Row> { const rows = readRows(dataset), held = rows.filter((row) => row['split'] === 'test'); return held.length ? held : rows; }
 /** What agent_rl is ordered with: its tasks say the rest. */
-export interface TaskOrder { name: string; where: Where; dataset: string; benchmark?: string | undefined; base_model: string; settings: Settings }
-export interface Order extends TaskOrder { prompt_column: string; answer_column: string; system_prompt?: string | undefined }
+export interface TaskOrder { name: string; where: Where; dataset: string; benchmark?: string | undefined; base_model: string; continue_from?: string | undefined; settings: Settings }
+export interface Order extends TaskOrder { prompt_column: string; /** Only a rejection sampling with graders can do without. */ answer_column?: string | undefined; system_prompt?: string | undefined }
+/** The finished model that a training goes on from. Only its weights are taken over, and it stays as it is. */
+function begunFrom({ continue_from: id, where, base_model }: TaskOrder): Run['continues'] {
+  if (id === undefined) { return undefined; }
+  const it = getRun(id), { made } = it, at = `${where === 'mac' ? 'on' : 'at'} ${nameOf(where)}`;
+  if (where === 'prime') { throw new Error('A training at Prime Intellect cannot go on from an earlier model from here.'); }
+  if (it.status !== 'trained' || !made) { throw new Error(`"${id}" is not a finished model, so no training can go on from it.`); }
+  if (it.where !== where) { throw new Error(`"${id}" was trained ${it.where === 'mac' ? 'on' : 'at'} ${nameOf(it.where)}, and its weights are not moved. A training ${at} cannot go on from it.`); }
+  if (it.base_model !== base_model) { throw new Error(`"${id}" was trained from ${it.base_model}. A training that goes on from it has to name the same base model.`); }
+  if (where === 'mac' && (made.revision !== modelHere(base_model).revision || !existsSync(file(id, 'adapters/adapters.safetensors')))) { throw new Error(`"${id}" was trained from another version of ${base_model}, or its weights are gone. Start anew.`); }
+  if (where === 'fireworks' && (!made.state || over30Days(it))) { throw new Error(made.state ? `Fireworks keeps what a training goes on from for 30 days, and they are over for "${id}".` : `"${id}" was trained before Groundwork kept what a training at Fireworks goes on from.`); }
+  return { run: id, made };
+}
+/** What a test would be worth nothing with: a model looks better than it is on what it learned from, also in an earlier training. */
+function unseen(tests: ReadonlyArray<{ id: string; prompt: string; sources: ReadonlyArray<string> }>, from: Run['continues']): void {
+  if (!from) { return; }
+  const earlier = learnedOf(from.run), prompts = new Set(earlier.prompts), sources = new Set(earlier.sources), both = tests.filter((t) => prompts.has(t.prompt) || t.sources.some((s) => sources.has(s)));
+  if (both.length) { throw new Error(`"${from.run}" has learned already, in this or an earlier training, from ${both.length} of the ${tests.length} rows or tasks it would be tested with: ${both.slice(0, 20).map((t) => t.id).join(', ')}. Test it with others, or start anew.`); }
+}
 export function prepare(order: Order | TaskOrder): Run {
   const { name, where, dataset, settings } = order;
   if (existsSync(file(name, 'run.json'))) { throw new Error(`A training "${name}" exists already. Choose another name.`); }
   const { base_model } = order;
-  if (where === 'mac') { modelHere(base_model); }
+  if (where === 'mac' && modelHere(base_model).on && settings.technique) { throw new Error('A decision model picks an answer and writes none, so it learns only from rows with their answers (sft).'); }
   if (!/^[\w.-]+\/[\w.:-]+$/.test(base_model)) { throw new Error('Name the base model as on Hugging Face: owner/model.'); }
-  const examples = settings.technique === 'agent_rl' ? tasksOf(order) : rowsOf(order, base_model);
-  return save({ id: name, where, dataset, base_model, examples, settings, created: new Date().toISOString(), status: 'prepared', provider_run: null, finished: null, error: null });
+  const from = begunFrom(order), examples = settings.technique === 'agent_rl' ? tasksOf(order, from) : rowsOf(order, base_model, from);
+  if (from) {
+    writeJson(file(name, 'earlier.json'), learnedOf(from.run));
+    if (where === 'mac') { cpSync(file(from.run, 'adapters'), file(name, 'start'), { recursive: true }); }
+  }
+  return save({ id: name, ...(from ? { continues: from } : null), where, dataset, base_model, examples, settings, created: new Date().toISOString(), status: 'prepared', provider_run: null, finished: null, error: null });
 }
 const tasksShape = compile(obj({ train: arr(obj({ name: str(), folder: str() })), test: arr(obj({ name: str(), folder: str() })) }));
 /** The tasks of a run that practises on Harbor tasks. Null: it learns from rows. */
@@ -210,15 +252,15 @@ function passed(set: string): Array<string> {
   if (!all.length || bad.length) { throw new Error(all.length ? `These tasks of ${set} have not passed their check: ${bad.map((t) => t.name).join(', ')}.` : `There are no tasks in ${set}.`); }
   return all.map((t) => t.name);
 }
-const told = (set: string, task: string): string => readTask(set, task).instructions.map((i) => i.text).join('\n');
+const textOf = (folder: string): string => instructionsIn(folder).map((i) => i.text).join('\n'), told = (set: string, task: string): string => textOf(taskHome(set, task));
+const testsIn = (set: string, tasks: ReadonlyArray<string>) => tasks.map((t) => ({ id: t, prompt: told(set, t), sources: readTask(set, t).sources }));
 const some = (n: number, test = ''): string => `${n} ${test}${n === 1 ? 'task' : 'tasks'}`;
 /**
  * agent_rl practises on the tasks themselves. The run gets a copy of them:
  * the tasks of a public dataset lie in a folder that is gone when the server ends, and the training goes on without the server.
  */
-function tasksOf({ name, where, dataset, benchmark, base_model }: TaskOrder): number {
+function tasksOf({ name, where, dataset, benchmark }: TaskOrder, from: Run['continues']): number {
   if (where !== 'mac' && where !== 'tinker' && where !== 'fireworks') { throw new Error('Tasks are practised on on this Mac, at Tinker or at Fireworks only.'); }
-  if (where === 'mac' && modelHere(base_model).on) { throw new Error('A decision model picks one of its answers. It cannot work on tasks. Take an LLM.'); }
   const train = passed(dataset), tests = benchmark === undefined ? [] : passed(benchmark);
   if (benchmark !== undefined) {
     // A model that practised on the benchmark would look better on it than it is.
@@ -226,6 +268,8 @@ function tasksOf({ name, where, dataset, benchmark, base_model }: TaskOrder): nu
     const both = train.filter((t) => readTask(dataset, t).sources.some((s) => sources.has(s)) || known.has(told(dataset, t)));
     if (both.length) { throw new Error(`${both.length} tasks of ${dataset} are also in the benchmark ${benchmark}: ${both.slice(0, 20).join(', ')}. Remove them first.`); }
   }
+  unseen(benchmark === undefined ? [] : testsIn(benchmark, tests), from);
+  writeJson(file(name, 'learned.json'), { prompts: train.map((t) => told(dataset, t)), sources: train.flatMap((t) => readTask(dataset, t).sources) });
   const copy = (set: string, part: string) => (task: string) => { const folder = file(name, join('tasks', part, task)); cpSync(taskHome(set, task), folder, { recursive: true }); return { name: task, folder }; };
   writeJson(file(name, 'tasks.json'), { train: train.map(copy(dataset, 'train')), test: tests.slice(0, MOST_TESTS).map(copy(benchmark ?? dataset, 'test')) });
   return train.length;
@@ -239,9 +283,11 @@ function answersIn(rows: ReadonlyArray<Row>, column: string): Array<string> {
   return all;
 }
 const answersShape = compile(obj({ answers: opt(arr(str())) }, open));
-function rowsOf(order: Order | TaskOrder, base_model: string): number {
+function rowsOf(order: Order | TaskOrder, base_model: string, from: Run['continues']): number {
   if (!('prompt_column' in order)) { throw new Error('Name the prompt column and the answer column.'); }
   const { name, where, dataset, benchmark, prompt_column, answer_column, system_prompt, settings } = order;
+  const needed = answer_column ?? '';
+  if (!needed && !settings.graders) { throw new Error('Name the answer_column, or graders.'); }
   const rows = readRows(dataset);
   const train = rows.filter((row) => row['split'] !== 'test');
   if (!train.length) { throw new Error('There is no row to train on.'); }
@@ -254,16 +300,20 @@ function rowsOf(order: Order | TaskOrder, base_model: string): number {
     const both = train.filter((row) => row.sources.some((s) => sources.has(s)) || prompts.has(textIn(row, prompt_column)));
     if (both.length) { throw new Error(`${both.length} rows of ${dataset} are also in the benchmark ${other}: ${both.slice(0, 20).map((row) => row.id).join(', ')}. Remove them first.`); }
   }
-  const answers = where === 'mac' && modelHere(base_model).on ? answersIn([...rows, ...tests], answer_column) : undefined;
+  unseen([...tests.map((row) => ({ id: row.id, prompt: textIn(row, prompt_column), sources: row.sources })), ...(other !== undefined && getDataset(other).kind === 'harbor' ? testsIn(other, listTasks(other).map((t) => t.name)) : [])], from);
+  const answers = where === 'mac' && modelHere(base_model).on ? answersIn([...rows, ...tests], needed) : undefined;
   const system = system_prompt ? [{ role: 'system', content: system_prompt }] : [];
-  const exampleOf = (row: Row) => ({ messages: [...system, { role: 'user', content: textIn(row, prompt_column) }, { role: 'assistant', content: textIn(row, answer_column) }] });
+  const exampleOf = (row: Row) => ({ messages: [...system, { role: 'user', content: textIn(row, prompt_column) }, { role: 'assistant', content: needed && textIn(row, needed) }] });
   const examples = train.map(exampleOf);
   write(file(name, 'dataset/train.jsonl'), toJsonl(examples));
+  // A script that grades gets the whole row.
+  if (settings.graders) { write(file(name, 'rows.jsonl'), toJsonl(train)); }
+  writeJson(file(name, 'learned.json'), { prompts: train.map((row) => textIn(row, prompt_column)), sources: train.flatMap((row) => row.sources) });
   if (where !== 'prime') {
-    const some = tests.slice(0, MOST_TESTS), from = other !== undefined && getDataset(other).kind === 'table' ? other : dataset;
+    const some = tests.slice(0, MOST_TESTS), set = other !== undefined && getDataset(other).kind === 'table' ? other : dataset;
     write(file(name, 'test.jsonl'), toJsonl(some.map(exampleOf)));
     // Together takes the whole job, so nothing can be asked on the way.
-    if (where !== 'together' && some.length && answerColumns(readRows(from)).includes(answer_column)) { writeJson(file(name, 'tested.json'), { dataset: from, version: datasetVersions(from)[0]?.id ?? '', ids: some.map((row) => row.id) }); }
+    if (where !== 'together' && some.length && answerColumns(readRows(set)).includes(needed)) { writeJson(file(name, 'tested.json'), { dataset: set, version: datasetVersions(set)[0]?.id ?? '', ids: some.map((row) => row.id) }); }
     if (where === 'mac') { writeJson(file(name, 'settings.json'), { ...settingsOf(base_model, answers), system, ...settings, test_at: testAt(name, settings) }); }
   } else {
     write(file(name, 'config.toml'), `mode = "sft"
@@ -290,17 +340,19 @@ gpus_per_node = 1
   return examples.length;
 }
 
-/** The question to the person before anything starts. */
-export async function question(id: string): Promise<string> {
+/** The question to the person before anything starts. `grading`: what the graders of the answers do and cost (grading.ts). */
+export async function question(id: string, grading = ''): Promise<string> {
   const it = getRun(id);
-  const tasks = tasksIn(id), here = it.where === 'mac';
-  if (here && !tasks) { return `Train "${id}" on this Mac? It teaches ${it.base_model}, which learns from ${it.examples} examples from ${it.dataset}${tested(testAt(id, it.settings))}. ${macQuestion(it.base_model, readFileSync(file(id, 'dataset/train.jsonl'), 'utf8').length + it.examples * (readJson(file(id, 'settings.json'), answersShape)?.answers ?? []).join('').length, (it.settings.max_steps * it.settings.batch_size) / it.examples)}`; }
+  const { technique, samples = 0, max_tokens = 0, max_steps, batch_size } = it.settings, picks = technique === 'rejection_sampling', tasks = tasksIn(id), here = it.where === 'mac';
+  // A rejection sampling learns from answers of its own, and each may get as long as allowed: 4 characters a token.
+  if (here && !tasks) { return `Train "${id}" on this Mac? It ${it.continues ? `goes on from "${it.continues.run}", which was trained from` : 'teaches'} ${it.base_model}, ${it.continues ? 'and learns' : 'which learns'} from ${it.examples} ${picks ? 'prompts' : 'examples'} from ${it.dataset}${picks ? picking(it.settings) : ''}${tested(testAt(id, it.settings))}. ${macQuestion(it.base_model, readFileSync(file(id, 'dataset/train.jsonl'), 'utf8').length + it.examples * (readJson(file(id, 'settings.json'), answersShape)?.answers ?? []).join('').length + (picks ? it.examples * max_tokens * 4 : 0), (max_steps * batch_size) / it.examples, picks ? it.examples * samples * max_tokens : 0, grading !== '')}${grading}`; }
   if (it.where !== 'prime') {
     const todo = await planOf(it), base = here ? modelHere(it.base_model) : null;
-    // mac.py asks the trained model later, and needs to know which files it is.
-    writeJson(file(id, 'settings.json'), here ? { ...todo, ...settingsOf(it.base_model), system: [] } : todo);
-    const sends = tasks ? `runs ${some(tasks.train.length)} from ${it.dataset}${tasks.test.length ? ` and ${some(tasks.test.length, 'test ')}` : ''} in Docker on this computer${here ? '' : `, sends their instructions and what their commands print to ${nameOf(it.where)}`}` : `sends ${it.examples} examples from ${it.dataset}${it.where === 'together' ? '' : ' and its test rows'}`;
-    return `${here ? `Train "${id}" on this Mac` : `Start training "${id}" at ${nameOf(it.where)}`}? It ${sends}, ${hostedQuestion(it.where, todo)}${base && !downloaded(base) ? ` First it downloads the open model, ${base.gb} GB.` : ''}`;
+    const from = it.continues?.made;
+    // mac.py asks the trained model later, and needs to know which files it is. On this Mac the earlier add-on lies in the folder of the run.
+    writeJson(file(id, 'settings.json'), here ? { ...todo, ...settingsOf(it.base_model), system: [] } : { ...todo, ...(from ? { start: { path: it.where === 'fireworks' ? from.state : from.name, rank: from.lora?.rank, format: from.format } } : null) });
+    const sends = tasks ? `runs ${some(tasks.train.length)} from ${it.dataset}${tasks.test.length ? ` and ${some(tasks.test.length, 'test ')}` : ''} in Docker on this computer${here ? '' : `, sends their instructions and what their commands print to ${nameOf(it.where)}`}` : `sends ${it.examples} ${picks ? 'prompts' : 'examples'} from ${it.dataset}${it.where === 'together' ? '' : ' and its test rows'}`;
+    return `${here ? `Train "${id}" on this Mac` : `Start training "${id}" at ${nameOf(it.where)}`}? It ${sends}, ${hostedQuestion(it.where, todo, it.continues?.run)}${grading}${base && !downloaded(base) ? ` First it downloads the open model, ${base.gb} GB.` : ''}`;
   }
   return `Start training "${id}" at Prime Intellect? It uploads ${it.examples} examples from ${it.dataset}, trains ${it.base_model} for ${it.settings.max_steps} steps and costs ${await price()}.`;
 }
