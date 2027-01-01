@@ -1,8 +1,17 @@
 {
   "compilerOptions": {
-    "target": "esnext", "module": "nodenext", "moduleResolution": "nodenext", "lib": ["esnext", "dom", "dom.iterable"],
-    "types": ["node", "vite/client"], "jsx": "react-jsx", "strict": true, "noEmit": true, "skipLibCheck": true,
-    "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true
+    "target": "esnext",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "types": ["node", "vite/client"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true
   },
   "include": ["desktop", "packages/*/src", "packages/*/test", "server", "web/src", "web/vite.config.ts", "test"]
 }
