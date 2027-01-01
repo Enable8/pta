@@ -7,8 +7,8 @@ import { read, signInShape, texts } from './shapes.ts';
 import { LOGINS } from './who.ts';
 
 /** The secret between the desktop app and the server it started. Without it nobody gets the login that is kept here. */
-const SECRET = process.env['GROUNDWORK_APP'] ?? '', FILE = join(DATA, 'app-login.json');
-const isApp = (headers: Headers) => SECRET !== '' && headers.get('x-groundwork-app') === SECRET;
+const SECRET = process.env['PTA_APP'] ?? '', FILE = join(DATA, 'app-login.json');
+const isApp = (headers: Headers) => SECRET !== '' && headers.get('x-pta-app') === SECRET;
 let cookie = readJson(FILE, texts)?.['cookie'] ?? '', waiting = false;
 
 /** Who asks: a browser shows its cookie, and for the app it is the one kept here. */
@@ -40,6 +40,6 @@ export function signInFor(app: Hono, login: Awaited<ReturnType<typeof openLogin>
     // Cookies do not look at the port, so those of other programs on this computer come along. They are not ours to keep.
     cookie = (c.req.header('cookie') ?? '').split('; ').filter((it) => it.startsWith('better-auth.')).join('; ');
     writeJson(FILE, { cookie }, 0o600);
-    return c.text('You are signed in. Go back to Groundwork.');
+    return c.text('You are signed in. Go back to PTA.');
   });
 }

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { NEVER, tally } from './calls.ts';
 import { ROOT, folders, freeName, listOf, readMarkdown, safeName, write, writeMarkdown } from './files.ts';
@@ -19,13 +19,15 @@ function readRole(path: string, id: string): Role {
 function readSkill(path: string, id: string): Know { const { meta, body } = readMarkdown(path); return { id, name: meta['name'], description: meta['description'], body }; }
 const files = (folder: string) => (existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort() : []);
 
-/** What comes with Groundwork. One markdown file per agent, one folder per skill. */
+/** What comes with PTA. One markdown file per agent, one folder per skill. */
 export const roles: ReadonlyArray<Role> = files(join(ROOT, 'agents')).map((id) => readRole(join(ROOT, 'agents', `${id}.md`), id));
 const lead = roles.find((r) => r.id === 'lead');
 if (!lead) { throw new Error('agents/lead.md is missing.'); }
 export const LEAD: Role = lead;
 export const team = roles.filter((r) => r !== LEAD);
 const skills: ReadonlyArray<Know> = folders(join(ROOT, 'skills')).map((id) => readSkill(join(ROOT, 'skills', id, 'SKILL.md'), id));
+/** The longer texts beside a skill that came with PTA. They stay as they came, also when the person changes the skill. */
+const references = new Map(skills.map(({ id }) => [id, files(join(ROOT, 'skills', id, 'references')).map((name) => ({ path: `references/${name}.md`, body: readFileSync(join(ROOT, 'skills', id, 'references', `${name}.md`), 'utf8') }))]));
 for (const role of roles) {
   const unknown = role.skills.find((id) => !skills.some((s) => s.id === id));
   if (unknown !== undefined) { throw new Error(`agents/${role.id}.md names the skill "${unknown}", which does not exist.`); }
@@ -38,7 +40,7 @@ const ROLES: Shelf<Role> = {
   what: 'agent', built: roles, path: (id) => `agents/${safeName(id)}.md`, ids: () => files(join(HOME(), 'agents')), read: readRole,
   write: (path, r) => writeMarkdown(path, { name: r.name, description: r.description, model: r.model, ...(r.effort === undefined ? null : { effort: r.effort }), ...(r.models.length ? { models: r.models.join(', ') } : null), tools: r.tools.join(', '), skills: r.skills.join(', '), mcp: r.mcp.join(', '), turns: String(r.turns) }, r.prompt),
 };
-/** Marks a skill that came with Groundwork and that this person deleted. */
+/** Marks a skill that came with PTA and that this person deleted. */
 const goneAt = (id: string) => join(HOME(), 'skills', safeName(id), 'deleted');
 const SKILLS: Shelf<Know> = {
   what: 'skill', built: skills, path: (id) => `skills/${safeName(id)}/SKILL.md`, ids: () => folders(join(HOME(), 'skills')).filter((id) => existsSync(join(HOME(), 'skills', id, 'SKILL.md'))), gone: (id) => existsSync(goneAt(id)), read: readSkill,
@@ -56,13 +58,13 @@ function one<T extends { id: string }>(shelf: Shelf<T>, id: string): T {
 }
 const originOf = <T extends { id: string }>(shelf: Shelf<T>, id: string): Agent['origin'] => (!shelf.ids().includes(id) ? 'built-in' : shelf.built.some((it) => it.id === id) ? 'changed' : 'own');
 function save<T extends { id: string }>(shelf: Shelf<T>, next: T, what: string): void {
-  // The first version is what came with Groundwork, so the second shows what changed.
+  // The first version is what came with PTA, so the second shows what changed.
   if (originOf(shelf, next.id) === 'built-in') { const was = shelf.built.find((it) => it.id === next.id); if (was) { shelf.write(fileOf(shelf, next.id), was); keep(HOME(), 'As it came'); } }
   shelf.write(fileOf(shelf, next.id), next);
   keep(HOME(), what);
 }
 function reset<T extends { id: string }>(shelf: Shelf<T>, id: string): void {
-  if (originOf(shelf, id) === 'built-in') { throw new Error(`This ${shelf.what} came with Groundwork and was not changed.`); }
+  if (originOf(shelf, id) === 'built-in') { throw new Error(`This ${shelf.what} came with PTA and was not changed.`); }
   rmSync(fileOf(shelf, id));
   keep(HOME(), shelf.built.some((it) => it.id === id) ? 'Back to how it came' : 'Deleted');
 }
@@ -113,9 +115,17 @@ export const resetRole = (id: string): void => reset(ROLES, id);
 export const roleHistory = history(ROLES), skillHistory = history(SKILLS);
 
 export const library = (): Array<Know> => all(SKILLS);
+/** The text of a skill, or of a file that it links to. */
+export function skillText(id: string, file?: string): string {
+  const { body } = one(SKILLS, id);
+  if (file === undefined) { return body; }
+  const found = references.get(id)?.find((f) => f.path === file);
+  if (!found) { throw new Error(`The skill "${id}" has no file "${file}".`); }
+  return found.body;
+}
 export function listSkills() {
   const calls = tally('skill'), known = library();
-  return { skills: known.map((s): Skill => ({ ...s, origin: originOf(SKILLS, s.id), ...(calls.get(s.id) ?? NEVER) })), missed: [...calls].flatMap(([id, times]) => (known.some((s) => s.id === id) || skills.some((s) => s.id === id) ? [] : [{ id, ...times }])).sort((a, b) => b.calls - a.calls) };
+  return { skills: known.map((s): Skill => ({ ...s, files: references.get(s.id) ?? [], origin: originOf(SKILLS, s.id), ...(calls.get(s.id) ?? NEVER) })), missed: [...calls].flatMap(([id, times]) => (known.some((s) => s.id === id) || skills.some((s) => s.id === id) ? [] : [{ id, ...times }])).sort((a, b) => b.calls - a.calls) };
 }
 const skillPage = (id: string): Skill => { const it = listSkills().skills.find((s) => s.id === id); if (!it) { throw new Error(`There is no skill "${id}".`); } return it; };
 export function editSkill(id: string, body: unknown): Skill {

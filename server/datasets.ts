@@ -262,16 +262,19 @@ const filesIn = (folder: string): Array<string> =>
   existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((f) => statSync(join(folder, f)).isFile()).sort() : [];
 export const missingFiles = (name: string, task: string): Array<string> => TASK_FILES.filter((f) => !existsSync(join(taskHome(name, task), f)));
 
+/** What the task in a folder asks for, in each of its steps. */
+export function instructionsIn(folder: string): TaskPage['instructions'] {
+  const { steps } = aboutTask(folder), files = filesIn(folder);
+  // A step is named by others, so its file is read only when it is one of this task.
+  const told = (step: string, file: string) => ({ step, text: files.includes(file) ? readFileSync(join(folder, file), 'utf8') : '' });
+  return steps.length ? steps.map((step) => told(step, `steps/${step}/instruction.md`)) : [told('', 'instruction.md')];
+}
 export function readTask(name: string, task: string): TaskPage {
   getDataset(name, 'harbor');
   const folder = taskHome(name, task);
   if (!existsSync(folder)) { throw new Error(`There is no task "${task}" in "${name}".`); }
-  const text = (file: string) => (existsSync(join(folder, file)) ? readFileSync(join(folder, file), 'utf8') : '');
-  const { description, steps } = aboutTask(folder), files = filesIn(folder);
-  // A step is named by others, so its file is read only when it is one of this task.
-  const told = (step: string, file: string) => ({ step, text: files.includes(file) ? text(file) : '' });
-  const instructions = steps.length ? steps.map((step) => told(step, `steps/${step}/instruction.md`)) : [told('', 'instruction.md')];
-  return { name: task, description, readme: text('README.md'), instructions, files, sources: sourcesOf(name)[task] ?? [], check: checksOf(name)[task] ?? null };
+  const readme = join(folder, 'README.md');
+  return { name: task, description: aboutTask(folder).description, readme: existsSync(readme) ? readFileSync(readme, 'utf8') : '', instructions: instructionsIn(folder), files: filesIn(folder), sources: sourcesOf(name)[task] ?? [], check: checksOf(name)[task] ?? null };
 }
 export function readTaskFile(name: string, task: string, file: string): string {
   readTask(name, task);
@@ -407,4 +410,4 @@ export const datasetVersions = (name: string): Array<Version> => { getDataset(na
 export const datasetChanges = (name: string, id: string): Changes => changesIn(home(name), getDataset(name).kind, id);
 export const scoresFile = (name: string): string => join(home(name), 'scores.json');
 // Datasets from before there were versions, and files that somebody changed by hand.
-everyone(() => { for (const { name } of listDatasets()) { keep(home(name), existsSync(join(home(name), '.git')) ? 'Changed outside Groundwork' : 'As it was when versions began'); } });
+everyone(() => { for (const { name } of listDatasets()) { keep(home(name), existsSync(join(home(name), '.git')) ? 'Changed outside PTA' : 'As it was when versions began'); } });

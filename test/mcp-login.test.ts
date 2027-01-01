@@ -42,7 +42,7 @@ async function answer(request: Request): Promise<Response> {
 }
 const BACK = 'http://127.0.0.1:4320/signed-in/mcp';
 const close = await new Promise<() => void>((ready) => { const it = serve({ port: 0, hostname: '127.0.0.1', fetch: answer }, ({ port }) => { home = `http://127.0.0.1:${port}`; ready(() => it.close()); }); });
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 process.env['DATA_DIR'] = DATA;
 for (const name of ['GOOGLE_CLIENT_ID', 'GITHUB_CLIENT_ID']) { delete process.env[name]; }
 const mcp = await import('../server/mcp.ts'), { endLogin, loginState, rightsOf } = await import('../server/mcp-login.ts'), { pack, unpack } = await import('../server/mount.ts');

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 /** A stand-in for uv: the last argument is the folder of the run. "slow" trains until it is stopped, "bad" breaks. */
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 writeFileSync(join(DATA, 'uv'), `#!/bin/bash
 folder="\${@: -1}"
 if [[ "$*" == *"mac.py score"* ]]; then cat > "$folder/asked.json"; echo '[{"said":"hello","seconds":1}]'; exit; fi
@@ -32,6 +32,10 @@ async function until(look: () => boolean) { for (let i = 0; i < 200; i++) { if (
 
 sets.createDataset('rows', 'table', 'Rows');
 await sets.addRows('rows', [{ data: { q: 'one', a: '1', split: 'train' }, sources: [] }, { data: { q: 'two', a: '2', split: 'test' }, sources: [] }]);
+sets.createDataset('sorted', 'table', 'Sorted');
+await sets.addRows('sorted', ['one', 'two', 'three', 'four', 'five', 'six'].map((q, n) => ({ data: { q, a: n % 2 ? 'No' : 'Yes' }, sources: [] })));
+sets.createDataset('free', 'table', 'Free text');
+await sets.addRows('free', ['one', 'two'].map((q) => ({ data: { q, a: `${q} ${'and more '.repeat(10)}` }, sources: [] })));
 const prepare = (name: string) => training.prepare({ name, where: 'mac', dataset: 'rows', base_model: MODELS[1].id, prompt_column: 'q', answer_column: 'a', settings: { max_steps: 5, learning_rate: 5e-5, batch_size: 4, seq_len: 512 } });
 
 void test('a training on this Mac ends as a model, with the test rows kept out of it', async () => {
@@ -47,7 +51,7 @@ void test('a model tells what it takes to use it, also one from before that was 
   assert.deepEqual(JSON.parse(readFileSync(join(DATA, 'runs/early/run.json'), 'utf8')).made, { folder: join(DATA, 'runs/early/adapters'), base: 'a/b', revision: 'c1', lora: { rank: 8, dropout: 0, scale: 20, layers: 16 },
     trainings: [{ run: 'early', where: 'mac', dataset: 'gone', examples: 1, settings: { max_steps: 1, learning_rate: 1, batch_size: 1, seq_len: 1 }, finished: '2026-12-28T00:00:00.000Z' }] });
   const { made } = training.getRun('good');
-  assert.deepEqual([made?.folder, made?.revision, made?.trainings[0]?.version?.number, made?.trainings[0]?.programs], [join(DATA, 'runs/good/adapters'), MODELS[1].revision, 2, ['mlx-lm==0.32.2']]);
+  assert.deepEqual([made?.folder, made?.revision, made?.trainings[0]?.version?.number, made?.trainings[0]?.programs], [join(DATA, 'runs/good/adapters'), MODELS[1].revision, 2, ['mlx-lm==0.32.2', 'mlx==0.33.0']]);
 });
 void test('a trained model goes on with a conversation, but not with one it learned from', async () => {
   const talk = [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello' }, { role: 'user', content: 'And now?' }] as const;
@@ -57,6 +61,13 @@ void test('a trained model goes on with a conversation, but not with one it lear
   await assert.rejects(training.answersOf('good', [talk.slice(0, 2)]), /end with a message of the user/);
   prepare('unready');
   await assert.rejects(training.answersOf('unready', [talk]), /Only a model that was trained/);
+});
+void test('a decision model learns to choose from the answers of the dataset, and free text is refused', () => {
+  const kev = MODELS.find((m) => m.on)!, order = { where: 'mac' as const, base_model: kev.id, prompt_column: 'q', answer_column: 'a', settings: { max_steps: 5, learning_rate: 1e-4, batch_size: 8, seq_len: 512 } };
+  training.prepare({ ...order, name: 'sorts', dataset: 'sorted' });
+  const { model, revision, on, answers } = JSON.parse(readFileSync(join(DATA, 'runs/sorts/settings.json'), 'utf8'));
+  assert.deepEqual({ model, revision, on, answers }, { model: kev.id, revision: kev.revision, on: kev.on, answers: ['No', 'Yes'] });
+  assert.throws(() => training.prepare({ ...order, name: 'writes', dataset: 'free' }), /short list of answers.*Take an LLM/);
 });
 const line = (n: number, q: string) => JSON.stringify({ url: `https://example.com/${n}`, q, a: 'x' });
 const loads = () => readFileSync(join(DATA, 'runs/good/loads'), 'utf8').length / 2;

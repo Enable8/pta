@@ -4,4 +4,4 @@ Research from 23 to 26 December 2026, copied unchanged. `mission.md` holds the o
 
 Some notes name files or pictures that are not here. They are in `../2026-12-23-enable-data-pita-archive.tar.gz`, with the whole first version and its history.
 
-`dataset-search.md` is not from the first version. It describes how this version indexes the public datasets of Hugging Face, Harbor Hub and Kaggle.
+How this version indexes the public datasets of Hugging Face, Harbor Hub and Kaggle is described with its package, in `../packages/dataset-search/docs/how-it-works.md`.

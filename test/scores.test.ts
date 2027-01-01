@@ -8,7 +8,7 @@ import type { ClassifierApi, ClassifierContext, ClassifierModel, Context } from 
 import { fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai/providers/faux';
 import type { RunCode } from '../server/graders.ts';
 
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 process.env.DATA_DIR = DATA;
 after(() => rmSync(DATA, { recursive: true }));
 const { LEAD } = await import('../server/team.ts'), { models } = await import('../server/models.ts');

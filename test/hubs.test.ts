@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { parquetWriteBuffer } from 'hyparquet-writer';
 
 /** A stand-in for harbor: a catalogue of two, and a download with a good task, one with a compose file and one with a link. */
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 writeFileSync(join(DATA, 'harbor'), `#!/bin/bash
 if [ "$1" = dataset ]; then echo '[{"name":"org/set","version":"a","description":"Good tasks","task_count":3},{"name":"org/huge","version":"b","description":"Many","task_count":46391}]'; exit; fi
 if [ "$1" = version ]; then case "$3" in org/set) n=3;; org/huge) n=46391;; *) exit 1;; esac; echo "{\\"content_hash\\":\\"sha256:feed\\",\\"task_count\\":$n,\\"description\\":null,\\"readme\\":\\"# About phishing in $3\\"}"; exit; fi
@@ -69,7 +69,6 @@ void test('a large table is read evenly, and one with several parts asks which',
   assert.equal(rows.length, 10_000); assert.equal(rows[0]['text'], 'train 3'); assert.equal(rows.at(-1)?.['text'], 'train 39999'); assert.ok(!('split' in rows[0]));
 });
 void test('tasks from Harbor Hub come without those that could reach this computer', async () => {
-  assert.deepEqual((await hubs.findDatasets('harbor', 'good')).map((d) => [d.id, d.facts]), [['org/set', ['3 tasks']]]);
   const { name, description } = await sets.importDataset('huggingface', 'https://hub.harborframework.com/orgs/org/datasets/set');
   assert.match(description, /^1 of 3 tasks/);
   assert.deepEqual(sets.listTasks(name).map((x) => [x.name, x.description]), [['fix-one-1', 'Fix "one" bug']]);
@@ -77,6 +76,6 @@ void test('tasks from Harbor Hub come without those that could reach this comput
   assert.deepEqual(sets.readTask(name, 'fix-one-1').instructions, [{ step: 'z', text: 'Do z\n' }, { step: 'a', text: 'Do a\n' }, { step: '../../../x', text: '' }]);
   assert.ok(!sets.taskHome(name, 'fix-one-1').startsWith(DATA)); assert.deepEqual(readdirSync(join(DATA, 'datasets', name)).sort(), ['.git', 'dataset.json']);
   assert.match(sets.readTaskFile(name, 'fix-one-1', 'video.mp4'), /Not a text file/);
-  await assert.rejects(sets.importDataset('harbor', 'org/huge'), /46,391 tasks/); await assert.rejects(sets.importDataset('harbor', '--help'), /owner\/name/);
+  await assert.rejects(sets.importDataset('harbor', 'org/huge'), /46,391 tasks/); await assert.rejects(sets.importDataset('harbor', '--help'), /owner\/name/); await assert.rejects(sets.importDataset('kaggle', 'rare/chess-games'), /cannot be imported/);
   assert.ok(!existsSync(join(DATA, 'datasets/org-huge')));
 });

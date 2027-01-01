@@ -43,7 +43,7 @@ with open(file, 'w') as out:
         with open(path, 'rb') as one: out.write(json.dumps({'path': os.path.relpath(path, folder), 'data': base64.b64encode(one.read()).decode()}) + '\\n')
 `;
 async function python(sandbox: Sandbox, script: string, ...args: Array<string>): Promise<void> {
-  const said = await runIn(sandbox, `python3 - ${args.map((a) => `'${a}'`).join(' ')} <<'GROUNDWORK'\n${script}GROUNDWORK`, 120);
+  const said = await runIn(sandbox, `python3 - ${args.map((a) => `'${a}'`).join(' ')} <<'PTA'\n${script}PTA`, 120);
   if (!/^Exit code 0\b/.test(said)) { throw new Error(`The files could not be moved. ${said.slice(0, 1000)}`); }
 }
 export async function putFolder(sandbox: Sandbox, name: string, files: Files): Promise<void> {

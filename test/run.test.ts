@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-')), LOG = join(DATA, 'log');
+const DATA = mkdtempSync(join(tmpdir(), 'pta-')), LOG = join(DATA, 'log');
 /** A stand-in for harbor that notes when it starts and ends. */
 writeFileSync(join(DATA, 'harbor'), `#!/bin/bash\necho + >> '${LOG}'\nsleep 0.1\necho - >> '${LOG}'\nexit 1\n`);
 chmodSync(join(DATA, 'harbor'), 0o755);

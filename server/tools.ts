@@ -5,7 +5,7 @@ import { CodemodeSandbox } from '@earendil-works/pi-codemode';
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode';
 import { catchUp, columnsOf, createDataset, draftOf, getDataset, importDataset, importLines, importRecords, listDatasets, listTasks, partsOf, profile, readRows, ready, recordsIn, split, toMount } from './datasets.ts';
 import { folderOf, putFolder, takeFolder } from './mount.ts';
-import { searchDatasets } from './find.ts';
+import { search } from './find.ts';
 import { checkTask } from './run.ts';
 import { IN_SANDBOX, NEVER, SANDBOX, happened, noteCall, tally } from './calls.ts';
 import type { Did } from './calls.ts';
@@ -13,7 +13,7 @@ import { askThere, commandOf, customTools, requestOf } from './custom.ts';
 import { codeIn, isCode, listGraders, saveGrader } from './graders.ts';
 import { resultOf, servers, toolNames } from './mcp.ts';
 import { NOT_OPEN, keepRecords, keepShape, openWithRecords, recordsOf, withKeep } from './records.ts';
-import { LEAD, instructions, library, originOfRole, roles, roster } from './team.ts';
+import { LEAD, instructions, library, originOfRole, roles, roster, skillText } from './team.ts';
 import type { Role } from './team.ts';
 import { effortsOf, modelOf } from './models.ts';
 import { isHost, modelsAt } from './hosted.ts';
@@ -39,6 +39,7 @@ export const setup = (role: Role, { model, effort }: { model: string; effort?: s
 type Api = Parameters<ToolRegistration['execute']>[1];
 type Ctx = Parameters<ToolRegistration['execute']>[2];
 
+// PTA was called Groundwork before. These kinds keep that name, because the saved chats are read by it.
 /** Which agent works in a conversation. Without a name it is the one the chat belongs to. */
 export const RoleDoc = defineDoc<{ agent: string | null; /** Handed out by a teammate, not by the lead. */ helps?: boolean }>({ kind: 'groundwork.agent', version: 1, scope: 'conversation', history: 'latest', fork: 'initial', initial: () => ({ agent: null }), checkpointWhen: () => false });
 
@@ -130,12 +131,8 @@ const delegate = defineTool({
 });
 
 const readSkill = defineTool({
-  name: 'read_skill', description: 'Read one of your skills in full.', parameters: obj({ skill: str() }), replay: 'safe',
-  async execute({ skill }) {
-    const found = library().find((s) => s.id === skill);
-    if (!found) { throw new Error(`There is no skill "${skill}".`); }
-    return say(found.body);
-  },
+  name: 'read_skill', description: 'Read one of your skills in full, or a file that it links to.', parameters: obj({ skill: str(), file: opt(str({ description: 'Only for a file the skill links to: its path as in the link, such as references/example.md' })) }), replay: 'safe',
+  async execute({ skill, file }) { return say(skillText(skill, file)); },
 });
 
 const finishStep = defineTool({
@@ -167,7 +164,7 @@ async function recordsFor(api: Api, context: Ctx, dataset: string, sources: Read
 
 const dataset = str({ description: 'Name of the dataset' });
 const not_in = opt(str({ description: 'Another dataset. What stands behind its rows or tasks is skipped. Name the benchmark here when you build training data' }));
-const listDatasetsTool = defineTool({ name: 'list_local_datasets', description: 'The datasets in Groundwork: those built here, and public ones that were added. To search Hugging Face, Harbor Hub or Kaggle, use find_datasets.', parameters: obj({}), replay: 'safe', async execute() { return show(listDatasets()); } });
+const listDatasetsTool = defineTool({ name: 'list_local_datasets', description: 'The datasets in PTA: those built here, and public ones that were added. To search Hugging Face, Harbor Hub or Kaggle, use find_datasets.', parameters: obj({}), replay: 'safe', async execute() { return show(listDatasets()); } });
 const createDatasetTool = defineTool({
   name: 'create_dataset', description: 'Create an empty dataset. "table" holds rows with columns. "harbor" holds RL tasks in the Harbor format.',
   parameters: obj({ name: str({ description: 'Lowercase letters, digits and hyphens' }), kind: oneOf(['table', 'harbor']), description: str({ description: 'One plain sentence' }) }),
@@ -191,7 +188,7 @@ const profileDataset = defineTool({
 const hub = oneOf(['huggingface', 'harbor'], { description: 'huggingface has tables, harbor has RL tasks' }), searched = oneOf(['huggingface', 'harbor', 'kaggle'], { description: 'huggingface and kaggle have tables, harbor has RL tasks' });
 const findDatasetsTool = defineTool({
   name: 'find_datasets', description: 'Search the public datasets of Hugging Face, Harbor Hub or Kaggle, by meaning as well as by words. Spelling is corrected, and `searched` says to what. The closest come first, and not every one fits, so judge them by their description. Of Kaggle only the title is known, and import_dataset does not take its datasets: give the person the link https://www.kaggle.com/datasets/ with the id. The words you search for leave this computer, so never put in anything from the records.', parameters: obj({ hub: searched, text: str({ description: 'What the person looks for, a name or a link' }) }), replay: 'safe',
-  async execute({ hub, text }) { const { searched, found } = await searchDatasets(hub, text); return show({ searched, found: found.map((d) => short({ ...d }, 300)) }); },
+  async execute({ hub, text }) { const { searched, found } = await search.find(hub, text); return show({ searched, found: found.map((d) => short({ ...d }, 300)) }); },
 });
 const importDatasetTool = defineTool({
   name: 'import_dataset', callers, description: 'Add a public dataset from Hugging Face or Harbor Hub. Nothing is copied: the dataset here points to the exact version of today, and its rows or tasks are read from there. They cannot be changed, but split_rows works. Of a large table about 10,000 rows or 50 MB are read, spread evenly. Can take minutes.',
@@ -336,13 +333,13 @@ const scoreModels = defineTool({
     return { ...show(await score(plan, codeIn(async () => await sandboxOf(api, context) ?? await newSandbox(api, context)), context.abortSignal)), details: { dataset: order.dataset } };
   },
 });
-const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or be asked by a grader. Those of the type "trained here" were trained in Groundwork, on this Mac or at the provider their id starts with. Those of the type "base model on this Mac" are the open models a training on this Mac can start from, as they are before it. They are free.', parameters: obj({}), replay: 'safe', async execute() {
+const listModels = defineTool({ name: 'list_models', description: 'The models that score_models can measure, with their list prices in dollars per million tokens. A decision model picks one of the given answers, so it can only be measured on a table, or be asked by a grader. That goes for those on this Mac too, also after a training. Those of the type "trained here" were trained in PTA, on this Mac or at the provider their id starts with. Those of the types "base model on this Mac" and "decision model on this Mac" are the open models a training on this Mac can start from, as they are before it. They are free.', parameters: obj({}), replay: 'safe', async execute() {
   // Without the newest list, the prices of the training stand.
   await freshPrices(candidates().map((c) => c.id)).catch(() => undefined);
   return show(candidates());
 } });
 
-const listGradersTool = defineTool({ name: 'list_graders', description: 'The graders in Groundwork: each asks a model questions, or is a script.', parameters: obj({}), replay: 'safe', async execute() { return show(listGraders()); } });
+const listGradersTool = defineTool({ name: 'list_graders', description: 'The graders in PTA: each asks a model questions, or is a script.', parameters: obj({}), replay: 'safe', async execute() { return show(listGraders()); } });
 const saveGraderTool = defineTool({
   name: 'save_grader', description: 'Make a grader for free text, or replace the one with this name. Give either `script`, or `model`, `prompt` and `questions`. A script is Python with a function grade(prompt, generated, row) that gives a number from 0 to 1, or several by name such as {"short": True, "language": 0.5}. It runs in the sandbox. Take it for all that code can tell: length, language, a word that must or must not be there. A model reads the prompt and answers the questions: a decision model answers fast and cheaply, an LLM also says why. In the prompt, {generated} stands for the text to grade and {prompt} for the task it was written for. Everything else it has to know stands in the prompt. A question, or a whole script, with `weight` 3 counts three times as much as one with 1, which is what it gets when you give none. A new weight needs no new measurement. A noul is a yes or no, and yes has to be the good answer. A score goes through its levels from the worst to the best. A choice names the `right` option. The person sees and changes it under Graders. Nothing is asked yet, so it costs nothing.',
   parameters: obj({ name: str({ description: 'Lowercase letters, digits and hyphens' }), description: str({ description: 'What it is for, in one plain sentence' }), script: opt(str()), weight: opt(num({ description: 'Of a script' })), model: opt(str({ description: 'A decision model or an LLM from list_models' })), prompt: opt(str()), questions: opt(map(question, { description: 'By a short name, such as same_writer. At most 10' })) }),
@@ -354,7 +351,7 @@ const saveGraderTool = defineTool({
   },
 });
 const tryGradersTool = defineTool({
-  name: 'try_graders', callers, description: 'See what graders say about at most 60 texts whose quality is known, before models are measured with them. Put all graders and texts into one call, because the person is asked for each call. `times`, at most 5, shows whether a model gives the same points again. Each text belongs to a row of a table. It is what stands in `text_column` of that row, for example a real answer that has to do well. With `text_of` it is the one of another row, so a real answer to something else. Or write one in `text`. Gives the points of each text by grader, and the reasons of an LLM. When a grader asks a model, the person sees the price and two buttons first.',
+  name: 'try_graders', callers, description: 'See what graders say about at most 60 texts whose quality is known, before models are measured with them. Put all graders and texts into one call, because the person is asked for each call. `times`, at most 5, shows whether a model gives the same points again. Each text belongs to a row of a table. It is what stands in `text_column` of that row, for example a real answer that has to do well. With `text_of` it is the one of another row, so a real answer to something else. Or write one in `text`. Gives the points of each text by grader, and the reasons of an LLM. When a grader asks a model that is not on this Mac, the person sees the price and two buttons first.',
   parameters: obj({ graders: arr(str()), times: opt(num()), dataset, prompt_column: str(), text_column: opt(str()), texts: arr(obj({ row: str({ description: 'Its id, such as r12' }), text_of: opt(str({ description: 'Id of another row' })), text: opt(str()) })) }),
   async execute(order, api, context) {
     await ready(order.dataset);
@@ -403,7 +400,7 @@ const all: ReadonlyArray<ToolRegistration> = [
     readTasks, checkTasks, readProvider, ...trainingTools, webSearch, shell, importFileTool, listModels, listGradersTool, saveGraderTool, tryGradersTool, scoreModels, askTrained,
   ].map(inTurn),
 ];
-export const Tools = defineExtension({ name: 'groundwork', tasks: [Job], tools: all.filter((t) => !scripts.includes(t)) });
+export const Tools = defineExtension({ name: 'pta', tasks: [Job], tools: all.filter((t) => !scripts.includes(t)) });
 
 // What a person added
 
@@ -489,7 +486,7 @@ function usedBy(name: string, args: JsonObject, { output, details }: ToolExecuti
   return { on: SANDBOX, did: [{ text: name === 'shell' ? noted(stringIn(args, 'command') ?? '') : inWords(args), ...(end === undefined ? null : { got: end }) }] };
 }
 /** Notes each call, and tells the triggers. A chat that a trigger started tells them nothing, so they cannot go in a circle. */
-export const callsOf = (chat: string, agent: () => string, tells: boolean) => defineExtension({ name: 'groundwork-calls', hooks: [hook(ToolTask, {
+export const callsOf = (chat: string, agent: () => string, tells: boolean) => defineExtension({ name: 'pta-calls', hooks: [hook(ToolTask, {
   async afterTool(call, result, api, context) {
     const ok = result.isError !== true, theirs = (await api.snapshot(RoleDoc, api.conversationId, context))?.agent ?? agent(), named = stringIn(call.arguments, 'skill'), dataset = stringIn(call.arguments, 'name');
     noteCall({ tool: call.name, agent: theirs, chat, ok, ...(call.name === 'read_skill' && named !== undefined ? { skill: named } : null), ...(fieldIn(result.details, 'refused') === true ? { refused: true } : usedBy(call.name, given(call.arguments), result)) });

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { anObject, read } from '../server/shapes.ts';
 
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 process.env.DATA_DIR = DATA;
 for (const name of ['PRIME_API_KEY', 'FIREWORKS_API_KEY', 'TOGETHER_API_KEY', 'TINKER_API_KEY', 'RUNPOD_API_KEY']) {delete process.env[name]; }
 const { IDS, about, connect, disconnect, keyOf, listProviders, signIn } = await import('../server/providers.ts'), { loginState } = await import('../server/mcp-login.ts');

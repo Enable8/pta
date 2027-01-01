@@ -4,7 +4,7 @@ import type { Message } from '@earendil-works/pi-ai';
 import { arr, compile, obj, oneOf, str } from '@earendil-works/pi-schema';
 import { answerColumns, datasetVersions, getDataset, listTasks, plain, readRows, scoresFile } from './datasets.ts';
 import { readJson, writeJson } from './files.ts';
-import { LLM_TOKENS, LLM_TRIES, decider, deciders, gradeAll, gradedOf, graderOf, isCode, listGraders, markOf, together } from './graders.ts';
+import { LLM_TOKENS, LLM_TRIES, decider, deciderHere, deciders, gradeAll, gradedOf, graderOf, isCode, listGraders, markOf, mayGrade, together } from './graders.ts';
 import type { Grade, RunCode, Written } from './graders.ts';
 import { complete, known, modelOf, models, several, textOf } from './models.ts';
 import { solveTask } from './run.ts';
@@ -23,11 +23,13 @@ const runOf = (model: string) => askable().find((r) => modelId(r) === model);
 const local = (model: string): string | null => runOf(model)?.id ?? null;
 /** An open model that can be trained on this Mac, as it is before that. */
 const baseOf = (model: string) => MODELS.find((m) => m.id === model);
-const about = (id: string) => decider(id) ?? known(id);
-export const candidates = (): Array<{ id: string; type: 'llm' | 'decision' | 'trained here' | 'base model on this Mac'; input: number; output: number }> => [
+/** It picks an answer and writes nothing, also after a training here. */
+const picks = (model: string): boolean => decider(model) !== undefined || (baseOf(model) ?? baseOf(runOf(model)?.base_model ?? ''))?.on !== undefined;
+export const about = (id: string) => decider(id) ?? deciderHere(id) ?? known(id);
+export const candidates = (): Array<{ id: string; type: 'llm' | 'decision' | 'trained here' | 'base model on this Mac' | 'decision model on this Mac'; input: number; output: number }> => [
   ...[...new Set([LEAD.model, ...LEAD.models])].map((id) => { const { cost } = known(id); return { id, type: 'llm' as const, input: cost.input, output: cost.output }; }),
   ...deciders().map(({ id, cost }) => ({ id, type: 'decision' as const, input: cost.input, output: cost.output })),
-  ...(missing() === null ? MODELS.map(({ id }) => ({ id, type: 'base model on this Mac' as const, input: 0, output: 0 })) : []),
+  ...(missing() === null ? MODELS.map(({ id, on }) => ({ id, type: on ? 'decision model on this Mac' as const : 'base model on this Mac' as const, input: 0, output: 0 })) : []),
   ...askable().map((r) => { const { prefill, sample } = priceOf(r.id); return { id: modelId(r), type: 'trained here' as const, input: prefill, output: sample }; }),
 ];
 
@@ -42,7 +44,7 @@ const priced = (most: number, sent: string, to: ReadonlyArray<string>, others: R
   return places ? `${to.length || most > 0 ? `It costs at most about $${Math.max(most, 0.01).toFixed(2)} at list prices, usually far less, and` : 'No model is paid. It'} sends ${sent} to ${places}.` : 'It costs nothing and no record leaves this computer.';
 };
 /** In dollars. Each text goes along with the prompt and the questions of the grader. An LLM also writes, and may be asked twice. */
-function mostToGrade({ model, prompt, questions }: Asking, lengths: ReadonlyArray<number>): number {
+export function mostToGrade({ model, prompt, questions }: Asking, lengths: ReadonlyArray<number>): number {
   const { cost } = about(model), own = prompt.length + JSON.stringify(questions).length + 1000;
   return lengths.reduce((sum, length) => sum + ((own + length) / 3) * cost.input + (decider(model) ? 0 : LLM_TOKENS * cost.output), 0) * (decider(model) ? 1 : LLM_TRIES) / 1e6;
 }
@@ -52,10 +54,10 @@ export function prepareScores({ dataset, models: wanted, instructions = '', give
   if (!wanted.length || unknown !== undefined) { throw new Error(unknown === undefined ? 'Name at least one model.' : `"${unknown}" cannot be measured. See list_models.`); }
   const plan = { dataset, models: wanted, version: datasetVersions(dataset)[0].id, told: kind === 'table' && instructions ? { instructions, ...(given ? { given } : null) } : null, table: null, texts: null }, names = wanted.map(nameOf).join(', '), bases = wanted.flatMap((m) => baseOf(m) ?? []), paid = wanted.filter((m) => local(m) === null && !baseOf(m)), own = wanted.flatMap((m) => runOf(m) ?? []), there = own.filter((r) => r.where !== 'mac').map((r) => placeName(r.where));
   if (bases.length && trainsHere()) { throw new Error('A model is training on this Mac now. Measure its base models when that is over.'); }
-  const fresh = bases.filter((m) => !downloaded(m.id, m.revision)).reduce((sum, m) => sum + m.gb, 0), first = fresh ? ` First it downloads ${fresh.toFixed(1)} GB.` : '';
+  const fresh = bases.filter((m) => !downloaded(m)).reduce((sum, m) => sum + m.gb, 0), first = fresh ? ` First it downloads ${fresh.toFixed(1)} GB.` : '';
   if (kind === 'harbor') {
     if (there.length) { throw new Error('Models trained at a provider cannot work on Harbor tasks yet.'); }
-    if (paid.some(decider)) { throw new Error('Decision models only pick an answer, so they cannot work on Harbor tasks.'); }
+    if (wanted.some(picks)) { throw new Error('Decision models only pick an answer, so they cannot work on Harbor tasks.'); }
     const tasks = listTasks(dataset), bad = tasks.filter((t) => !t.check?.passed);
     if (!tasks.length || bad.length) { throw new Error(tasks.length ? `These tasks have not passed their check: ${bad.map((t) => t.name).join(', ')}.` : 'There are no tasks yet.'); }
     return { ...plan, question: `Measure ${names} on ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} of ${dataset}? ${paid.length ? `Each paid model stops when a task has cost $${MOST_DOLLARS}, so it costs at most about $${(tasks.length * paid.length * MOST_DOLLARS).toFixed(2)} at list prices. It can take up to an hour.` : 'It costs nothing.'}${paid.length < wanted.length ? ` On this Mac a model works on one task after the other, which can take several minutes for each.${first}` : ''}` };
@@ -70,21 +72,23 @@ export function prepareScores({ dataset, models: wanted, instructions = '', give
   const onMac = bases.length ? ` ${bases.length === 1 ? 'The base model answers' : 'The base models answer'} on this Mac, one after the other, in some minutes each.${first}` : '';
   const most = paid.map(about).reduce((sum, { cost }) => sum + cases.reduce((all, c) => all + ((c.prompt.length + instructions.length + 2 * allowed.join('\n').length + 200) / 3) * cost.input + MOST_TOKENS * cost.output, 0) / 1e6, 0) + own.reduce((sum, r) => sum + mostToAsk(r.id, cases.map((c) => c.prompt.length)), 0);
   if (short) { return { ...plan, table: { cases, allowed, instructions }, question: `Measure ${names} on ${many}? ${priced(most, 'the rows', paid, there)}${onMac}` }; }
-  if (paid.some(decider)) { throw new Error('Decision models write no text, so a grader has nothing to read.'); }
-  const graders = [...new Set(graded)].map(graderOf), asks = graders.flatMap((g) => (isCode(g) ? [] : [g]));
+  if (wanted.some(picks)) { throw new Error('Decision models write no text, so a grader has nothing to read.'); }
+  const graders = [...new Set(graded)].map(graderOf), asks = graders.flatMap((g) => (isCode(g) || deciderHere(g.model) ? [] : [g]));
+  mayGrade(graders);
   const grading = asks.reduce((sum, g) => sum + wanted.length * mostToGrade(g, cases.map((c) => c.prompt.length + 3 * MOST_TOKENS)), 0);
   const by = graders.map((g) => `${g.name} (${isCode(g) ? 'code' : about(g.model).name})`).join(', ');
-  return { ...plan, texts: { cases, instructions, graders }, question: `Measure ${names} on ${many}? Graded by ${by}. ${priced(most + grading, `the rows and what the models write${asks.length ? ', and the prompts of the graders,' : ''}`, [...paid, ...asks.map((g) => g.model)], [...there, ...(asks.length < graders.length ? ['Daytona'] : [])])}${onMac}` };
+  return { ...plan, texts: { cases, instructions, graders }, question: `Measure ${names} on ${many}? Graded by ${by}. ${priced(most + grading, `the rows and what the models write${asks.length ? ', and the prompts of the graders,' : ''}`, [...paid, ...asks.map((g) => g.model)], [...there, ...(graders.some(isCode) ? ['Daytona'] : [])])}${onMac}` };
 }
 function nameOf(model: string): string { return local(model) ?? baseOf(model)?.name ?? about(model).name; }
 
 const MOST_TRIED = 60, MOST_TIMES = 5;
 export interface Trial { graders: ReadonlyArray<string>; times?: number | undefined; dataset: string; prompt_column: string; text_column?: string | undefined; texts: ReadonlyArray<{ row: string; text_of?: string | undefined; text?: string | undefined }> }
-/** Texts whose quality is known, to see whether graders can tell. A model is asked `times`, because it may not always say the same. `question` is null when no model is asked. */
+/** Texts whose quality is known, to see whether graders can tell. A model is asked `times`, because it may not always say the same. `question` is null when no model outside of this Mac is asked. */
 export function prepareTrial({ graders: names, times = 1, dataset, prompt_column, text_column, texts }: Trial): { graders: Array<Grader>; times: number; texts: Array<Written>; question: string | null } {
-  const graders = [...new Set(names)].map(graderOf), asks = graders.flatMap((g) => (isCode(g) ? [] : [g])), rows = new Map(readRows(dataset).map((r) => [r.id, r]));
+  const graders = [...new Set(names)].map(graderOf), asks = graders.flatMap((g) => (isCode(g) || deciderHere(g.model) ? [] : [g])), rows = new Map(readRows(dataset).map((r) => [r.id, r]));
   if (!texts.length || texts.length > MOST_TRIED) { throw new Error(`Try 1 to ${MOST_TRIED} texts.`); }
   if (!graders.length || !Number.isInteger(times) || times < 1 || times > MOST_TIMES) { throw new Error(`Name a grader, and ask 1 to ${MOST_TIMES} times.`); }
+  mayGrade(graders);
   const rowOf = (id: string): Row => { const row = rows.get(id); if (!row) { throw new Error(`There is no row "${id}" in ${dataset}.`); } return row; };
   const all = texts.map((t): Written => {
     const row = rowOf(t.row), generated = t.text ?? (text_column === undefined ? '' : text(rowOf(t.text_of ?? t.row)[text_column])), prompt = text(row[prompt_column]);
@@ -109,7 +113,7 @@ const compared = ({ id, right }: Case, said: string, cost: number, seconds: numb
 const systemOf = (instructions: string) => `${instructions ? `${instructions}\n\n` : ''}Write only the answer itself, with nothing before or after it.`;
 const written = ({ id, prompt, row }: Case, generated: string): Written => ({ id, prompt, generated, row });
 const talksOf = (cases: ReadonlyArray<Case>) => cases.map((c) => [{ role: 'user' as const, content: c.prompt }]);
-const free = async (model: string, system: string, cases: ReadonlyArray<Case>) => (await withBase(model, system, (folder) => answers(folder, talksOf(cases)))).map(({ said, seconds }) => ({ said, seconds, cost: 0 }));
+const free = async (model: string, system: string, cases: ReadonlyArray<Case>, allowed?: ReadonlyArray<string>) => (await withBase(model, system, (folder) => answers(folder, talksOf(cases)), allowed)).map(({ said, seconds }) => ({ said, seconds, cost: 0 }));
 /** Each model writes a text for every row, then each grader reads them. A text gets the mean of all their answers, by weight. */
 async function onTexts(model: string, { cases, instructions, graders }: NonNullable<Plan['texts']>, run: RunCode, signal?: AbortSignal): Promise<Array<ScoreCase>> {
   const mine = local(model), texts = mine !== null ? await answersOf(mine, talksOf(cases)) : baseOf(model) ? await free(model, systemOf(instructions), cases) : await several(cases, 6, async (c) => {
@@ -139,7 +143,7 @@ async function onTable(model: string, { cases, allowed, instructions }: NonNulla
     });
   }
   const systemPrompt = `${instructions ? `${instructions}\n\n` : ''}Answer with exactly one of these lines, copied as it is and with nothing else:\n\n${allowed.join('\n')}`;
-  if (baseOf(model)) { const said = await free(model, systemPrompt, cases); return cases.map((c, n) => compared(c, said[n].said, 0, said[n].seconds)); }
+  if (baseOf(model)) { const said = await (picks(model) ? free(model, instructions, cases, allowed) : free(model, systemPrompt, cases)); return cases.map((c, n) => compared(c, said[n].said, 0, said[n].seconds)); }
   return several(cases, 6, async (c) => {
     const start = performance.now(), message = await complete(model, { systemPrompt, messages: [{ role: 'user', content: c.prompt, timestamp: Date.now() }] }, MOST_TOKENS, signal);
     return compared(c, textOf(message), message.usage.cost.total, (performance.now() - start) / 1000);
@@ -248,6 +252,6 @@ export function scoreboard(dataset: string) {
   const versions = datasetVersions(dataset), scores = scoresOf(dataset), today = new Map(listGraders().map((g) => [markOf(g), gradedOf(g)]));
   return { newest: versions[0].number, versions: versions.flatMap(({ id, number }) => {
     const all = scores.filter((s) => s.version === id), last = all.at(-1), by = last?.graders?.map((g) => ({ ...(today.get(g.mark) ?? g), name: g.name })), same = all.filter((s) => last && marksOf(s) === marksOf(last)), bases = same.filter((s) => baseOf(s.model)), best = recommended(bases, by), places = same.map((s) => placeOf(s, by)).sort((a, b) => b.success - a.success || a.cost - b.cost);
-    return places.length ? [{ number, places, bases: bases.map((s) => s.model), ...(best === undefined ? null : { recommended: best }), graders: (by ?? []).map(({ model, ...g }) => ({ ...g, ...(model === undefined ? null : { model: decider(model)?.name ?? models.getModel(modelOf(model).provider, modelOf(model).modelId)?.name ?? model }) })) }] : [];
+    return places.length ? [{ number, places, bases: bases.map((s) => s.model), ...(best === undefined ? null : { recommended: best }), graders: (by ?? []).map(({ model, ...g }) => ({ ...g, ...(model === undefined ? null : { model: decider(model)?.name ?? deciderHere(model)?.name ?? models.getModel(modelOf(model).provider, modelOf(model).modelId)?.name ?? model }) })) }] : [];
   }) };
 }

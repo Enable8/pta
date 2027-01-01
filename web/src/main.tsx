@@ -46,7 +46,7 @@ function SignIn({ logins }: { logins: ReadonlyArray<keyof typeof LOGINS> }) {
       const { url } = await api('/auth/sign-in/social', signInShape, { provider, callbackURL: '/' }); location.href = url;
     } catch (error_) { fail(messageOf(error_)); }
   };
-  return <div className="sign-in"><Mark size={28} /><h1>Groundwork</h1>{waiting && <p className="soft">Finish in your browser</p>}{logins.map((id) => <button key={id} type="button" className="btn" onClick={() => void start(id)}>Continue with {LOGINS[id]}</button>)}<Failed error={error} /></div>;
+  return <div className="sign-in"><Mark size={28} /><h1>PTA</h1>{waiting && <p className="soft">Finish in your browser</p>}{logins.map((id) => <button key={id} type="button" className="btn" onClick={() => void start(id)}>Continue with {LOGINS[id]}</button>)}<Failed error={error} /></div>;
 }
 function Start() {
   const { data, error } = useApi('/account', accountShape);
@@ -54,12 +54,12 @@ function Start() {
   return data.logins.length && data.name === null ? <SignIn logins={data.logins} /> : <App name={data.name} />;
 }
 function App({ name }: { name: string | null }) {
-  const path = usePath(), [, tab, first, second] = path.split('/').map(decodeURIComponent);
+  const path = usePath(), [, tab, first, second, ...rest] = path.split('/').map(decodeURIComponent);
   const [settings, setSettings] = useState(false), { data: chats, reload } = useApi('/chats', chatsShape, 3000);
   return (
     <div className="app">
       <nav className="side" aria-label="Main">
-        <Link to="/" className="brand"><Mark size={20} />Groundwork</Link>
+        <Link to="/" className="brand"><Mark size={20} />PTA</Link>
         <div className="entries"><Link to="/" className="entry" current={!tab}><Icon name="plus" />New project</Link>
           {TABS.map(([id, name, icon]) => <Link key={id} to={`/${id}`} className="entry" current={tab === id}><Icon name={icon} />{name}</Link>)}
           <button type="button" className="entry" aria-haspopup="dialog" onClick={() => setSettings(true)}><Icon name="settings" />Settings</button></div>
@@ -69,7 +69,7 @@ function App({ name }: { name: string | null }) {
       <div className="page">
         {tab === 'chats' && first ? <ChatPage key={first} id={first} info={chats?.find((c) => c.id === first)} />
           : tab === 'datasets' ? (first ? <div className="plain"><DatasetBody key={first} name={first} task={second} onTask={(task) => go(`/datasets/${first}${task ? `/${task}` : ''}`)} onBack={() => go('/datasets')} /></div> : <Datasets />)
-          : tab === 'graders' ? <Graders name={first} /> : tab === 'models' ? <Models id={first} tab={second} /> : tab === 'local-models' ? <LocalModels /> : tab === 'connectors' ? <Connectors id={first} second={second} /> : tab === 'providers' ? <Providers id={first} /> : tab === 'agents' ? <Agents id={first} tab={second} /> : tab === 'skills' ? <Skills id={first} tab={second} /> : tab === 'tools' ? <Tools name={first} /> : <NewChat />}
+          : tab === 'graders' ? <Graders name={first} /> : tab === 'models' ? <Models id={first} tab={second} /> : tab === 'local-models' ? <LocalModels /> : tab === 'connectors' ? <Connectors id={first} second={second} /> : tab === 'providers' ? <Providers id={first} /> : tab === 'agents' ? <Agents id={first} tab={second} /> : tab === 'skills' ? <Skills id={first} tab={second} file={[second, ...rest].join('/')} /> : tab === 'tools' ? <Tools name={first} /> : <NewChat />}
         {!tab && <button type="button" className="tool settings-open" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => setSettings(true)}><Icon name="settings" /></button>}
         {settings && <Settings onClose={() => setSettings(false)} />}
       </div>

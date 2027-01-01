@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,10 +10,11 @@ import { EventsClientExtension } from '@modelcontextprotocol/client/ext/events';
 import { anObject, fieldAt, read, strings } from '../server/shapes.ts';
 import type { JsonObject } from '../server/shapes.ts';
 
-/** A stand-in for uv: the last argument is the folder of the run. It takes two steps, then answers the test row. */
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+/** A stand-in for uv: the last argument is the folder of the run. It takes two steps, then answers the test row. asked.txt keeps what it was asked to run. */
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 writeFileSync(join(DATA, 'uv'), `#!/bin/bash
 folder="\${@: -1}"
+echo "$@" > "$folder/asked.txt"
 echo '{"step":1,"phase":"training","loss":0.5}' > "$folder/progress.json"; sleep 1.3
 echo '{"step":2,"phase":"training","loss":0.25}' > "$folder/progress.json"; sleep 1.3
 echo '[{"prompt":"q","right":"a","before":"b","after":"a"}]' > "$folder/tests.json"
@@ -21,7 +23,7 @@ echo '[{"prompt":"q","right":"a","before":"b","after":"a"}]' > "$folder/tests.js
 for (const program of ['uv', 'harbor', 'docker']) { if (program !== 'uv') { writeFileSync(join(DATA, program), '#!/bin/bash\n'); } chmodSync(join(DATA, program), 0o755); }
 Object.assign(process.env, { DATA_DIR: DATA, PATH: `${DATA}:${process.env.PATH}`, FIREWORKS_API_KEY: 'key-f' });
 for (const name of ['GOOGLE_CLIENT_ID', 'GITHUB_CLIENT_ID']) { delete process.env[name]; }
-const sets = await import('../server/datasets.ts'), training = await import('../server/training.ts'), { handler } = await import('../server/training-mcp.ts');
+const sets = await import('../server/datasets.ts'), training = await import('../server/training.ts'), { handler } = await import('../server/training-mcp.ts'), graders = await import('../server/graders.ts'), grading = await import('../server/grading.ts'), { MODELS } = await import('../server/mac.ts'), { LEAD } = await import('../server/team.ts');
 
 /** The server at an address of this computer, and a client as somebody else would write it. */
 const at = await new Promise<{ port: number; close: () => void }>((ready) => { const it = serve({ port: 0, hostname: '127.0.0.1', fetch: (request) => handler.fetch(request) }, ({ port }) => ready({ port, close: () => it.close() })); });
@@ -46,13 +48,13 @@ const started = (name: string) => existsSync(join(DATA, 'runs', name, 'log.txt')
 
 void test('each technique is a tool, and its parameters are what it needs', async () => {
   const { tools } = await client.listTools(), named = (name: string) => read(anObject, tools.find((t) => t.name === name)?.inputSchema, name), needs = (name: string) => read(strings, named(name)['required'], name);
-  assert.deepEqual(tools.map((t) => t.name), ['sft', 'rl', 'opd', 'agent_rl', 'read_training']);
+  assert.deepEqual(tools.map((t) => t.name), ['sft', 'rl', 'opd', 'agent_rl', 'rejection_sampling', 'read_training']);
   assert.deepEqual(fieldAt(named('sft'), 'properties.where.enum'), ['mac', 'prime', 'fireworks', 'together', 'tinker']);
   assert.deepEqual(fieldAt(named('rl'), 'properties.where.enum'), ['tinker', 'fireworks']);
   assert.ok(needs('sft').includes('batch_size') && !needs('rl').includes('batch_size'));
   assert.ok(['prompts_per_step', 'samples', 'max_tokens'].every((p) => needs('rl').includes(p)) && !needs('rl').includes('temperature'));
   assert.ok(needs('opd').includes('teacher_model') && fieldAt(named('rl'), 'properties.teacher_model') === undefined);
-  assert.deepEqual([fieldAt(named('agent_rl'), 'properties.where.enum'), needs('agent_rl')], [['tinker', 'fireworks'], ['name', 'where', 'dataset', 'base_model', 'max_steps', 'learning_rate', 'tasks_per_step', 'samples', 'max_turns', 'max_tokens', 'seq_len']]);
+  assert.deepEqual([fieldAt(named('agent_rl'), 'properties.where.enum'), needs('agent_rl')], [['mac', 'tinker', 'fireworks'], ['name', 'where', 'dataset', 'base_model', 'max_steps', 'learning_rate', 'tasks_per_step', 'samples', 'max_turns', 'max_tokens', 'seq_len']]);
   assert.ok(['prompt_column', 'answer_column', 'system_prompt'].every((p) => fieldAt(named('agent_rl'), `properties.${p}`) === undefined));
   assert.ok(['opd', 'agent_rl'].every((tool) => Object.values(read(anObject, named(tool)['properties'], tool)).every((p) => typeof fieldAt(p, 'description') === 'string')));
   assert.deepEqual((await events.list()).events.map((e) => e.name), ['training.progress']);
@@ -102,6 +104,43 @@ void test('what rl and opd ask for arrives as the settings of the run', async ()
   assert.match((await call('rl', { ...sampled('here'), where: 'mac' })).said ?? '', /where/);
   assert.match((await call('rl', order('rows'))).said ?? '', /prompts_per_step/);
 });
+const good = (name: string, more: JsonObject = {}): JsonObject => ({ ...order(name), base_model: MODELS[0].id, samples: 4, max_tokens: 100, ...more });
+void test('rejection_sampling is asked for with graders or an answer column, and the question says who grades and what that sends', async () => {
+  const { answer_column: _, ...without } = good('free-text'), by = { graders: ['short', 'kind'], threshold: 0.7 };
+  assert.match((await call('rejection_sampling', good('exact'))).question ?? '', /learns from 1 prompts from rows\. Before that it answers every prompt 4 times with at most 100 tokens, and it learns only from the answers that equal the one in the row\. .*It costs nothing and no record leaves this computer/);
+  assert.match((await call('rejection_sampling', without)).said ?? '', /Name the answer_column, or graders/);
+  assert.match((await call('rejection_sampling', { ...without, ...by })).said ?? '', /no grader "short"/);
+  graders.saveGrader('short', { name: 'short', description: 'Short', script: 'def grade(prompt, generated, row): return 1' });
+  graders.saveGrader('kind', { name: 'kind', description: 'Kind', model: LEAD.model, prompt: 'Is this kind? {generated}', questions: { kind: { type: 'noul', instructions: 'Is it kind?' } } });
+  assert.match((await call('rejection_sampling', { ...without, graders: ['kind'] })).said ?? '', /a threshold above 0/);
+  const asked = (await call('rejection_sampling', { ...without, ...by })).question ?? '';
+  assert.match(asked, /get at least 0\.7 of 1 from short, kind\. The training itself costs nothing and runs on this computer\..*graded by short \(code\), kind \(.+\)\. That costs at most about \$\d\.\d\d at list prices and at most \$0\.09 an hour for the sandbox on top, and sends the prompts, their rows and the answers to anthropic, Daytona\./);
+  assert.doesNotMatch(asked, /no record leaves/);
+  assert.match((await call('rejection_sampling', good('decides', { base_model: 'jaredpalmer/kev-0.8b' }))).said ?? '', /decision model picks an answer and writes none/);
+  assert.match((await call('rejection_sampling', { ...good('there', by), where: 'fireworks', base_model: 'thinkingmachines/Inkling-2-Small' })).question ?? '', /It sends 1 prompts from rows and its test rows, .* get at least 0\.7 of 1 from short, kind\. It costs nothing.* graded by short/);
+});
+const home = (name: string, file: string) => join(DATA, 'runs', name, file);
+const grades = (name: string) => readFileSync(home(name, 'grades.jsonl'), 'utf8').trim().split('\n').map((line) => read(anObject, JSON.parse(line), 'A grade'));
+const waits = (name: string, said: Array<string>) => {
+  training.prepare({ name, where: 'fireworks', dataset: 'rows', base_model: 'a/b', prompt_column: 'q', settings: { max_steps: 1, learning_rate: 1, batch_size: 1, seq_len: 99, technique: 'rejection_sampling', samples: 1, max_tokens: 9, graders: ['short'], threshold: 0.5 } });
+  grading.keepGraders(name, grading.gradersFor(training.getRun(name).settings, 'fireworks'));
+  writeFileSync(home(name, 'answers.json'), JSON.stringify(said.map((text) => ({ row: 0, said: text }))));
+  // A process that lives and has the folder in its command, as the training would.
+  const lives = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)', home(name, '')], { stdio: 'ignore' });
+  writeFileSync(home(name, 'run.json'), JSON.stringify({ ...training.getRun(name), status: 'running', provider_run: String(lives.pid) }));
+  return lives;
+};
+void test('a waiting training gets a grade for each answer, by the graders the person was told of, also after a restart or a grader that fails', async () => {
+  const seen: Array<unknown> = [], one = waits('graded', ['a', 'bb', 'ccc']), two = waits('broken', ['a']);
+  try {
+    writeFileSync(home('graded', 'grades.jsonl'), '{"score":1}\n');
+    graders.saveGrader('short', { name: 'short', description: 'Changed since', script: 'def grade(prompt, generated, row): return 0' });
+    await grading.gradeWaiting(async (script, texts) => { if (texts.length === 1) { throw new Error('It failed on row r1'); } assert.match(script, /return 1/); seen.push(...texts); return JSON.stringify(texts.map((t) => ({ length: t.generated.length / 4 }))); });
+    assert.deepEqual(grades('graded'), [{ score: 1 }, { score: 0.5 }, { score: 0.75 }], 'the first one was graded before');
+    assert.partialDeepStrictEqual(seen, [{ id: 'r1', prompt: 'one', generated: 'bb', row: { a: '1' } }, { generated: 'ccc' }]);
+    assert.match(String(grades('broken')[0]['error']), /The grader short: It failed on row r1/);
+  } finally { one.kill(); two.kill(); }
+});
 void test('agent_rl practises on Harbor tasks that passed their check, and the tasks of the benchmark are its test', async () => {
   const task = (set: string, name: string, checked = true) => {
     mkdirSync(join(DATA, 'datasets', set, 'tasks', name), { recursive: true });
@@ -125,11 +164,23 @@ void test('agent_rl practises on Harbor tasks that passed their check, and the t
   assert.throws(() => training.getRun('unchecked'), /no training/);
   assert.match((await call('agent_rl', practice('agent', 'exam'), 'accept')).said ?? '', /^Started "agent" at Fireworks\./);
   assert.deepEqual([training.getRun('agent').status, started('agent')], ['running', true]);
+
+  // The same on this Mac, where nothing is sent away. mac.py asks the trained model later, so the settings name its files.
+  const here = { ...practice('here'), where: 'mac', base_model: 'mlx-community/gemma-4-e4b-it-4bit' }, file = (name: string) => readFileSync(join(DATA, 'runs/here', name), 'utf8');
+  assert.match((await call('agent_rl', here)).question ?? '', /^Train "here" on this Mac\? It runs 2 tasks from jobs in Docker on this computer, trains mlx-community\/gemma-4-e4b-it-4bit for 2 steps\. In each step it works on 2 tasks 4 times each, with at most 6 answers of 256 tokens for a try, .* It costs nothing, and no record leaves this computer\. This computer has to stay awake until it is done\. First it downloads the open model, 5\.2 GB\.$/);
+  const used = read(anObject, JSON.parse(file('settings.json')), 'settings.json');
+  assert.deepEqual([used['where'], used['model'], typeof used['revision'], used['system'], used['price'], used['most'], used['technique'], used['samples'], used['max_turns']], ['mac', 'mlx-community/gemma-4-e4b-it-4bit', 'string', [], { train: 0, prefill: 0, sample: 0 }, 0, 'agent_rl', 4, 6]);
+  assert.match((await call('agent_rl', { ...here, name: 'decides', base_model: 'jaredpalmer/kev-0.8b' })).said ?? '', /A decision model picks an answer and writes none, so it learns only from rows with their answers \(sft\)/);
+  // One model at a time trains here, so an earlier test must have ended.
+  while (training.trainsHere()) { await new Promise((later) => { setTimeout(later, 200); }); }
+  assert.match((await call('agent_rl', here, 'accept')).said ?? '', /^Started "here" on this Mac\./);
+  while (!existsSync(join(DATA, 'runs/here/asked.txt')) || !file('asked.txt')) { await new Promise((later) => { setTimeout(later, 100); }); }
+  assert.match(file('asked.txt'), /server\/hosted\.py train /);
 });
 void test('a client of the protocol before 2026-07-28 sees the tools, and its call prepares nothing', async () => {
   const old = new Client({ name: 'old', version: '1.0.0' });
   await old.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${at.port}/api/training`)));
-  assert.equal((await old.listTools()).tools.length, 5);
+  assert.equal((await old.listTools()).tools.length, 6);
   const result = await old.callTool({ name: 'sft', arguments: order('old') });
   assert.match(JSON.stringify(result.content), /needs an MCP client that speaks the protocol 2026-07-28/);
   assert.throws(() => training.getRun('old'), /no training/);

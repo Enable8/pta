@@ -25,7 +25,7 @@ const mcpAt = await new Promise<{ port: number; close: () => void }>((ready) => 
 });
 const page = createServer((request, response) => { let body = ''; request.setEncoding('utf8').on('data', (part: string) => { body += part; }).on('end', () => { asked.push(`${request.method} ${request.url} ${body} ${String(request.headers['x-key'])}`); response.end('fine'); }); });
 await new Promise<void>((ready) => { page.listen(0, '127.0.0.1', ready); });
-const place = page.address(), DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const place = page.address(), DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 assert.ok(place !== null && typeof place === 'object');
 Object.assign(process.env, { DATA_DIR: DATA, DAYTONA_API_KEY: 'test' });
 for (const name of ['GOOGLE_CLIENT_ID', 'GITHUB_CLIENT_ID']) { delete process.env[name]; }
@@ -89,6 +89,15 @@ void test('a new agent joins the team and works, a new skill can be read, and a 
   assert.match(readFileSync(join(DATA, 'calls.jsonl'), 'utf8'), new RegExp(`"tool":"read_skill","agent":"${cook.id}"`));
   team.resetRole(cook.id);
   assert.throws(() => team.roleOf(cook.id), /no agent/);
+});
+void test('the files a skill links to can be opened, and nothing else', () => {
+  for (const { id, body, files } of team.listSkills().skills) {
+    for (const [, path] of body.matchAll(/\]\((references\/[^)]+)\)/g)) { assert.equal(team.skillText(id, path), files.find((f) => f.path === path)?.body); }
+  }
+  const id = 'creating-harbor-tasks';
+  assert.match(team.skillText(id, 'references/example-tasks.md'), /^# /);
+  assert.throws(() => team.skillText(id, '../../package.json'), /has no file/);
+  assert.throws(() => team.skillText('pepper', 'references/example-tasks.md'), /no skill/);
 });
 void test('any skill can be deleted, also one that came, and no agent is told of it again', () => {
   const id = 'table-datasets', has = () => team.library().some((s) => s.id === id), told = () => team.instructions(team.roleOf('builder')).includes(`- ${id}:`);

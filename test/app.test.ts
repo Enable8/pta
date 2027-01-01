@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { Hono } from 'hono';
 
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-')), HOME = 'http://127.0.0.1:4320', SECRET = 'x'.repeat(32), APP = { 'x-groundwork-app': 'of-the-app' };
-Object.assign(process.env, { DATA_DIR: DATA, GROUNDWORK_APP: 'of-the-app', LOGIN: 'true', GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'secret', BETTER_AUTH_SECRET: SECRET });
+const DATA = mkdtempSync(join(tmpdir(), 'pta-')), HOME = 'http://127.0.0.1:4320', SECRET = 'x'.repeat(32), APP = { 'x-pta-app': 'of-the-app' };
+Object.assign(process.env, { DATA_DIR: DATA, PTA_APP: 'of-the-app', LOGIN: 'true', GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'secret', BETTER_AUTH_SECRET: SECRET });
 const { openLogin } = await import('../server/login.ts'), { headersOf, signInFor } = await import('../server/app.ts');
 const login = await openLogin(HOME), app = new Hono();
 signInFor(app, login, HOME);
@@ -29,7 +29,7 @@ void test('a login in the browser reaches the app that asked for it, and nobody 
   assert.equal(await nameOf(APP), null);
   assert.equal((await app.request('/app/signed-in', { headers: { cookie } })).status, 200);
   assert.equal(await nameOf(APP), 'Ann');
-  assert.equal(await nameOf({ 'x-groundwork-app': 'guess' }), null);
+  assert.equal(await nameOf({ 'x-pta-app': 'guess' }), null);
   assert.doesNotMatch(readFileSync(join(DATA, 'app-login.json'), 'utf8'), /other/);
   assert.equal((await app.request('/app/signed-in', { headers: { cookie } })).status, 400);
 

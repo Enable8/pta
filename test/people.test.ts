@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 
-const DATA = mkdtempSync(join(tmpdir(), 'groundwork-'));
+const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 Object.assign(process.env, { DATA_DIR: DATA, PRIME_API_KEY: 'of-the-owner', LOGIN: 'true', GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'secret', BETTER_AUTH_SECRET: 'x'.repeat(32) });
 
 const { as, mine } = await import('../server/who.ts'), { write, writeJson } = await import('../server/files.ts'), records = await import('../server/records.ts'), { servers } = await import('../server/mcp.ts'), sets = await import('../server/datasets.ts');
@@ -52,4 +52,14 @@ void test('agents, skills, servers and triggers of one person are unseen by anot
   as('bob', () => { assert.notEqual(team.roleOf('builder').prompt, 'Hers'); assert.throws(() => team.roleOf('cook'), /no agent/); chats.createChat('Hello'); });
   assert.ok(as('ann', () => chats.listChats()).every((c) => c.trigger === undefined));
   for (const url of ['http://localhost/mcp', 'https://127.0.0.1/', 'https://10.1.2.3/', 'https://169.254.169.254/', 'https://[::1]/', 'https://[::ffff:10.0.0.1]/', 'https://[fd00::1]/', 'https://localhost/']) { await as('bob', () => assert.rejects(checkAddress(url), /https|private/)); }
+});
+void test('the key for other apps opens the models of its own person only', async () => {
+  const { endpoint, endpointOf } = await import('../server/endpoint.ts'), at = new Date().toISOString();
+  const keyOf = async (who: string) => {
+    as(who, () => writeJson(mine('runs', `of-${who}`, 'run.json'), { id: `of-${who}`, where: 'mac', dataset: 'd', base_model: 'a/b', examples: 1, settings: { max_steps: 1, learning_rate: 1, batch_size: 1, seq_len: 1 }, created: at, status: 'trained', provider_run: '1', finished: at, error: null }));
+    const it = await as(who, () => endpointOf(`of-${who}`, '')); assert.ok(it.on); return { authorization: `Bearer ${it.key}` };
+  };
+  const ann = await keyOf('ann'), bob = await keyOf('bob'), seen = async (headers: Record<string, string>) => { const { data }: { data?: Array<{ id: string }> } = await (await endpoint.request('/models', { headers })).json(); return data?.map((m) => m.id); };
+  assert.deepEqual([await seen(ann), await seen(bob), await seen({})], [['mac/of-ann'], ['mac/of-bob'], undefined]);
+  assert.equal((await endpoint.request('/chat/completions', { method: 'POST', headers: bob, body: JSON.stringify({ model: 'mac/of-ann', messages: [{ role: 'user', content: 'Hi' }] }) })).status, 404);
 });

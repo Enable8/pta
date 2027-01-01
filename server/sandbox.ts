@@ -10,7 +10,7 @@ const API = 'https://api.daytona.com', CORES = 1, GIB = 2;
 /** Minutes until it is deleted, and minutes without a command. Daytona keeps both, so it also ends when this server is gone. */
 const MINUTES = 60, IDLE = 15;
 /** List prices from daytona.com/pricing on 28 December 2026, dollars per hour. It cannot use more than its limits, and its disk is free. */
-const DOLLARS = CORES * 0.0706 + GIB * 0.0113;
+export const DOLLARS = CORES * 0.0706 + GIB * 0.0113;
 /** List price of a volume, dollars for a GiB and month. */
 const KEPT_DOLLARS = 0.08;
 const MOST_SECONDS = 120, MOST_TEXT = 20_000, MOST_BYTES = 50_000_000;
@@ -40,7 +40,7 @@ export type Sandbox = { id: string; url: string };
 export async function openSandbox(more: JsonObject): Promise<Sandbox> {
   const key = keyNow();
   const { id, toolbox_proxy_url: url } = await answer(await ask(key, `${API}/sandboxes`, 'POST', {
-    cpu: 0.5, cores_max: CORES, memory_mib: 1024, memory_max_mib: GIB * 1024, persistent: false, labels: { app: 'groundwork' }, create_timeout_seconds: 120,
+    cpu: 0.5, cores_max: CORES, memory_mib: 1024, memory_max_mib: GIB * 1024, persistent: false, labels: { app: 'pta' }, create_timeout_seconds: 120,
     lifecycle_policy: { timeout_seconds: MINUTES * 60, on_timeout: 'delete', idle_expiry_seconds: IDLE * 60, on_idle_timeout: 'delete' }, ...more,
   }), createdShape);
   try {
