@@ -126,9 +126,9 @@ app.get('/api/datasets/:name/tasks/:task', (c) => c.json(sets.readTask(c.req.par
 
 app.get('/api/chats', async (c) => { const busy = inTraining(); return c.json((await chats.chatStates()).map((it) => (busy.has(it.id) ? { ...it, training: true } : it))); });
 app.post('/api/chats', async (c) => {
-  const { text, model } = await c.req.json<{ text: string; model?: string }>();
+  const { text, model, effort } = await c.req.json<{ text: string; model?: string; effort?: string }>();
   if (!text?.trim()) { throw new Error('Write something first.'); }
-  const chat = chats.createChat(text, model);
+  const chat = chats.createChat(text, model, undefined, effort);
   await chats.send(chat.id, text);
   return c.json(chat);
 });

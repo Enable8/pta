@@ -24,7 +24,7 @@ esac
 chmodSync(join(DATA, 'uvx'), 0o755);
 Object.assign(process.env, { DATA_DIR: DATA, PRIME_API_KEY: 'test', PATH: `${DATA}:${process.env.PATH}` });
 
-const { LEAD, team } = await import('../server/team.ts'), chats = await import('../server/chats.ts'), { models } = await import('../server/models.ts'), { logOf } = await import('../server/calls.ts');
+const team = await import('../server/team.ts'), { LEAD } = team, chats = await import('../server/chats.ts'), { models } = await import('../server/models.ts'), { logOf } = await import('../server/calls.ts');
 const sets = await import('../server/datasets.ts'), training = await import('../server/training.ts');
 const faux = fauxProvider();
 models.setProvider(faux.provider);
@@ -72,6 +72,20 @@ void test('a chat keeps the model chosen for it, and only listed models can be c
   const { model } = await root.agent(BACKGROUND_CONTEXT);
   assert.equal(`${model?.provider}/${model?.modelId}`, id);
   assert.throws(() => chats.createChat('Hello', 'azure/none'), /no such model/);
+});
+void test('an effort goes with the model it was chosen for', async () => {
+  const levelOf = async (chat: { id: string }) => (await (await chats.openChat(chat.id)).root.agent(BACKGROUND_CONTEXT)).thinkingLevel, glm = 'openrouter/z-ai/glm-5.4', opus = 'anthropic/claude-opus-5-6';
+  assert.deepEqual(chats.choices().find((c) => c.id === glm)?.efforts, ['low', 'high', 'max']);
+  assert.equal(await levelOf(chats.createChat('Hello', glm, undefined, 'max')), 'max');
+  assert.equal(await levelOf(chats.createChat('Hello', glm)), 'off');
+  assert.throws(() => chats.createChat('Hello', glm, undefined, 'medium'), /no such effort/);
+  assert.equal(team.editRole('builder', { model: opus, effort: 'medium' }).effort, 'medium');
+  assert.equal(team.roleOf('builder').effort, 'medium');
+  assert.equal(team.editRole('builder', { turns: 9 }).effort, 'medium');
+  assert.equal(team.editRole('builder', { model: glm }).effort, undefined);
+  assert.equal(team.editRole('builder', { effort: 'low' }).effort, 'low');
+  assert.equal(team.editRole('builder', { effort: null }).effort, undefined);
+  team.resetRole('builder');
 });
 async function finish(args: JsonObject) {
   faux.setResponses([fauxAssistantMessage([fauxToolCall('finish_step', { result: 'Done', ...args }, { id: 'call-1' })], { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('Done.')])]);
@@ -160,7 +174,7 @@ const answers = (task: string, lead: Array<AssistantMessage>, theirs: Array<Assi
 void test('a teammate opens its own sandbox, and a file from there becomes rows', async (t) => {
   process.env.DAYTONA_API_KEY = 'secret-key';
   sets.createDataset('commits', 'table', 'Commits');
-  const real = globalThis.fetch, builder = team.find((r) => r.id === 'builder')!, was = builder.model;
+  const real = globalThis.fetch, builder = team.team.find((r) => r.id === 'builder')!, was = builder.model;
   const read: Array<string> = [];
   t.mock.method(globalThis, 'fetch', async (...args: Parameters<typeof fetch>) => {
     const [to, init] = args, url = String(to);

@@ -5,6 +5,7 @@ import { useApi } from './api.ts';
 import type { Judging } from './datasets.tsx';
 import { Failed, Fold } from './bits.tsx';
 import { Icon } from './icons.tsx';
+import { Logo, LogoAt } from './logo.tsx';
 import { Link } from './main.tsx';
 
 const gradeOf = ({ name, weights = {} }: Graded, place: Place) => {
@@ -37,7 +38,7 @@ export function Scoreboard({ dataset, kind, judging }: { dataset: string; kind: 
         </div>
         <div className="table is-scores"><table>
           <thead><tr><th>Model</th><th>Success</th><th>{costName}</th><th>{timeName}</th><th>{kind === 'table' ? 'Rows' : 'Tasks'}</th>{picks && <th aria-label="Train a model of your own from it" />}</tr></thead>
-          <tbody>{places.map((p) => <tr key={p.model} className={over === p.model ? 'is-over' : ''} onPointerEnter={() => point(p.model)} onPointerLeave={() => point(null)}><td>{p.name}{shown.recommended === p.model && <span className="soft"> Recommended</span>}</td><td>{percent(p.success)}</td><td>{money(p.cost * many)}</td><td>{time(p.seconds)}</td><td>{p.cases}</td>{picks && <td>{shown.bases.includes(p.model) && <button type="button" aria-label={`Train ${p.name}`} className={shown.recommended === p.model ? 'btn is-main' : 'btn'} disabled={picks.told === pickOf(p)} onClick={() => picks.tell(pickOf(p))}>{picks.told === pickOf(p) ? 'Picked' : 'Train'}</button>}</td>}</tr>)}</tbody>
+          <tbody>{places.map((p) => <tr key={p.model} className={over === p.model ? 'is-over' : ''} onPointerEnter={() => point(p.model)} onPointerLeave={() => point(null)}><td><span className="model-of"><Logo id={p.model} />{p.name}{shown.recommended === p.model && <span className="soft">Recommended</span>}</span></td><td>{percent(p.success)}</td><td>{money(p.cost * many)}</td><td>{time(p.seconds)}</td><td>{p.cases}</td>{picks && <td>{shown.bases.includes(p.model) && <button type="button" aria-label={`Train ${p.name}`} className={shown.recommended === p.model ? 'btn is-main' : 'btn'} disabled={picks.told === pickOf(p)} onClick={() => picks.tell(pickOf(p))}>{picks.told === pickOf(p) ? 'Picked' : 'Train'}</button>}</td>}</tr>)}</tbody>
         </table></div>
         {prompts.size > 0 && <div className="folds">{[...prompts].map(([said, told]) => <Fold key={said} name={`The prompt of ${told.map((p) => p.name).join(', ')}${told[0].given ? `: ${told[0].given}` : ''}`}><pre className="code">{said}</pre></Fold>)}</div>}
         {shown.graders.length > 0 && <div className="table is-scores"><table>
@@ -64,11 +65,11 @@ interface PlotProps { name: string; places: Array<Place>; value: (place: Place) 
 function Plot({ name, places, value, write, over, point }: PlotProps) {
   const ticks = ticksTo(Math.max(...places.map(value))), end = ticks.at(-1) ?? 1;
   const x = (v: number) => LEFT + (v / end) * (W - LEFT - RIGHT), y = (share: number) => TOP + (1 - share) * (H - TOP - BOTTOM);
-  // The higher dot is named first. A name that would touch another one moves down, and is left to the pointer when there is no room.
-  const taken: Array<{ x: number; y: number; w: number }> = places.map((p) => ({ x: x(value(p)) - 6, y: y(p.success), w: 12 }));
+  // The higher model is named first. A name that would touch another one moves down, and is left to the pointer when there is no room.
+  const taken = places.map((p) => ({ x: x(value(p)) - 13, y: y(p.success), w: 26, apart: 18 }));
   const dots = places.map((p) => {
-    const cx = x(value(p)), cy = y(p.success), w = p.name.length * 6.4, left = cx + 10 + w > W;
-    const spot = [0, 14, -14, 28, -28].map((off) => ({ x: left ? cx - 10 - w : cx + 10, y: cy + off, w })).find((s) => s.y > TOP - 6 && s.y < H - BOTTOM && taken.every((t) => Math.abs(t.y - s.y) >= 13 || t.x + t.w <= s.x || s.x + s.w <= t.x));
+    const cx = x(value(p)), cy = y(p.success), w = p.name.length * 6.4, left = cx + 17 + w > W;
+    const spot = [0, 14, -14, 28, -28].map((off) => ({ x: left ? cx - 17 - w : cx + 17, y: cy + off, w, apart: 13 })).find((s) => s.y > TOP - 6 && s.y < H - BOTTOM && taken.every((t) => Math.abs(t.y - s.y) >= t.apart || t.x + t.w <= s.x || s.x + s.w <= t.x));
     if (spot) { taken.push(spot); }
     return { p, cx, cy, left, label: spot?.y ?? null };
   });
@@ -79,7 +80,7 @@ function Plot({ name, places, value, write, over, point }: PlotProps) {
         {[0, 0.25, 0.5, 0.75, 1].map((share) => <g key={share}><line x1={LEFT} x2={W - RIGHT} y1={y(share)} y2={y(share)} /><text x={LEFT - 8} y={y(share) + 4} textAnchor="end">{percent(share)}</text></g>)}
         {ticks.map((t) => <text key={t} x={x(t)} y={H - 8} textAnchor="middle">{write(t)}</text>)}
         {dots.map(({ p, cx, cy, left, label }) => <g key={p.model} className={over === null || over === p.model ? 'dot-of' : 'dot-of is-dim'} tabIndex={0} role="img" aria-label={`${p.name}: ${percent(p.success)}, ${write(value(p))}`} onPointerEnter={() => point(p.model)} onPointerLeave={() => point(null)} onFocus={() => point(p.model)} onBlur={() => point(null)}>
-          <circle className="hit" cx={cx} cy={cy} r="14" /><circle className="spot" cx={cx} cy={cy} r="5" />{label !== null && <text className="named" x={left ? cx - 10 : cx + 10} y={label + 4} textAnchor={left ? 'end' : 'start'}>{p.name}</text>}</g>)}
+          <circle className="hit" cx={cx} cy={cy} r="16" /><rect className="logo-tile" x={cx - 11} y={cy - 11} width="22" height="22" rx="5" /><LogoAt id={p.model} x={cx} y={cy} />{label !== null && <text className="named" x={left ? cx - 17 : cx + 17} y={label + 4} textAnchor={left ? 'end' : 'start'}>{p.name}</text>}</g>)}
       </svg>
       {at && <div className={at.cy < H / 2 ? 'tip is-below' : 'tip'} style={{ left: `${(at.cx / W) * 100}%`, top: `${(at.cy / H) * 100}%` }}><b>{percent(at.p.success)}, {write(value(at.p))}</b><span>{at.p.name}</span></div>}
     </figure>

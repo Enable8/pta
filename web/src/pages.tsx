@@ -6,6 +6,7 @@ import { api, useApi } from './api.ts';
 import { Failed, count, day } from './bits.tsx';
 import { Composer } from './chat.tsx';
 import { ChooseModel } from './choose-model.tsx';
+import type { Chosen } from './choose-model.tsx';
 import { Deletable } from './deletable.tsx';
 import { Sheet, Tabs, Title } from './edit.tsx';
 import { Icon } from './icons.tsx';
@@ -15,11 +16,11 @@ import { World, useWallpaper } from './wallpaper.tsx';
 
 const EXAMPLES = ['Read a customer message and say what it is about', 'Tell whether a GitHub commit is malicious', 'A cooking expert that has creative recipe ideas'];
 export function NewChat() {
-  const [model, choose] = useState<string>(), wallpaper = useWallpaper(), { data: choices } = useApi('/choices', choicesShape);
+  const [chosen, choose] = useState<Chosen>(), wallpaper = useWallpaper(), { data: choices } = useApi('/choices', choicesShape);
   const [text, set] = useState(''), own = text.trim() !== '' && !EXAMPLES.includes(text);
   const field = (hint: string) => (
-    <Composer big hint={hint} text={text} setText={set} onSend={async (t) => { const chat = await api('/chats', chatShape, { text: t, model }); go(`/chats/${chat.id}`); }}>
-      {choices && <ChooseModel all={choices} value={model} standard={choices[0]?.id} onChange={choose} />}
+    <Composer big hint={hint} text={text} setText={set} onSend={async (t) => { const chat = await api('/chats', chatShape, { text: t, ...chosen }); go(`/chats/${chat.id}`); }}>
+      {choices && <ChooseModel all={choices} value={chosen ?? { model: choices[0].id, effort: choices[0].effort }} onChange={choose} />}
     </Composer>
   );
   if (wallpaper) { return <div className="home"><World it={wallpaper} text={text} setText={set}>{field('What should yours do?')}</World></div>; }
