@@ -90,6 +90,15 @@ void test('a new agent joins the team and works, a new skill can be read, and a 
   team.resetRole(cook.id);
   assert.throws(() => team.roleOf(cook.id), /no agent/);
 });
+void test('the files a skill links to can be opened, and nothing else', () => {
+  for (const { id, body, files } of team.listSkills().skills) {
+    for (const [, path] of body.matchAll(/\]\((references\/[^)]+)\)/g)) { assert.equal(team.skillText(id, path), files.find((f) => f.path === path)?.body); }
+  }
+  const id = 'creating-harbor-tasks';
+  assert.match(team.skillText(id, 'references/example-tasks.md'), /^# /);
+  assert.throws(() => team.skillText(id, '../../package.json'), /has no file/);
+  assert.throws(() => team.skillText('pepper', 'references/example-tasks.md'), /no skill/);
+});
 void test('any skill can be deleted, also one that came, and no agent is told of it again', () => {
   const id = 'table-datasets', has = () => team.library().some((s) => s.id === id), told = () => team.instructions(team.roleOf('builder')).includes(`- ${id}:`);
   assert.ok(has() && told());

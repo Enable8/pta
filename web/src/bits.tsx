@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import Markdown from 'react-markdown';
+import type { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { JsonValue } from '../../server/shapes.ts';
 import { Icon } from './icons.tsx';
@@ -14,7 +15,7 @@ export function Odds({ odds }: { odds: Record<string, number> }) {
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 export const cell = (value: JsonValue | undefined) => (value === undefined || value === null ? '' : typeof value === 'string' ? value : JSON.stringify(value));
 export const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-export const Text = ({ children }: { children: string }) => <div className="text"><Markdown remarkPlugins={[remarkGfm]}>{children}</Markdown></div>;
+export const Text = ({ children, components }: { children: string; components?: Components }) => <div className="text"><Markdown remarkPlugins={[remarkGfm]} components={components}>{children}</Markdown></div>;
 export const Failed = ({ error }: { error: string | null }) => (error ? <p className="error" role="alert">{error}</p> : null);
 export const Back = ({ to, onClick }: { to: string; onClick: () => void }) => <button type="button" className="back" onClick={onClick}><Icon name="back" /><span>{to}</span></button>;
 
