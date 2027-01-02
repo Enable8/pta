@@ -45,7 +45,7 @@ The model hands in structured data. Code recomputes everything and trusts no num
 - **The model sees:** *"Dinner for 2. Vegetarian. No sesame, no tree nuts. At most 35 minutes, 4.20 dollars and 900 mg sodium a portion, 500 to 750 kcal, at most 10 pantry items. Use at least 300 g of cauliflower. Not like anything on the menu. Write one dish to /app/out/dish.json."*
 - **Tools** (Harbor 0.27.0 has `mcp_servers` in its task format): `recipes_search`, `recipe_get`, `pantry_search` (price, stock, tags), `nutrition_get`, `convert`, `cost`, `safety_table`, and `check_form`, which checks the form only.
 - **It hands in:** title, portions, ingredients (pantry id, quantity, unit), steps, a target temperature per risky ingredient, declared allergens, stated cost, nutrition and time.
-- **Reward: 1 only if every check passes, otherwise 0.** No part scores, no penalties (`applied-compute.md`, 2.4 and 4.2). Distance to the nearest recipe is a threshold, never maximised, or the model learns to be odd. A run that times out scores 0. Checks run in a separate container.
+- **Reward: 1 only if every check passes, otherwise 0.** No part scores, no penalties. Distance to the nearest recipe is a threshold, never maximised, or the model learns to be odd. A run that times out scores 0. Checks run in a separate container.
 
 | How a model would cheat | Defence |
 |---|---|
