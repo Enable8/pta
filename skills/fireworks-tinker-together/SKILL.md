@@ -14,11 +14,12 @@ All three teach a model a small add-on (LoRA) from a table dataset. Fireworks an
 
 ## Settings for mcp__training__rl and mcp__training__opd
 
-In every step the model answers prompts_per_step prompts, each samples times, and learns from its own answers. In rl an answer is right when it equals the answer column, so rl fits rows with one short right answer. In opd a teacher grades every token of the answer, and the answer column is not used.
+In every step the model answers prompts_per_step prompts, each samples times, and learns from its own answers. In rl an answer earns 1 when it is the one in the answer column, where case, quotes and a full stop at the end do not matter, and else 0. That fits rows with one short right answer. With graders it earns their points, from 0 to 1, which also fits free text and answers that can be partly right. In opd a teacher grades every token of the answer, and the answer column is not used.
 
 - **max_tokens**: room for the whole answer. The Inkling models always think first: even a one-word answer can take several hundred tokens. An answer that is cut off counts as wrong in rl.
 - **seq_len**: above the longest prompt and max_tokens together.
 - **samples**: 4 or more. In rl a prompt teaches nothing when all its answers are right or all are wrong, so a task the model never or always solves does not train.
+- **graders** (rl): graders that somebody tried on good and bad texts (try_graders). Practice finds every gap in a grader: what gets points without being good is what the model learns to write. So read some answers of the trained model, and do not trust the reward alone. Points that hardly differ between the answers to one prompt teach little. The answers go to whoever grades them, in every step, and PTA has to stay open.
 - **prompts_per_step**: 8.
 - **learning_rate**: 1e-4. The cookbooks of both providers take 1e-5 to 4e-5 with far more answers in a step.
 - **teacher_model** (opd): the base model itself together with a teacher_prompt. The untrained model then grades, and reads teacher_prompt in place of the system prompt. Another model as the teacher has to be of the same family. At Fireworks a free model cannot be the teacher of another model.
@@ -28,7 +29,7 @@ In every step the model answers prompts_per_step prompts, each samples times, an
 The untrained model answers every prompt samples times, all before the first step. Exact copies and answers that were cut off are left out, all other good ones are kept, and the steps are those of sft. read_training shows under answers how many were good, and how many prompts have one.
 
 - **samples**: 4, or 8 when few answers are good. **max_tokens** and **seq_len** as for rl.
-- **graders** and **threshold**: take graders that somebody tried on good and bad texts, and a threshold between the points of the two. The answers go to whoever grades them: a script in the sandbox or a model on the web, or a decision model on this Mac, and then nobody else reads them.
+- **graders** and **threshold**: take graders that somebody tried on good and bad texts, and a threshold between the points of the two. The answers go to whoever grades them: a model on the web, or on this computer a script or a decision model, and then nobody else reads them.
 - **max_steps** = good answers / batch_size x passes. How many are good is not known before: expect rows x samples x the success of the model on the benchmark, and fewer when answers are short, because then many are copies.
 - **learning_rate** and **batch_size** as for sft.
 

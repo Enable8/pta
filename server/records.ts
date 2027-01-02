@@ -10,30 +10,32 @@ import type { JsonObject, JsonValue, RecordRow } from './shapes.ts';
 import { mine } from './who.ts';
 
 /**
- * Records that agents keep lie at Daytona, on one volume for each project, as files that no agent retyped. Here is only
+ * Records that agents keep lie where the sandboxes are, on one volume for each project, as files that no agent retyped. Here is only
  * which file holds which record. The name of a file is the hash of what the server wrote, so a changed one is noticed.
  */
 const FOLDER = '/project';
 const home = (chat: string, file: string) => mine('chats', safeName(chat), file);
 const keptShape = compile(obj({ system: str(), file: str(), ids: arr(str()) })),
-  volumeShape = compile(obj({ id: str(), sandboxes: arr(str()) }));
+  /** `at`: the provider of the sandboxes. A project stays where its records are. */
+  volumeShape = compile(obj({ id: str(), at: opt(str()), sandboxes: arr(str()) }));
 const kept = (chat: string) => readJsonl(home(chat, 'kept.jsonl'), keptShape);
 const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 32);
 
-const opening = new Map<string, Promise<string>>();
+type Volume = { id: string; at: string };
+const opening = new Map<string, Promise<Volume>>();
 /** Teammates that open their sandboxes at the same time get the same volume. */
-async function volumeOf(chat: string): Promise<string> {
+async function volumeOf(chat: string): Promise<Volume> {
   const file = home(chat, 'volume.json'),
     known = readJson(file, volumeShape);
   if (known) {
-    return known.id;
+    return { id: known.id, at: known.at ?? 'daytona' };
   }
   const going =
     opening.get(file) ??
     (async () => {
-      const id = await openVolume(`pta-${chat}`);
-      writeJson(file, { id, sandboxes: [] });
-      return id;
+      const volume = await openVolume(`pta-${chat}`);
+      writeJson(file, { ...volume, sandboxes: [] });
+      return volume;
     })().finally(() => opening.delete(file));
   opening.set(file, going);
   return going;
@@ -41,19 +43,19 @@ async function volumeOf(chat: string): Promise<string> {
 /** A sandbox that has the records of the project. */
 export async function openWithRecords(chat: string): Promise<Sandbox> {
   const volume = await volumeOf(chat),
-    sandbox = await openSandbox({ volumes: [{ volume, mount_path: FOLDER }] }),
+    sandbox = await openSandbox({ ...volume, path: FOLDER }),
     file = home(chat, 'volume.json');
-  writeJson(file, { id: volume, sandboxes: [...(readJson(file, volumeShape)?.sandboxes ?? []), sandbox.id] });
+  writeJson(file, { ...volume, sandboxes: [...(readJson(file, volumeShape)?.sandboxes ?? []), sandbox.id] });
   return sandbox;
 }
-/** Before a project is deleted. Its records at Daytona go first, because afterwards nobody knows where they are. */
+/** Before a project is deleted. Its records go first, because afterwards nobody knows where they are. */
 export async function forgetRecords(chat: string): Promise<void> {
   const known = readJson(home(chat, 'volume.json'), volumeShape);
   if (!known) {
     return;
   }
-  await Promise.all(known.sandboxes.map(deleteSandbox));
-  await deleteVolume(known.id);
+  await Promise.all(known.sandboxes.map((id) => deleteSandbox(id, known.at)));
+  await deleteVolume(known.id, known.at);
 }
 
 /** `list`: where the items stand in the answer. `id`: the field that names an item. `argument`: what the call was given names it. */

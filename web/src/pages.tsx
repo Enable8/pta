@@ -271,6 +271,7 @@ function PastTraining({
             technique === 'rejection_sampling' &&
               `its own answers, ${samples} to each prompt, that ${graders ? `got at least ${threshold} from ${graders.join(', ')}` : 'equal the record'}`,
           ],
+          ['Rewarded by', technique === 'rl' && (graders ? graders.join(', ') : 'the answer in the record')],
           ['Settings', `${count(max_steps, 'step')}, batch ${batch_size}, learning rate ${learning_rate}`],
           ['Longest text', count(seq_len, 'token')],
           ['Programs', programs?.join(', ')],

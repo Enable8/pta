@@ -289,7 +289,7 @@ void test('a model at Tinker is measured like the others, and the question names
   );
   await assert.rejects(training.ask('nothing', 'Hi'), /Tinker is not connected/);
   process.env.TINKER_API_KEY = 'key-i';
-  const [result] = await scores.score(plan, async () => '');
+  const [result] = await scores.score(plan);
   assert.ok('success' in result, JSON.stringify(result));
   assert.deepEqual([result.name, result.success, result.cost], ['paid', 1, 0.012]);
   assert.deepEqual(
@@ -333,7 +333,7 @@ void test('asking at Fireworks costs money after a free training, and ends after
   saved('unkept', 1, {});
   const plan = scores.prepareScores(order('fireworks/fresh'));
   assert.match(plan.question, /It costs at most about \$0\.01 .* sends the rows to Fireworks\./);
-  const [result] = await scores.score(plan, async () => '');
+  const [result] = await scores.score(plan);
   assert.ok('success' in result, JSON.stringify(result));
   // 1000 tokens read at $0.30 and 100 written at $1 a million.
   assert.deepEqual([result.cost, readFileSync(join(DATA, 'runs/fresh/key.txt'), 'utf8').trim()], [0.0004, 'key-f']);

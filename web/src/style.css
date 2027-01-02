@@ -815,6 +815,20 @@ small {
 .connectors .add {
   z-index: 1;
 }
+.connectors .picks {
+  position: relative;
+  z-index: 1;
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-top: 4px;
+  font: var(--t-13);
+}
+.connectors .picks input {
+  margin: 0;
+  accent-color: var(--ink);
+}
 .connectors form {
   position: relative;
   z-index: 1;

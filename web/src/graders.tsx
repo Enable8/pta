@@ -254,7 +254,7 @@ function GraderForm({
             name="Script"
             area
             code
-            hint="Python. It gives a number from 0 to 1, or several by name, and runs in a sandbox at Daytona."
+            hint="JavaScript. It gives a number from 0 to 1, or several by name, and runs on this computer without internet."
             value={script}
             onChange={write}
           />
