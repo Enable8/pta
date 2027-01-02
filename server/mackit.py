@@ -1,10 +1,11 @@
 """This Mac in place of a host. hosted.py makes the calls it makes at Tinker, and mlx-lm does the work here, on the graphics chip.
 
-Only what agent_rl needs. The model answers, and says which tokens it chose and how likely each was. It learns from answers that are marked (importance_sampling).
+Only what rl and agent_rl need. The model answers, and says which tokens it chose and how likely each was. It learns from answers that are marked (importance_sampling).
 It leaves its add-on as mac.py does, so mac.py can ask the trained model.
 """
 import json
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from functools import cache
 from types import SimpleNamespace
 
@@ -12,17 +13,20 @@ import mlx.core as mx, mlx.nn as nn, mlx.optimizers as optim
 from huggingface_hub import snapshot_download
 from mlx.utils import tree_flatten, tree_map
 from mlx_lm import load
-from mlx_lm.generate import generate_step
+from mlx_lm.generate import BatchGenerator, StopSequences
 from mlx_lm.models import gated_delta
 from mlx_lm.sample_utils import make_sampler
 from mlx_lm.tuner import trainer, utils
 
 LAYERS = 16  # As in mac.py: the add-on sits on the last ones.
+TOGETHER = 8  # Answers written at once. That is faster than one by one, and still fits in the memory.
 ALPHA = 32  # What SkyRL takes to be the strength of an add-on at Tinker, so a learning rate means about the same here.
 # MLX keeps its work with the thread that began it, and the tries ask from several. So one thread does all of it, one call after the other.
 gpu = ThreadPoolExecutor(1)
 # What Tinker's package calls these. Here they only carry what they are given.
 TensorData = Datum = SamplingParams = AdamParams = SimpleNamespace
+
+draws = cache(make_sampler)  # Answers that share one are drawn in one go.
 
 class ModelInput:
     from_ints = staticmethod(list)
@@ -66,7 +70,7 @@ class Training:
     """The model with its add-on. Every call gives a future, as at Tinker."""
     def __init__(self, model, folder, rank, seed):
         mx.random.seed(seed)
-        self.model, self.folder, self.grads, self.adam = model, folder, None, None
+        self.model, self.folder, self.grads, self.adam, self.waiting = model, folder, None, None, deque()
         began = folder.parent / "start"  # As in mac.py: the add-on of the model that this training goes on from. It keeps the size it has.
         self.config = json.loads((began / "adapter_config.json").read_text()) if began.exists() else {"fine_tune_type": "lora", "num_layers": min(LAYERS, len(model.layers)), "lora_parameters": {"rank": rank, "dropout": 0.0, "scale": ALPHA / rank}}
         model.freeze()
@@ -86,18 +90,42 @@ class Training:
         return gpu.submit(lambda: self)
 
     def sample(self, prompt, num_samples, sampling_params):
-        return gpu.submit(lambda: SimpleNamespace(sequences=[self.answer(prompt, sampling_params) for _ in range(num_samples)]))
+        asked = Future()
+        self.waiting.append((prompt, num_samples, sampling_params, asked))
+        gpu.submit(self.answer)
+        return asked
 
-    def answer(self, prompt, how):
-        heat, tokens, odds = how.temperature, [], []
-        for token, logprobs in generate_step(mx.array(prompt), self.model, max_tokens=how.max_tokens, sampler=make_sampler(temp=heat)):
-            # How likely the token was in the draw that chose it.
-            drawn = logprobs.reshape(-1) / (heat or 1)
-            tokens.append(token)
-            odds.append((drawn[token] - mx.logsumexp(drawn)).item())
-            if token in how.stop:
-                break
-        return SimpleNamespace(tokens=tokens, logprobs=odds)
+    def answer(self):
+        """Answers all that were asked since the last time, several at once. Whoever asked later finds nothing left to do."""
+        asked = []
+        while self.waiting:
+            asked.append(self.waiting.popleft())
+        if not asked:
+            return
+        try:
+            writes, said = BatchGenerator(self.model, completion_batch_size=TOGETHER, prefill_batch_size=TOGETHER), {}
+            groups = []
+            for prompt, many, how, _ in asked:
+                ids = writes.insert([list(prompt) for _ in range(many)], [how.max_tokens] * many, samplers=[draws(how.temperature)] * many, stop_sequences=[StopSequences([[t] for t in how.stop])] * many)
+                groups.append([SimpleNamespace(tokens=[], logprobs=[]) for _ in ids])
+                said.update((id, (it, how.temperature or 1)) for id, it in zip(ids, groups[-1]))
+            try:
+                while some := writes.next_generated():
+                    for it in some:
+                        answer, heat = said[it.uid]
+                        # How likely the token was in the draw that chose it.
+                        drawn = it.logprobs.astype(mx.float32) / heat
+                        answer.tokens.append(it.token)
+                        answer.logprobs.append((drawn[it.token] - mx.logsumexp(drawn)).item())
+            finally:
+                writes.close()
+            mx.clear_cache()
+            for (*_, future), group in zip(asked, groups):
+                future.set_result(SimpleNamespace(sequences=group))
+        except BaseException as error:  # Otherwise whoever asked would wait for ever.
+            for *_, future in asked:
+                if not future.done():
+                    future.set_exception(error)
 
     def forward_backward(self, data, loss_fn):
         return gpu.submit(self.learn, data, loss_fn)

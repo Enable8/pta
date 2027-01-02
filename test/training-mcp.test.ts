@@ -29,7 +29,11 @@ for (const program of ['uv', 'harbor', 'docker']) {
   }
   chmodSync(join(DATA, program), 0o755);
 }
-Object.assign(process.env, { DATA_DIR: DATA, PATH: `${DATA}:${process.env.PATH}`, FIREWORKS_API_KEY: 'key-f' });
+Object.assign(process.env, {
+  DATA_DIR: DATA,
+  PATH: `${DATA}:${process.env.PATH}`,
+  FIREWORKS_API_KEY: 'key-f',
+});
 for (const name of ['GOOGLE_CLIENT_ID', 'GITHUB_CLIENT_ID']) {
   delete process.env[name];
 }
@@ -133,7 +137,8 @@ void test('each technique is a tool, and its parameters are what it needs', asyn
     ['sft', 'rl', 'opd', 'agent_rl', 'rejection_sampling', 'read_training'],
   );
   assert.deepEqual(fieldAt(named('sft'), 'properties.where.enum'), ['mac', 'prime', 'fireworks', 'together', 'tinker']);
-  assert.deepEqual(fieldAt(named('rl'), 'properties.where.enum'), ['tinker', 'fireworks']);
+  assert.deepEqual(fieldAt(named('rl'), 'properties.where.enum'), ['mac', 'tinker', 'fireworks']);
+  assert.deepEqual(fieldAt(named('opd'), 'properties.where.enum'), ['tinker', 'fireworks']);
   assert.ok(needs('sft').includes('batch_size') && !needs('rl').includes('batch_size'));
   assert.ok(
     ['prompts_per_step', 'samples', 'max_tokens'].every((p) => needs('rl').includes(p)) &&
@@ -275,8 +280,47 @@ void test('what rl and opd ask for arrives as the settings of the run', async ()
     technique: 'opd',
     teacher_model: 'Qwen/Qwen4-35B-A3B',
   });
-  assert.match((await call('rl', { ...sampled('here'), where: 'mac' })).said ?? '', /where/);
+  assert.match(
+    (await call('opd', { ...sampled('here'), where: 'mac', teacher_model: MODELS[0].id })).said ?? '',
+    /where/,
+  );
   assert.match((await call('rl', order('rows'))).said ?? '', /prompts_per_step/);
+});
+void test('rl on this Mac sends nothing away, keeps the instructions for later, and runs in the loop of hosted.py', async () => {
+  const mine = {
+      ...sampled('mine'),
+      where: 'mac',
+      base_model: 'mlx-community/gemma-4-e4b-it-4bit',
+      system_prompt: 'Say the number.',
+    },
+    file = (name: string) => readFileSync(join(DATA, 'runs/mine', name), 'utf8');
+  const asks = (await call('rl', mine)).question ?? '';
+  assert.match(
+    asks,
+    /^Train "mine" on this Mac\? It practises on 1 examples from rows, trains mlx-community\/gemma-4-e4b-it-4bit for 2 steps\. In each step it answers 4 prompts 2 times with at most 16 tokens, and learns from the answers that equal the one in the row.* costs nothing, and no record leaves this computer\. .*5\.2 GB\.$/,
+  );
+  assert.equal((await call('rl', mine)).question, asks, 'the same call asks again');
+  const used = read(anObject, JSON.parse(file('settings.json')), 'settings.json');
+  assert.deepEqual(
+    [used['where'], typeof used['revision'], used['technique'], used['samples'], used['most'], used['system']],
+    ['mac', 'string', 'rl', 2, 0, [{ role: 'system', content: 'Say the number.' }]],
+  );
+  assert.match(
+    (await call('rl', { ...mine, name: 'decides-rl', base_model: 'jaredpalmer/kev-0.8b' })).said ?? '',
+    /A decision model picks an answer and writes none/,
+  );
+  while (training.trainsHere()) {
+    await new Promise((later) => {
+      setTimeout(later, 200);
+    });
+  }
+  assert.match((await call('rl', mine, 'accept')).said ?? '', /^Started "mine" on this Mac\./);
+  while (!existsSync(join(DATA, 'runs/mine/asked.txt')) || !file('asked.txt')) {
+    await new Promise((later) => {
+      setTimeout(later, 100);
+    });
+  }
+  assert.match(file('asked.txt'), /server\/hosted\.py train /);
 });
 const good = (name: string, more: JsonObject = {}): JsonObject => ({
   ...order(name),
@@ -297,7 +341,7 @@ void test('rejection_sampling is asked for with graders or an answer column, and
   graders.saveGrader('short', {
     name: 'short',
     description: 'Short',
-    script: 'def grade(prompt, generated, row): return 1',
+    script: 'function grade(prompt, generated, row) { return 1; }',
   });
   graders.saveGrader('kind', {
     name: 'kind',
@@ -310,7 +354,7 @@ void test('rejection_sampling is asked for with graders or an answer column, and
   const asked = (await call('rejection_sampling', { ...without, ...by })).question ?? '';
   assert.match(
     asked,
-    /get at least 0\.7 of 1 from short, kind\. The training itself costs nothing and runs on this computer\..*graded by short \(code\), kind \(.+\)\. That costs at most about \$\d\.\d\d at list prices and at most \$0\.09 an hour for the sandbox on top, and sends the prompts, their rows and the answers to anthropic, Daytona\./,
+    /get at least 0\.7 of 1 from short, kind\. The training itself costs nothing and runs on this computer\..*graded by short \(code\), kind \(.+\)\. That costs at most about \$\d\.\d\d at list prices on top, and sends the prompts and the answers to anthropic\./,
   );
   assert.doesNotMatch(asked, /no record leaves/);
   assert.match(
@@ -328,13 +372,37 @@ void test('rejection_sampling is asked for with graders or an answer column, and
     /It sends 1 prompts from rows and its test rows, .* get at least 0\.7 of 1 from short, kind\. It costs nothing.* graded by short/,
   );
 });
+void test('rl takes graders in place of the answer column, and then no longer says that nothing leaves this computer', async () => {
+  const without: JsonObject = { ...sampled('points'), where: 'mac', base_model: MODELS[0].id };
+  delete without['answer_column'];
+  assert.match((await call('rl', without)).said ?? '', /Name the answer_column, or graders/);
+  assert.match((await call('rl', { ...without, graders: [] })).said ?? '', /at least one grader/);
+  const asked = (await call('rl', { ...without, graders: ['short', 'kind'] })).question ?? '';
+  assert.match(
+    asked,
+    /learns from the points that short, kind give them\. .*costs nothing by itself\. .*graded by short \(code\), kind \(.+\)\. That costs at most about \$\d\.\d\d at list prices on top, and sends the prompts and the answers to anthropic\. PTA has to stay open until the training is over\./,
+  );
+  assert.doesNotMatch(asked, /no record leaves/);
+  assert.deepEqual(training.getRun('points').settings.graders, ['short', 'kind']);
+  // A script runs on this computer.
+  assert.match(
+    (await call('rl', { ...without, name: 'stays', graders: ['short'] })).question ?? '',
+    /costs nothing, and no record leaves this computer\..*graded by short \(code\)\. That costs nothing more and sends nothing away\./,
+  );
+});
 const home = (name: string, file: string) => join(DATA, 'runs', name, file);
 const grades = (name: string) =>
   readFileSync(home(name, 'grades.jsonl'), 'utf8')
     .trim()
     .split('\n')
     .map((line) => read(anObject, JSON.parse(line), 'A grade'));
-const waits = (name: string, said: Array<string>) => {
+const shortIs = (body: string) =>
+  graders.saveGrader('short', {
+    name: 'short',
+    description: 'Changed since',
+    script: `function grade(prompt, generated, row) { ${body} }`,
+  });
+const waits = (name: string, said: Array<string>, technique: 'rejection_sampling' | 'rl' = 'rejection_sampling') => {
   training.prepare({
     name,
     where: 'fireworks',
@@ -346,7 +414,7 @@ const waits = (name: string, said: Array<string>) => {
       learning_rate: 1,
       batch_size: 1,
       seq_len: 99,
-      technique: 'rejection_sampling',
+      technique,
       samples: 1,
       max_tokens: 9,
       graders: ['short'],
@@ -364,38 +432,46 @@ const waits = (name: string, said: Array<string>) => {
   return lives;
 };
 void test('a waiting training gets a grade for each answer, by the graders the person was told of, also after a restart or a grader that fails', async () => {
-  const seen: Array<unknown> = [],
-    one = waits('graded', ['a', 'bb', 'ccc']),
-    two = waits('broken', ['a']);
+  shortIs("return prompt === 'one' && row.a === '1' ? generated.length / 4 : 0;");
+  const one = waits('graded', ['a', 'bb', 'ccc']);
+  shortIs("if (generated === 'a') throw new Error('no');");
+  const two = waits('broken', ['a']);
   try {
     writeFileSync(home('graded', 'grades.jsonl'), '{"score":1}\n');
-    graders.saveGrader('short', {
-      name: 'short',
-      description: 'Changed since',
-      script: 'def grade(prompt, generated, row): return 0',
-    });
-    await grading.gradeWaiting(async (script, texts) => {
-      if (texts.length === 1) {
-        throw new Error('It failed on row r1');
-      }
-      assert.match(script, /return 1/);
-      seen.push(...texts);
-      return JSON.stringify(texts.map((t) => ({ length: t.generated.length / 4 })));
-    });
+    shortIs('return 0;');
+    await grading.gradeWaiting();
     assert.deepEqual(
       grades('graded'),
       [{ score: 1 }, { score: 0.5 }, { score: 0.75 }],
       'the first one was graded before',
     );
-    assert.partialDeepStrictEqual(seen, [
-      { id: 'r1', prompt: 'one', generated: 'bb', row: { a: '1' } },
-      { generated: 'ccc' },
-    ]);
     assert.match(String(grades('broken')[0]['error']), /The grader short: It failed on row r1/);
   } finally {
     one.kill();
     two.kill();
   }
+});
+void test('in rl each step brings new answers, and they are graded until the training ends', async () => {
+  shortIs('return generated.length / 4;');
+  const lives = waits('steps', ['a'], 'rl'),
+    until = async (count: number) => {
+      while (!existsSync(home('steps', 'grades.jsonl')) || grades('steps').length < count) {
+        await new Promise((later) => {
+          setTimeout(later, 50);
+        });
+      }
+    };
+  const over = grading.gradeWaiting();
+  try {
+    await until(1);
+    writeFileSync(home('steps', 'answers.json'), JSON.stringify(['a', 'bb'].map((said) => ({ row: 0, said }))));
+    await until(2);
+    assert.deepEqual(grades('steps'), [{ score: 0.25 }, { score: 0.5 }]);
+  } finally {
+    lives.kill();
+  }
+  await over;
+  assert.equal(grades('steps').length, 2);
 });
 void test('agent_rl practises on Harbor tasks that passed their check, and the tasks of the benchmark are its test', async () => {
   const task = (set: string, name: string, checked = true) => {

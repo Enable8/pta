@@ -1,8 +1,8 @@
 ---
 name: Training on this Mac
-description: What training on this Mac can do, and how to choose settings for mcp__training__sft, agent_rl and rejection_sampling
+description: What training on this Mac can do, and how to choose settings for mcp__training__sft, rl, agent_rl and rejection_sampling
 ---
-Free, and the training sends nothing away. It teaches a small open model an add-on (LoRA) from a table dataset (sft), or by practice on Harbor tasks (agent_rl).
+Free, and the training sends nothing away. It teaches a small open model an add-on (LoRA) from a table dataset (sft), or by practice: on a table with one right answer in each row (rl), or on Harbor tasks (agent_rl).
 
 ## Which base model
 
@@ -40,6 +40,14 @@ Treat them as a start, not as proven.
 - For a decision model: **learning_rate** 1e-4 for Kev 0.8B and 5e-5 for Kev 4B, **batch_size** 8, 2 passes. **system_prompt** is the question about the text, such as "What is this message about?", without the list of answers: it gets that from the answer column by itself. **seq_len** has to hold the text, the question and all answers. Write the answers as words a person would understand, because the model reads them. With 100 rows or more, every tenth (at most 100) is kept out of the training, to find out how sure the model may be.
 - **seq_len**: above the longest prompt and answer together, at about 4 characters per token. A longer row stops the training, it is not cut. Keep it below 2048.
 - **system_prompt**: the best prompt you have for the untrained model. It can change the result more than the training does. The same prompt is used before and after, so the comparison is fair.
+
+## Settings for mcp__training__rl, with where "mac"
+
+The six LLMs above can practise on a table whose answer column holds the one right answer. The decision models cannot. An answer has to be that one and nothing more, so the system_prompt has to ask for the answer alone. It needs no Docker. For free text or an answer that can be partly right, graders give the reward. A script runs on this Mac, and then nothing leaves it. An LLM reads the prompts and answers elsewhere. A decision model on this Mac cannot be the grader here.
+
+- Choose the settings as the skill about Fireworks, Tinker and Together says for rl. The training loop is the same one.
+- **learning_rate**: 1e-4. The add-on is that of agent_rl below, not that of sft on this Mac, so the learning rates of sft say nothing here.
+- **max_tokens**: as short as the answer allows. The Mac writes eight answers at a time and learns from them one by one, so long answers make a step slow.
 
 ## Settings for mcp__training__agent_rl, with where "mac"
 
