@@ -170,6 +170,33 @@ export const rests = async (id: string): Promise<boolean> => {
   const chat = listChats().find((c) => c.id === id);
   return !chat || (await stateOf(chat)).state === 'rests';
 };
+/** Whether an agent is at work in a chat of theirs. One that only waits, for the person or for another agent, is not. */
+export async function atWork(): Promise<boolean> {
+  const chatting = await Promise.all(listChats().map((c) => open.get(c.id)?.catch(() => undefined)));
+  const all = chatting.map(async (chat) => {
+    const look = chat ? [chat.root.id] : [],
+      seen = new Set<ConversationId>();
+    for (const id of look) {
+      if (!chat || seen.has(id)) {
+        continue;
+      }
+      seen.add(id);
+      const live = await chat.harness.snapshot(LiveDoc, id, context),
+        calls = (live?.tools ?? []).filter((t) => t.status !== 'done');
+      if (live?.run && (!calls.length || calls.some((t) => t.status !== 'sleeping'))) {
+        return true;
+      }
+      const jobs = Object.values((await chat.harness.snapshot(JobsDoc, id, context)) ?? {});
+      look.push(
+        ...[...jobs.map((j) => j.conversation), ...calls.map((t) => numberIn(t.details, 'conversation'))].filter(
+          (c) => c !== undefined && isConversation(c),
+        ),
+      );
+    }
+    return false;
+  });
+  return (await Promise.all(all)).some(Boolean);
+}
 export async function closeAll(): Promise<void> {
   const all = [...open.values()];
   open.clear();
