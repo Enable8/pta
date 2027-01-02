@@ -14,7 +14,7 @@ How to read the marks:
 
 **This section decides how each connector may work. It is not legal advice.** It quotes the vendors' published terms as read on 2026-12-23. A customer's signed contract can say something else and then wins. Every row marked "lawyer" needs one before we ship a live connector.
 
-*2026-12-28: the statements on training for Slack, Zendesk and Gmail were removed because the owner said they are incorrect. For these three this file now says nothing on training, neither yes nor no.*
+*For Slack, Zendesk and Gmail this section says nothing on training, neither yes nor no.*
 
 Two situations must be kept apart, because most of the terms treat them differently:
 
@@ -31,7 +31,7 @@ Two situations must be kept apart, because most of the terms treat them differen
 | **Microsoft Graph** | No clause on training. **No copies or databases "except as necessary to enable an intended usage scenario"**; consent needed, and again if the use changes | An app the customer registers itself is still under these terms | Live, targeted reads. Work IQ (Microsoft's MCP server) for looking, Graph for fetching, until a lawyer has read the "migrating data" clause (12.5). Training: held until a consent naming training is recorded |
 | **Workday** | Public site terms only say the APIs may not be used without a separate agreement. **That agreement is not public, so the answer is unknown** | Customer owns its content; its contractors can be "Authorized Parties" | Live, targeted reads through the official API, after someone has read the customer's contract. **Training: held** until a basis is recorded |
 
-In every row the customer's own export stays as a second route. "Held" means: connecting, exploring and choosing records work, and the export of a training file or the freezing of a benchmark stops with a plain explanation until the rights record says who allowed that use and on what basis. A benchmark starts as `held` for Salesforce and as `unknown` for the others, Gmail aside; `unknown` stops it in the same way. The table of starting states is in `governance.md`, section 2.
+In every row the customer's own export stays as a second route. "Held" means: connecting, exploring and choosing records work, and the export of a training file or the freezing of a benchmark stops with a plain explanation until the rights record says who allowed that use and on what basis. A benchmark starts as `held` for Salesforce and as `unknown` for the others, Gmail aside; `unknown` stops it in the same way.
 
 ### Limits about volume, and limits about purpose
 
@@ -52,7 +52,7 @@ Our agents read a few records at a time to find the relevant ones. That settles 
 ### What this means for the design
 
 1. **The live route comes first, the export second.** The agent explores through the vendor's official MCP server or API (section 12) (objects, fields, counts, a few samples), proposes a scope in plain words with the count and the reason, a person approves it, and only those records are fetched. Parsers for the Slack, Zendesk and mailbox exports remain as a second route with the same record schema.
-2. **A connection has a `rights` record** (see `governance.md`): terms URL, hash of the terms text, date read, who authorised it and on what basis. **Exploring, benchmarking and training are three separate permissions**, each `allowed`, `held` or `unknown`. A use that is `held` or `unknown` keeps the record out of that benchmark version or training export, with an explanation. It does not stop connecting, exploring or reviewing.
+2. **A connection has a `rights` record**: terms URL, hash of the terms text, date read, who authorised it and on what basis. **Exploring, benchmarking and training are three separate permissions**, each `allowed`, `held` or `unknown`. A use that is `held` or `unknown` keeps the record out of that benchmark version or training export, with an explanation. It does not stop connecting, exploring or reviewing.
 3. **Consent text must say training**, name the data types, the model, where it is trained and that the model cannot simply forget. "Connect your account" is not consent to train.
 4. **One customer, one model.** Nothing learned from one customer's connector data may reach another customer. Slack, Zendesk and Salesforce all say so in their own way.
 5. **Do not hand customers a ready-made app manifest to get around the rules.** Slack names that case (below).
@@ -140,7 +140,7 @@ For the customer: "Customer Rights and Responsibilities for Use of Salesforce AP
 
 ## 2. Rules that hold for every connector
 
-1. **Store the raw response.** Save the exact bytes of each API response, hash them, and point every dataset record at that hash. See `governance.md`, provenance section.
+1. **Store the raw response.** Save the exact bytes of each API response, hash them, and point every dataset record at that hash.
 2. **Upsert by source id, never append.** Every incremental method below can return the same record twice.
 3. **A deletion in the source must reach us.** Each vendor signals deletion in a different way, and three of them (Salesforce, Gmail, Outlook) forget deletions after a while. If the sync gap is longer than that window, do a full id comparison instead of trusting the cursor.
 4. **Carry permissions with the record.** Keep who could see it (channel privacy, public or internal comment, mailbox owner, record owner). A model trained on a private record will repeat it to people who could not open it.
