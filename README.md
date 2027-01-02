@@ -93,6 +93,7 @@ The test and the examples stay apart, so a good score means the model learned th
 <img src="docs/images/agents.png" alt="The Agents page with six agents: lead, dataset builder, environment builder, researcher, reviewer and trainer." width="928" />
 
 - **Lead** talks with you, plans the work and hands it out.
+- **Scout** finds out how others trained a model for a job like yours, before anything is built.
 - **Planner** checks the data, decides what goes into a dataset, and sends out builders, each with a mission of its own.
 - **Researcher** looks through your systems and finds the records that fit.
 - **Dataset builder** turns those records into examples.

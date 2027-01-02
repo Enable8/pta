@@ -2837,6 +2837,9 @@ a.badge:hover {
 [data-who='environment'] {
   --who: var(--violet);
 }
+[data-who='scout'] {
+  --who: light-dark(#5f8f1f, #93bf4f);
+}
 [data-who='researcher'] {
   --who: var(--pink);
 }
