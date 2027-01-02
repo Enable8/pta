@@ -1,3 +1,4 @@
+import { existsSync, rmSync } from 'node:fs';
 import {
   AssistantEntry,
   LiveDoc,
@@ -10,7 +11,8 @@ import {
   ToolTask,
   hook,
 } from '@earendil-works/pi-durable';
-import type { ConversationId, ToolExecutionResult, ToolRegistration } from '@earendil-works/pi-durable';
+import type { ConversationId, TaskId, ToolExecutionResult, ToolRegistration, Tx } from '@earendil-works/pi-durable';
+import type { Message } from '@earendil-works/pi-ai';
 import { arr, bool, compile, int, map, num, obj, oneOf, opt, str, unknown, unsafe } from '@earendil-works/pi-schema';
 import { CodemodeSandbox } from '@earendil-works/pi-codemode';
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode';
@@ -42,18 +44,19 @@ import { askThere, commandOf, customTools, requestOf } from './custom.ts';
 import { codeIn, isCode, listGraders, saveGrader } from './graders.ts';
 import { resultOf, servers, toolNames } from './mcp.ts';
 import { NOT_OPEN, keepRecords, keepShape, openWithRecords, recordsOf, withKeep } from './records.ts';
-import { LEAD, instructions, library, originOfRole, roles, roster, skillText } from './team.ts';
+import { LEAD, instructions, library, originOfRole, reachedBy, roles, roster, skillText, talks } from './team.ts';
 import type { Role } from './team.ts';
 import { effortsOf, modelOf } from './models.ts';
 import { isHost, modelsAt } from './hosted.ts';
+import { downloaded, modelHere } from './mac.ts';
 import { IDS, about } from './providers.ts';
 import { candidates, prepareScores, prepareTrial, score, scoreboard, tryGraders } from './scores.ts';
 import { fileIn, isOpen, putFile, runIn } from './sandbox.ts';
 import type { Sandbox } from './sandbox.ts';
 import { ENGINE_IDS, chosen, searchWeb } from './search.ts';
-import { anObject, fieldIn, isObject, read, stringIn, question } from './shapes.ts';
+import { STOPPED, anObject, fieldIn, isObject, read, stringIn, question } from './shapes.ts';
 import type { Agent, CustomTool, JobState, JsonObject, JsonValue, ToolRow } from './shapes.ts';
-import { answersOf, file, freshPrices, priceOf } from './training.ts';
+import { answersOf, file, freshPrices, listRuns, nameOf, priceOf } from './training.ts';
 import { writeJson } from './files.ts';
 import { callTechnique, techniques } from './training-mcp.ts';
 
@@ -92,7 +95,10 @@ export const RoleDoc = defineDoc<{
 });
 
 /** The project that a conversation belongs to: the id of its chat. */
-export const ProjectDoc = defineDoc<{ chat: string | null }>({
+export const ProjectDoc = defineDoc<{
+  chat: string | null;
+  /** At the top of a chat: the agent it belongs to. */ agent?: string;
+}>({
   kind: 'groundwork.project',
   version: 1,
   scope: 'conversation',
@@ -107,7 +113,22 @@ const projectOf = (api: Api, context: Ctx): Promise<string | null> =>
 const callers = ['model'] as const;
 
 /** The work that was handed out in a conversation, by the call that handed it out. */
-export const JobsDoc = defineDoc<Record<string, { conversation: ConversationId; state: JobState }>>({
+type Handed = {
+  conversation: ConversationId;
+  state: JobState;
+  title?: string;
+  /** Messages that wait until the teammate is done with what came before. */ queued?: number;
+  /** The calls that sent one. */ sent?: Array<number>;
+};
+/** One piece of it has ended. The teammate still works while a message waits. */
+const pieceEnded = (job: Handed, state: JobState): void => {
+  if (job.queued) {
+    job.queued -= 1;
+  } else {
+    job.state = state;
+  }
+};
+export const JobsDoc = defineDoc<Record<string, Handed>>({
   kind: 'groundwork.jobs',
   version: 1,
   scope: 'conversation',
@@ -120,6 +141,13 @@ const reportOf = (agent: string, title: string, call: string, text: string) => (
   content: `A report of the teammate ${agent} on "${title}", not a message or a yes of the person:\n\n${text}`,
   entry: { kind: 'groundwork.report', data: { agent, text, call } },
 });
+/** The words of an answer. */
+const textIn = (entry: { model?: ReadonlyArray<Message> } | undefined): string => {
+  const answer = entry?.model?.[0];
+  return answer?.role === 'assistant'
+    ? answer.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('')
+    : '';
+};
 /** One piece of work of a teammate. It runs beside the lead, who stays free to talk, and its report comes as a message. */
 const Job = defineTask<{ call: string; agent: string; title: string; task: string }, { phase: 'work' }, null>({
   name: 'groundwork.job',
@@ -135,16 +163,15 @@ const Job = defineTask<{ call: string; agent: string; title: string; task: strin
       }
       // A rerun after a crash finds the same request again.
       const settled = await (
-        await theirs.submit({ type: 'input', content: task, requestId: `delegate:${runtime.taskId}` }, context)
+        await theirs.submit(
+          { type: 'input', content: task, whenBusy: 'followUp', requestId: `delegate:${runtime.taskId}` },
+          context,
+        )
       ).wait(context);
       await runtime.commit(async (tx) => {
-        const answer =
-          settled.status === 'done' && settled.type === 'input'
-            ? (await tx.entry(AssistantEntry, settled.answer))?.model?.[0]
-            : undefined;
         const said =
-          answer?.role === 'assistant'
-            ? answer.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('')
+          settled.status === 'done' && settled.type === 'input'
+            ? textIn(await tx.entry(AssistantEntry, settled.answer))
             : '';
         const text =
           said ||
@@ -156,7 +183,9 @@ const Job = defineTask<{ call: string; agent: string; title: string; task: strin
           onAbort: 'keep',
           ...reportOf(agent, title, call, text),
         });
-        (await tx.doc(JobsDoc, runtime.conversationId))[call].state = said ? 'done' : 'failed';
+        const at = (await tx.doc(JobsDoc, runtime.conversationId))[call];
+        pieceEnded(at, said ? 'done' : 'failed');
+        await endLoop(tx, at.conversation);
         return { status: 'terminal', outcome: { status: 'completed', result: null } };
       }, context);
     },
@@ -175,7 +204,7 @@ const Job = defineTask<{ call: string; agent: string; title: string; task: strin
         type: 'write',
         entry: { ...entry, model: [{ role: 'user', content, timestamp: runtime.now() }] },
       });
-      (await tx.doc(JobsDoc, runtime.conversationId))[call].state = 'failed';
+      pieceEnded((await tx.doc(JobsDoc, runtime.conversationId))[call], 'failed');
       return { status: 'terminal', outcome: { status: 'aborted' } };
     }, context);
   },
@@ -203,12 +232,10 @@ async function waitFor(role: Role, title: string, task: string, api: Api, contex
   const settled = await (
     await theirs.submit({ type: 'input', content: task, requestId: `delegate:${api.taskId}` }, context)
   ).wait(context);
-  const answer =
-    settled.status === 'done' && settled.type === 'input'
-      ? (await api.commit((tx) => tx.entry(AssistantEntry, settled.answer), context))?.model?.[0]
-      : undefined;
   const said =
-    answer?.role === 'assistant' ? answer.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('') : '';
+    settled.status === 'done' && settled.type === 'input'
+      ? textIn(await api.commit((tx) => tx.entry(AssistantEntry, settled.answer), context))
+      : '';
   return {
     ...say(
       said ||
@@ -264,7 +291,7 @@ const delegate = defineTool({
       await configure(tx, id, setup(role));
       (await tx.doc(RoleDoc, id)).agent = role.id;
       (await tx.doc(ProjectDoc, id)).chat = (await tx.doc(ProjectDoc, api.conversationId)).chat;
-      jobs[call] = { conversation: id, state: 'working' };
+      jobs[call] = { conversation: id, state: 'working', title };
       return id;
     }, context);
     return {
@@ -273,6 +300,242 @@ const delegate = defineTool({
       ),
       details: { conversation, agent, title },
     };
+  },
+});
+
+// Messages
+
+const Reply = defineSignal({ name: 'pta.reply', version: 1, schema: obj({ text: str() }) });
+/** Who waits for the answer of whom in this chat, by the call that waits. */
+type Waiting = { task: TaskId; from: ConversationId; to: ConversationId; agent: string };
+export const WaitsDoc = defineDoc<Record<string, Waiting>>({
+  kind: 'pta.waits',
+  version: 1,
+  scope: 'session',
+  initial: () => ({}),
+  checkpointWhen: () => false,
+});
+interface Talker {
+  id: ConversationId;
+  agent: string;
+  owner: ConversationId | null;
+  helps: boolean;
+}
+/** Everybody who works or worked in this chat, the newest last. The first is whom the person talks with. */
+async function talkers(api: Api, context: Ctx): Promise<Array<Talker>> {
+  const all = await api.commit(async (tx) => {
+    const found: Array<{ id: ConversationId; owner: ConversationId | null }> = [];
+    let page = await tx.scanConversations({}, 100);
+    for (;;) {
+      found.push(...page.items.map((c) => ({ id: c.id, owner: c.owner?.conversationId ?? null })));
+      if (!page.next) {
+        return found;
+      }
+      page = await tx.scanConversations({}, 100, page.next);
+    }
+  }, context);
+  return Promise.all(
+    all.map(async ({ id, owner }) => {
+      const role = await api.snapshot(RoleDoc, id, context),
+        first = owner === null ? await api.snapshot(ProjectDoc, id, context) : undefined;
+      return { id, owner, agent: role?.agent ?? first?.agent ?? LEAD.id, helps: role?.helps === true };
+    }),
+  );
+}
+/** The waits that are still on. A call that was stopped leaves its line behind. */
+async function waitsNow(tx: Tx): Promise<Array<Waiting>> {
+  const all = Object.values(await tx.doc(WaitsDoc)).map(({ task, from, to, agent }) => ({ task, from, to, agent })),
+    tasks = await Promise.all(all.map((w) => tx.task(w.task)));
+  return all.filter((_, n) => {
+    const status = tasks[n]?.state.status;
+    return status !== undefined && status !== 'terminal';
+  });
+}
+/** Whoever waits for this conversation, directly or through others. A teammate that handed out work waits for it too. */
+function waitingFor(id: ConversationId, all: ReadonlyArray<Talker>, waits: ReadonlyArray<Waiting>) {
+  const found = new Set([id]);
+  for (const it of found) {
+    for (const w of waits.filter((x) => x.to === it)) {
+      found.add(w.from);
+    }
+    const talker = all.find((t) => t.id === it);
+    if (talker?.helps && talker.owner !== null) {
+      found.add(talker.owner);
+    }
+  }
+  found.delete(id);
+  return found;
+}
+const which = (some: ReadonlyArray<string | number>) =>
+  new Error(`There are several: ${some.join(', ')}. Name one in \`conversation\`.`);
+const sendMessage = defineTool({
+  name: 'send_message',
+  callers,
+  description:
+    'Write to another agent who has work in this chat. If they wait for your answer, this is the answer, and they go on. Otherwise they get it once they are done with what they do now, in the same conversation, with all they know. A teammate waits here for the answer. The lead does not wait: the answer comes as a report. It hands out no new work: that is delegate.',
+  parameters: obj({
+    to: str({ description: 'Id of the agent' }),
+    message: str({ description: 'What they need to know, and what you need from them' }),
+    conversation: opt(num({ description: 'Only when several of that kind are there: the number of the one you mean' })),
+  }),
+  replay: 'safe',
+  async execute({ to, message, conversation }, api, context) {
+    const wait = { kind: 'sleep' as const, signals: [Reply.key('answer')] },
+      done = () =>
+        api.commit(async (tx) => {
+          const waits = await tx.doc(WaitsDoc);
+          delete waits[String(api.taskId)];
+        }, context);
+    const heard = await api.readSignal(Reply, 'answer', context);
+    if (heard?.kind === 'value') {
+      await done();
+      return say(`The answer of ${to}, not a message or a yes of the person:\n\n${heard.value.text}`);
+    }
+    const all = await talkers(api, context),
+      me = all.find((t) => t.id === api.conversationId),
+      role = roster().find((r) => r.id === me?.agent),
+      first = all.find((t) => t.owner === null);
+    if (!me || !role || !first) {
+      throw new Error('You take no part in this chat.');
+    }
+    const waits = await api.commit(waitsNow, context);
+    // A rerun after a crash goes on waiting, when what it waits for comes as a signal.
+    if (waits.some((w) => w.task === api.taskId && w.to === first.id)) {
+      return wait;
+    }
+    const answered = await api.memo<number>('answered', context),
+      again = answered === undefined ? undefined : Object.values(waits).find((w) => w.task === answered);
+    // A rerun after a crash: the answer may have arrived already.
+    if (answered !== undefined && !again) {
+      return say(`${to} has your answer and goes on.`);
+    }
+    // A question that is still in line was not read yet, so nothing can be an answer to it.
+    const read = await api.commit(
+      async (tx) =>
+        Promise.all(
+          waits.map(async (w) => (await tx.submissionByRequest(w.to, `message:${w.task}`))?.status !== 'queued'),
+        ),
+      context,
+    );
+    const named = all.filter(
+        (t) => t.agent === to && t.id !== me.id && (conversation === undefined || t.id === conversation),
+      ),
+      asking = waits.filter((w, n) => read[n] && w.to === me.id && named.some((t) => t.id === w.from));
+    // The answer to somebody who waits. Nobody has to be allowed for that.
+    if (me.id === first.id && asking.length) {
+      const from = [...new Set(asking.map((w) => w.from))];
+      if (from.length > 1) {
+        throw which(from);
+      }
+      await api.memo('answered', Number(asking[0].task), context);
+      const got = await api.commit((tx) => tx.signal(asking[0].task, Reply, 'answer', { text: message }), context);
+      if (got !== 'delivered' && got !== 'duplicate') {
+        throw new Error(`${to} does not wait any more.`);
+      }
+      const others = waits.filter((w) => w.to === me.id && w.task !== asking[0].task).map((w) => w.agent);
+      return say(
+        `${to} has your answer and goes on. What comes out is in their report.${others.length ? ` Still waiting for you: ${others.join(', ')}.` : ''}`,
+      );
+    }
+    if (!reachedBy(role).some((r) => r.id === to)) {
+      throw new Error(
+        `You cannot write to "${to}". The person decides that on the page Agents. You can write to: ${
+          reachedBy(role)
+            .map((r) => r.id)
+            .join(', ') || 'nobody'
+        }.`,
+      );
+    }
+    if (!named.length) {
+      throw new Error(`"${to}" has no work in this chat${me.id === first.id ? '. Hand it out with delegate' : ''}.`);
+    }
+
+    if (me.id === first.id) {
+      const jobs = (await api.snapshot(JobsDoc, me.id, context)) ?? {},
+        ours = Object.entries(jobs).filter(([, j]) => named.some((t) => t.id === j.conversation)),
+        [found] = ours;
+      if (!found) {
+        throw new Error(`Another teammate handed out the work of "${to}", so write to that one.`);
+      }
+      if (ours.length > 1) {
+        throw which(ours.map(([, j]) => `${j.conversation} (${j.title ?? j.state})`));
+      }
+      const [call] = found;
+      const busy = await api.commit(async (tx) => {
+        const job = (await tx.doc(JobsDoc, me.id))[call],
+          was = job.state === 'working';
+        // A rerun after a crash finds that it was sent.
+        if (job.sent?.includes(api.taskId)) {
+          return was;
+        }
+        job.sent = [...(job.sent ?? []), api.taskId];
+        job.queued = (job.queued ?? 0) + (was ? 1 : 0);
+        job.state = 'working';
+        await tx.createTask(
+          Job,
+          {
+            call,
+            agent: to,
+            title: job.title ?? 'your message',
+            task: `A message of the agent ${role.id}:\n\n${message}`,
+          },
+          { ownership: { kind: 'conversation' }, background: true },
+        );
+        return was;
+      }, context);
+      return say(
+        `${busy ? `${to} is at work and gets your message when that is done` : `${to} goes on with your message, in the same conversation`}. The answer comes into this chat as a report by itself.`,
+      );
+    }
+
+    if (to !== first.agent && named.length > 1) {
+      throw which(named.map((t) => t.id));
+    }
+    const target = to === first.agent ? first : named[0],
+      theirs = target && (await api.conversation(target.id, context));
+    if (!target || !theirs) {
+      throw new Error(`The conversation with ${to} is gone.`);
+    }
+    await api.commit(async (tx) => {
+      if (waitingFor(me.id, all, await waitsNow(tx)).has(target.id)) {
+        throw new Error(
+          `${to} already waits for you, so you would both wait for ever. Put it in your answer or report instead: ${to} gets that when you end your work.`,
+        );
+      }
+      (await tx.doc(WaitsDoc))[String(api.taskId)] = { task: api.taskId, from: me.id, to: target.id, agent: me.agent };
+      // The message and the wait are one commit, so an answer always finds somebody who waits.
+      if (target.id === first.id) {
+        await theirs.admit(tx, {
+          type: 'input',
+          whenBusy: 'followUp',
+          requestId: `message:${api.taskId}`,
+          content: `A message of the teammate ${me.agent} (conversation ${me.id}), not a message or a yes of the person. They wait until you answer with send_message:\n\n${message}`,
+          entry: { kind: 'groundwork.report', data: { agent: me.agent, text: message } },
+        });
+      }
+    }, context);
+    await api.details({ waitsFor: to }, context);
+    if (target.id === first.id) {
+      return wait;
+    }
+    // Nobody talks with a teammate, so what they say at the end of that turn is the answer.
+    const settled = await (
+      await theirs.submit(
+        {
+          type: 'input',
+          whenBusy: 'followUp',
+          requestId: `message:${api.taskId}`,
+          content: `A message of the teammate ${me.agent}, not a message or a yes of the person. They wait, and get what you say at the end as the answer:\n\n${message}`,
+        },
+        context,
+      )
+    ).wait(context);
+    const said =
+      settled.status === 'done' && settled.type === 'input'
+        ? textIn(await api.commit((tx) => tx.entry(AssistantEntry, settled.answer), context))
+        : '';
+    await done();
+    return say(said ? `The answer of ${to}:\n\n${said}` : `${to} gave no answer.`);
   },
 });
 
@@ -495,6 +758,116 @@ const readProvider = defineTool({
   },
 });
 export const Approval = defineSignal({ name: 'groundwork.approval', version: 1, schema: obj({ yes: bool() }) });
+
+/** One yes for several trainings, one after the other. Only for this Mac, where a training is free, and only for what the question named. */
+type Loop = {
+  dataset: string;
+  benchmark: string;
+  base_model: string;
+  trainings: number;
+  until: number;
+  runs: Array<string>;
+};
+export const LoopDoc = defineDoc<{ loop: Loop | null }>({
+  kind: 'pta.loop',
+  version: 1,
+  scope: 'conversation',
+  history: 'latest',
+  fork: 'initial',
+  initial: () => ({ loop: null }),
+  checkpointWhen: () => false,
+});
+/** Why no further training may start without a question. Null: one may. */
+export function loopOver({ trainings, until, runs }: Loop): string | null {
+  return listRuns().some((r) => runs.includes(r.id) && r.error === STOPPED)
+    ? 'the person stopped a training'
+    : runs.length >= trainings
+      ? 'all trainings are used'
+      : Date.now() >= until
+        ? 'the time is up'
+        : null;
+}
+/** The yes ends with the work it was given for: when its agent rests and no training is left that will wake it. */
+export async function endLoop(tx: Tx, conversation: ConversationId): Promise<void> {
+  const it = await tx.doc(LoopDoc, conversation);
+  if (it.loop && !it.loop.runs.some((id) => existsSync(file(id, 'listener.json')))) {
+    it.loop = null;
+  }
+}
+const MOST_TRAININGS = 20,
+  MOST_HOURS = 24;
+const keepImproving = defineTool({
+  name: 'keep_improving',
+  callers,
+  description: `Ask the person once for several trainings on this Mac, one after the other, when they want the model improved without being asked each time. After a yes, the training tools start without a question, as long as where is "mac" and dataset, benchmark and base_model are the ones named here. Everything else still asks: a provider, graders, another dataset. You are woken at the end of each training, and then start the next one.`,
+  parameters: obj({
+    dataset: str({ description: 'What it learns from' }),
+    benchmark: str({ description: 'What it is tested on' }),
+    base_model: str({ description: 'The open model on this Mac that the person picked' }),
+    trainings: int({ description: `How many at most, from 2 to ${MOST_TRAININGS}` }),
+    hours: num({ description: `After so many hours no new one starts. At most ${MOST_HOURS}` }),
+  }),
+  async execute({ dataset: from, benchmark, base_model, trainings, hours }, api, context) {
+    if (trainings < 2 || trainings > MOST_TRAININGS || !(hours > 0 && hours <= MOST_HOURS)) {
+      throw new Error(`Take 2 to ${MOST_TRAININGS} trainings and at most ${MOST_HOURS} hours.`);
+    }
+    for (const name of [from, benchmark]) {
+      await ready(name);
+      getDataset(name);
+    }
+    const here = modelHere(base_model),
+      { name } = here,
+      answer = await api.readSignal(Approval, 'answer', context);
+    if (!answer) {
+      await api.details(
+        {
+          question: `Keep improving ${name} on ${nameOf('mac')} without asking each time? Up to ${trainings} trainings, one after the other, that learn from ${from} and are tested on ${benchmark}. They cost nothing. No new one starts after ${hours} ${hours === 1 ? 'hour' : 'hours'}, or once you press Stop.${downloaded(here) ? '' : ` First it downloads the open model, ${here.gb} GB.`}`,
+        },
+        context,
+      );
+      return { kind: 'sleep' as const, signals: [Approval.key('answer')] };
+    }
+    if (answer.kind !== 'value' || !answer.value.yes) {
+      await api.commit(async (tx) => {
+        (await tx.doc(LoopDoc, api.conversationId)).loop = null;
+      }, context);
+      return refused('Each training asks on its own, as before.');
+    }
+    await api.commit(async (tx) => {
+      (await tx.doc(LoopDoc, api.conversationId)).loop = {
+        dataset: from,
+        benchmark,
+        base_model,
+        trainings,
+        until: Date.now() + hours * 3_600_000,
+        runs: [],
+      };
+    }, context);
+    return say('The person said yes. Start the first training now.');
+  },
+});
+/** Takes one training out of the yes for several. False: the person has to be asked. The same name again, after a crash, counts once. */
+const takeOne = (args: JsonObject, api: Api, context: Ctx): Promise<boolean> =>
+  api.commit(async (tx) => {
+    const { loop } = await tx.doc(LoopDoc, api.conversationId),
+      name = stringIn(args, 'name');
+    if (
+      !loop ||
+      name === undefined ||
+      args['where'] !== 'mac' ||
+      args['graders'] !== undefined ||
+      args['dataset'] !== loop.dataset ||
+      args['benchmark'] !== loop.benchmark ||
+      args['base_model'] !== loop.base_model ||
+      loopOver({ ...loop, runs: loop.runs.filter((id) => id !== name) }) !== null
+    ) {
+      return false;
+    }
+    if (!loop.runs.includes(name)) {
+      loop.runs.push(name);
+    }
+    return true;
+  }, context);
 /**
  * Each technique is a tool of the training MCP server (training-mcp.ts), and an agent calls it as any MCP client does.
  * The question of the server becomes the two buttons, and the answer of the person goes back with the same call.
@@ -502,19 +875,40 @@ export const Approval = defineSignal({ name: 'groundwork.approval', version: 1, 
 const trainingTools = (await techniques()).map(({ name, description, schema }): ToolRegistration => ({
   name: `mcp__training__${name}`,
   callers,
-  description: `${description}${name === 'read_training' ? '' : ' The person sees the question with two buttons.'}`,
+  description: `${description}${name === 'read_training' ? '' : ' The person sees the question with two buttons, unless they said yes to keep_improving.'}`,
   parameters: schema,
   async execute(args, api, context) {
     const answer = await api.readSignal(Approval, 'answer', context),
-      yes = answer ? answer.kind === 'value' && answer.value.yes : undefined;
-    // Before it starts, so that no end is missed (listening.ts).
-    if (yes) {
-      writeJson(file(String(given(args)['name']), 'listener.json'), {
-        chat: await projectOf(api, context),
-        conversation: api.conversationId,
-      });
+      call = async (yes: boolean | undefined) => {
+        // Before it starts, so that no end is missed (listening.ts).
+        if (yes) {
+          writeJson(file(String(given(args)['name']), 'listener.json'), {
+            chat: await projectOf(api, context),
+            conversation: api.conversationId,
+          });
+        }
+        return callTechnique(name, given(args), yes, context.abortSignal);
+      };
+    let yes = answer ? answer.kind === 'value' && answer.value.yes : undefined,
+      result = await call(yes);
+    // It is prepared and checked by now, so a mistake in the settings uses up nothing.
+    if (!answer && 'question' in result && (await takeOne(given(args), api, context))) {
+      yes = true;
+      try {
+        result = await call(yes);
+      } catch (error) {
+        // It did not start, so it is not counted, and nobody waits for its end.
+        const id = String(given(args)['name']);
+        rmSync(file(id, 'listener.json'), { force: true });
+        await api.commit(async (tx) => {
+          const { loop } = await tx.doc(LoopDoc, api.conversationId);
+          if (loop) {
+            loop.runs = loop.runs.filter((r) => r !== id);
+          }
+        }, context);
+        throw error;
+      }
     }
-    const result = await callTechnique(name, given(args), yes, context.abortSignal);
     if ('text' in result) {
       return say(
         yes
@@ -522,7 +916,7 @@ const trainingTools = (await techniques()).map(({ name, description, schema }): 
           : result.text,
       );
     }
-    if (answer) {
+    if (answer || yes) {
       return say('The training is not the one the person was asked about. Nothing was started. Call it again.');
     }
     await api.details({ question: result.question }, context);
@@ -965,6 +1359,7 @@ const all: ReadonlyArray<ToolRegistration> = [
     readTasks,
     checkTasks,
     readProvider,
+    keepImproving,
     ...trainingTools,
     webSearch,
     shell,
@@ -977,7 +1372,13 @@ const all: ReadonlyArray<ToolRegistration> = [
     askTrained,
   ].map(inTurn),
 ];
-export const Tools = defineExtension({ name: 'pta', tasks: [Job], tools: all.filter((t) => !scripts.includes(t)) });
+/** Comes with the switches under Messages on the page of an agent, so it has no switch under Tools. */
+const messages = inTurn(sendMessage);
+export const Tools = defineExtension({
+  name: 'pta',
+  tasks: [Job],
+  tools: [...all.filter((t) => !scripts.includes(t)), messages],
+});
 
 // What a person added
 
@@ -1118,9 +1519,9 @@ function toolsOf(role: Role): Array<ToolRegistration> {
   // In a file of the person a name can outlive its tool. In one of ours it is a mistake.
   const own = new Map([...all, ...mine].map((t) => [t.name, t])),
     named = roles.includes(role) ? role.tools.map(toolNamed) : role.tools.flatMap((name) => own.get(name) ?? []);
-  return [...new Set([...named, ...served.flatMap((name) => own.get(name) ?? [])])];
+  return [...new Set([...named, ...(talks(role) ? [messages] : []), ...served.flatMap((name) => own.get(name) ?? [])])];
 }
-export const isBuiltIn = (name: string): boolean => all.some((t) => t.name === name);
+export const isBuiltIn = (name: string): boolean => name === messages.name || all.some((t) => t.name === name);
 export function listTools(): Array<ToolRow> {
   const calls = tally('tool');
   return [
@@ -1158,6 +1559,7 @@ export function agentPage(role: Role): Agent {
     tools: role.tools.filter((t) => tools.has(t)),
     skills: role.skills.filter((s) => known.some((k) => k.id === s)),
     mcp: at.filter((s) => reaches(role, s.id)).map((s) => s.id),
+    messages: reachedBy(role).map((r) => r.id),
   };
 }
 export const listAgents = (): Array<Agent> => {

@@ -37,7 +37,11 @@ void test('one server at a time works on the data', () => {
 });
 void test('every agent names tools that exist', () => {
   for (const role of roles) {
-    assert.equal(setup(role).tools.length, role.tools.length);
+    // Besides them it can send messages, which the page Agents decides.
+    assert.deepEqual(
+      setup(role).tools.map((t) => t.name),
+      [...role.tools, 'send_message'],
+    );
   }
 });
 

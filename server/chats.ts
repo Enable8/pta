@@ -16,12 +16,13 @@ import type {
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import { folders, readJson, safeName, writeJson } from './files.ts';
 import { effortOf, effortsOf, modelOf, models } from './models.ts';
-import { chatShape, json, numberIn, open as more, read } from './shapes.ts';
+import { chatShape, json, numberIn, open as more, read, stringIn } from './shapes.ts';
 import type { Block, Chat, ChatInfo, Choice, Item, JobState, Live, Update } from './shapes.ts';
 import { happened } from './calls.ts';
 import { LEAD, roleOr } from './team.ts';
 import { forgetRecords } from './records.ts';
-import { Approval, Codemode, JobsDoc, ProjectDoc, Tools, callsOf, inTurn, ownTools, setup } from './tools.ts';
+import { Approval, Codemode, JobsDoc, LoopDoc, ProjectDoc, Tools, callsOf, inTurn, ownTools, setup } from './tools.ts';
+import { file, listRuns, stop as stopRun } from './training.ts';
 import { mine } from './who.ts';
 
 interface Open {
@@ -111,7 +112,7 @@ export function openChat(id: string): Promise<Open> {
     await root.configure(agentOf(chat), context);
     // Both are there from the start: a document that is not there yet cannot be watched.
     await root.commit(async (tx) => {
-      (await tx.doc(ProjectDoc, root.id)).chat = id;
+      Object.assign(await tx.doc(ProjectDoc, root.id), { chat: id, agent: roleOr(chat.agent).id });
       await tx.doc(JobsDoc, root.id);
     }, context);
     harness.resume();
@@ -139,13 +140,16 @@ async function stateOf(chat: Chat): Promise<ChatInfo> {
     const { harness, root } = await openChat(chat.id),
       live = await harness.snapshot(LiveDoc, root.id, context),
       calls = (live?.tools ?? []).filter((t) => t.status !== 'done');
-    const jobs = Object.values((await harness.snapshot(JobsDoc, root.id, context)) ?? {}).filter(
-      (j) => j.state === 'working',
-    );
+    const handedOut = Object.values((await harness.snapshot(JobsDoc, root.id, context)) ?? {}),
+      jobs = handedOut.filter((j) => j.state === 'working');
     // A teammate asks in a conversation of its own.
     const callsIn = async (conversation: ConversationId) =>
       ((await harness.snapshot(LiveDoc, conversation, context))?.tools ?? []).filter((t) => t.status !== 'done');
-    const theirs = (await Promise.all(jobs.map((j) => callsIn(j.conversation)))).flat(),
+    // Also of those who are done: the end of a training wakes them, and then they can ask and wait.
+    const theirs = (await Promise.all(handedOut.map((j) => callsIn(j.conversation)))).flat(),
+      runs = await Promise.all(
+        handedOut.map(async (j) => (await harness.snapshot(LiveDoc, j.conversation, context))?.run),
+      ),
       handed = theirs.flatMap((t) => {
         const made = t.name === 'delegate' ? numberIn(t.details, 'conversation') : undefined;
         return made !== undefined && isConversation(made) ? [made] : [];
@@ -153,9 +157,12 @@ async function stateOf(chat: Chat): Promise<ChatInfo> {
     const helpers = (await Promise.all(handed.map(callsIn))).flat();
     return {
       ...chat,
-      state: [...calls, ...theirs, ...helpers].some((t) => t.status === 'sleeping')
+      // One that waits for another agent sleeps too, but asks the person nothing.
+      state: [...calls, ...theirs, ...helpers].some(
+        (t) => t.status === 'sleeping' && stringIn(t.details, 'question') !== undefined,
+      )
         ? 'asks'
-        : live?.run || jobs.length
+        : live?.run || jobs.length || theirs.length || runs.some(Boolean)
           ? 'working'
           : 'rests',
       agents: jobs.length + handed.length,
@@ -178,9 +185,26 @@ export async function closeAll(): Promise<void> {
 export async function send(id: string, text: string, whenBusy: 'steer' | 'followUp' = 'steer'): Promise<void> {
   await (await openChat(id)).root.submit({ type: 'input', content: text, whenBusy }, context);
 }
-/** Stops the lead and everybody who works for them. */
+/** Stops the lead and everybody who works for them, and the trainings that one yes started in a row. */
 export const stop = async (id: string): Promise<void> => {
-  await (await openChat(id)).root.abort(context, { background: true });
+  const { harness, root } = await openChat(id),
+    jobs = Object.values((await harness.snapshot(JobsDoc, root.id, context)) ?? {});
+  for (const conversation of [root.id, ...jobs.map((j) => j.conversation)]) {
+    const loop = (await harness.snapshot(LoopDoc, conversation, context))?.loop;
+    if (loop) {
+      await root.commit(async (tx) => {
+        (await tx.doc(LoopDoc, conversation)).loop = null;
+      }, context);
+      for (const run of listRuns().filter((r) => loop.runs.includes(r.id))) {
+        // Nobody is woken for it: the person stopped them all.
+        rmSync(file(run.id, 'listener.json'), { force: true });
+        if (run.status === 'running') {
+          stopRun(run.id);
+        }
+      }
+    }
+  }
+  await root.abort(context, { background: true });
 };
 // Ids are plain numbers with a name in their type. Whether one exists is for the harness to say.
 const isTask = (id: number): id is TaskId => Number.isSafeInteger(id);

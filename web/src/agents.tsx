@@ -30,6 +30,7 @@ const TABS = [
   ['tools', 'Tools'],
   ['skills', 'Skills'],
   ['mcp', 'Connectors'],
+  ['messages', 'Messages'],
   ['triggers', 'Triggers'],
   ['history', 'History'],
 ] as const;
@@ -132,6 +133,8 @@ function One({ agent, tab, team }: { agent: Agent; tab: (typeof TABS)[number][0]
         <SkillSwitches agent={agent} team={team} />
       ) : tab === 'mcp' ? (
         <ServerSwitches agent={agent} team={team} />
+      ) : tab === 'messages' ? (
+        <MessageSwitches agent={agent} team={team} />
       ) : tab === 'triggers' ? (
         <Triggers agent={agent.id} />
       ) : (
@@ -284,6 +287,30 @@ function SkillSwitches({ agent, team }: { agent: Agent; team: Team }) {
             onTurn={() => team.turn(agent.id, 'skills', s.id)}
           />
         ))}
+      </div>
+    </>
+  );
+}
+function MessageSwitches({ agent, team }: { agent: Agent; team: Team }) {
+  return (
+    <>
+      <p className="soft">
+        {agent.id === 'lead'
+          ? 'Whom it can write to by itself. It can always answer.'
+          : 'Whom it can write to. It waits for the answer.'}
+      </p>
+      <div className="rows">
+        {team.agents
+          ?.filter((a) => a.id !== agent.id)
+          .map((a) => (
+            <SwitchRow
+              key={a.id}
+              name={a.name}
+              text={a.description}
+              on={agent.messages.includes(a.id)}
+              onTurn={() => team.turn(agent.id, 'messages', a.id)}
+            />
+          ))}
       </div>
     </>
   );

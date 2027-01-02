@@ -25,6 +25,7 @@ const WORDS: Record<string, [doing: string, done: string]> = {
   web_search: ['Searching the web', 'Searched the web'],
   finish_step: ['Finishing the step', 'Finished the step'],
   delegate: ['Handing over work', 'Handed over work'],
+  send_message: ['Waiting for', 'Messaged'],
   read_skill: ['Reading the skill', 'Read the skill'],
   codemode: ['Running a script', 'Ran a script'],
   list_local_datasets: ['Looking at the datasets', 'Looked at the datasets'],
@@ -39,6 +40,7 @@ const WORDS: Record<string, [doing: string, done: string]> = {
   list_models: ['Looking at the models', 'Looked at the models'],
   score_models: ['Scoring models on', 'Scored models on'],
   ask_trained_model: ['Asking', 'Asked'],
+  keep_improving: ['Asking you about several trainings on', 'Asked you about several trainings on'],
 };
 export function phrase({ name, args }: Call, done: boolean): string {
   // A tool of an MCP server (`toolNames` in server/mcp.ts).
@@ -47,7 +49,7 @@ export function phrase({ name, args }: Call, done: boolean): string {
     return `${done ? 'Looked' : 'Looking'} at the training ${String(args['run'] ?? '')}`;
   }
   if (server === 'training') {
-    return `${done ? 'Asked' : 'Asking'} you about the training ${String(args['name'] ?? '')}`;
+    return `${done ? 'Set up' : 'Setting up'} the training ${String(args['name'] ?? '')}`;
   }
   if (tool !== undefined) {
     return `${done ? 'Used' : 'Using'} ${tool} at ${SYSTEMS[server] ?? server}`;
@@ -57,7 +59,7 @@ export function phrase({ name, args }: Call, done: boolean): string {
     const command = String(args['command'] ?? '').split('\n')[0];
     return `${word} ${command.length > 80 ? `${command.slice(0, 80)}…` : command}`;
   }
-  const about = args['step'] ?? args['task'] ?? args['dataset'] ?? args['name'] ?? args['skill'];
+  const about = args['step'] ?? args['task'] ?? args['dataset'] ?? args['name'] ?? args['skill'] ?? args['to'];
   return `${word}${typeof about === 'string' && name !== 'delegate' ? ` ${about}` : ''}`;
 }
 export const resultsOf = (items: Array<Item>) =>

@@ -109,6 +109,7 @@ const agent = obj(
     tools: arr(str()),
     skills: arr(str()),
     mcp: arr(str()),
+    /** The agents it can send a message, by id. */ messages: arr(str()),
     turns: num(),
     origin,
   },
@@ -127,6 +128,7 @@ const agentEdit = obj({
   tools: opt(arr(str())),
   skills: opt(arr(str())),
   mcp: opt(arr(str())),
+  messages: opt(arr(str())),
   turns: opt(num()),
 });
 export type AgentEdit = Static<typeof agentEdit>;

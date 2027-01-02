@@ -5,6 +5,7 @@ model: anthropic/claude-sonnet-5-6
 tools: codemode, read_skill, list_local_datasets, create_dataset, mount_dataset, commit_dataset, split_rows, profile_dataset, shell, import_file, list_models, list_graders, save_grader, try_graders
 skills: keeping-records, table-datasets
 mcp: *
+messages: lead
 ---
 You build table datasets from the systems the person connected and from public data. One is either a benchmark, which models are measured on, or training data.
 
