@@ -560,7 +560,7 @@ export interface TaskOrder {
 }
 export interface Order extends TaskOrder {
   prompt_column: string;
-  /** Only a rejection sampling with graders can do without. */ answer_column?: string | undefined;
+  /** Only rl and rejection sampling with graders can do without. */ answer_column?: string | undefined;
   system_prompt?: string | undefined;
 }
 /** The finished model that a training goes on from. Only its weights are taken over, and it stays as it is. */
@@ -856,16 +856,18 @@ gpus_per_node = 1
   return examples.length;
 }
 
-/** The question to the person before anything starts. `grading`: what the graders of the answers do and cost (grading.ts). */
-export async function question(id: string, grading = ''): Promise<string> {
+/** The model learns from what it does itself, in the loop of hosted.py, also on this Mac. */
+const practises = ({ settings: { technique } }: Run): boolean => technique === 'rl' || technique === 'agent_rl';
+/** The question to the person before anything starts. `grading`: what the graders of the answers do and cost, `away`: whether that sends something elsewhere (grading.ts). */
+export async function question(id: string, grading = '', away = false): Promise<string> {
   const it = getRun(id);
   const { technique, samples = 0, max_tokens = 0, max_steps, batch_size } = it.settings,
     picks = technique === 'rejection_sampling',
     tasks = tasksIn(id),
     here = it.where === 'mac';
   // A rejection sampling learns from answers of its own, and each may get as long as allowed: 4 characters a token.
-  if (here && !tasks) {
-    return `Train "${id}" on this Mac? It ${it.continues ? `goes on from "${it.continues.run}", which was trained from` : 'teaches'} ${it.base_model}, ${it.continues ? 'and learns' : 'which learns'} from ${it.examples} ${picks ? 'prompts' : 'examples'} from ${it.dataset}${picks ? picking(it.settings) : ''}${tested(testAt(id, it.settings))}. ${macQuestion(it.base_model, readFileSync(file(id, 'dataset/train.jsonl'), 'utf8').length + it.examples * (readJson(file(id, 'settings.json'), answersShape)?.answers ?? []).join('').length + (picks ? it.examples * max_tokens * 4 : 0), (max_steps * batch_size) / it.examples, picks ? it.examples * samples * max_tokens : 0, grading !== '')}${grading}`;
+  if (here && !practises(it)) {
+    return `Train "${id}" on this Mac? It ${it.continues ? `goes on from "${it.continues.run}", which was trained from` : 'teaches'} ${it.base_model}, ${it.continues ? 'and learns' : 'which learns'} from ${it.examples} ${picks ? 'prompts' : 'examples'} from ${it.dataset}${picks ? picking(it.settings) : ''}${tested(testAt(id, it.settings))}. ${macQuestion(it.base_model, readFileSync(file(id, 'dataset/train.jsonl'), 'utf8').length + it.examples * (readJson(file(id, 'settings.json'), answersShape)?.answers ?? []).join('').length + (picks ? it.examples * max_tokens * 4 : 0), (max_steps * batch_size) / it.examples, picks ? it.examples * samples * max_tokens : 0, away)}${grading}`;
   }
   if (it.where !== 'prime') {
     const todo = await planOf(it),
@@ -875,7 +877,15 @@ export async function question(id: string, grading = ''): Promise<string> {
     writeJson(
       file(id, 'settings.json'),
       here
-        ? { ...todo, ...settingsOf(it.base_model), system: [] }
+        ? {
+            ...todo,
+            ...settingsOf(it.base_model),
+            system: tasks
+              ? []
+              : (readJsonl(file(id, 'dataset/train.jsonl'), exampleShape)[0]?.messages ?? []).filter(
+                  (m) => m.role === 'system',
+                ),
+          }
         : {
             ...todo,
             ...(from
@@ -891,16 +901,16 @@ export async function question(id: string, grading = ''): Promise<string> {
     );
     const sends = tasks
       ? `runs ${some(tasks.train.length)} from ${it.dataset}${tasks.test.length ? ` and ${some(tasks.test.length, 'test ')}` : ''} in Docker on this computer${here ? '' : `, sends their instructions and what their commands print to ${nameOf(it.where)}`}`
-      : `sends ${it.examples} ${picks ? 'prompts' : 'examples'} from ${it.dataset}${it.where === 'together' ? '' : ' and its test rows'}`;
-    return `${here ? `Train "${id}" on this Mac` : `Start training "${id}" at ${nameOf(it.where)}`}? It ${sends}, ${hostedQuestion(it.where, todo, it.continues?.run)}${grading}${base && !downloaded(base) ? ` First it downloads the open model, ${base.gb} GB.` : ''}`;
+      : `${here ? 'practises on' : 'sends'} ${it.examples} ${picks ? 'prompts' : 'examples'} from ${it.dataset}${here || it.where === 'together' ? '' : ' and its test rows'}`;
+    return `${here ? `Train "${id}" on this Mac` : `Start training "${id}" at ${nameOf(it.where)}`}? It ${sends}, ${hostedQuestion(it.where, todo, it.continues?.run, away)}${grading}${base && !downloaded(base) ? ` First it downloads the open model, ${base.gb} GB.` : ''}`;
   }
   return `Start training "${id}" at Prime Intellect? It uploads ${it.examples} examples from ${it.dataset}, trains ${it.base_model} for ${it.settings.max_steps} steps and costs ${await price()}.`;
 }
 async function planOf(it: Run) {
   const { where } = it,
     tasks = tasksIn(it.id);
-  // On this Mac only practice on tasks goes this way.
-  if (where === 'prime' || (where === 'mac' && !tasks)) {
+  // On this Mac only practice goes this way.
+  if (where === 'prime' || (where === 'mac' && !practises(it))) {
     throw new Error('This training needs no such plan.');
   }
   const gone = missingThere();
@@ -949,7 +959,7 @@ export async function start(id: string): Promise<Run> {
     if (trainsHere()) {
       throw new Error('Another model is training on this Mac now. One at a time.');
     }
-    return save({ ...it, status: 'running', provider_run: String(startMac(file(id, ''), Boolean(tasksIn(id)))) });
+    return save({ ...it, status: 'running', provider_run: String(startMac(file(id, ''), practises(it))) });
   }
   if (it.where !== 'prime') {
     return save({

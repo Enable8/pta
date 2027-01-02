@@ -63,7 +63,17 @@ export function Connectors({ id, second }: { id: string | undefined; second: str
                 <h2>{name}</h2>
                 <ul className="connectors">
                   {keyed[it].data.map((p) => (
-                    <KeyRow key={p.id} it={p} part={it} reload={keyed[it].reload} />
+                    <KeyRow
+                      key={p.id}
+                      it={p}
+                      part={it}
+                      reload={keyed[it].reload}
+                      picks={
+                        it === 'sandboxes' &&
+                        (keyed[it].data?.filter((s) => s.connected).length ?? 0) > 1 &&
+                        p.connected !== null
+                      }
+                    />
                   ))}
                 </ul>
               </section>
@@ -115,7 +125,17 @@ export function Connectors({ id, second }: { id: string | undefined; second: str
 
 const KeyLogo = ({ it }: { it: SearchProvider }) => <img src={`/logos/${it.logo}`} alt="" />;
 /** One that needs only a key. A key from the environment is not ours to forget. */
-function KeyRow({ it, part, reload }: { it: SearchProvider; part: (typeof KEYED)[number][0]; reload: () => void }) {
+function KeyRow({
+  it,
+  part,
+  reload,
+  picks,
+}: {
+  it: SearchProvider;
+  part: (typeof KEYED)[number][0];
+  reload: () => void;
+  /** There are several, and the person says which one is used. */ picks: boolean;
+}) {
   const [open, show] = useState(false),
     [key, type] = useState(''),
     { busy, error, act } = useAct(),
@@ -125,6 +145,11 @@ function KeyRow({ it, part, reload }: { it: SearchProvider; part: (typeof KEYED)
     if (it.connected) {
       void act(async () => {
         await send(`/${part}/${it.id}`, undefined, 'DELETE');
+        reload();
+      });
+    } else if (it.here) {
+      void act(async () => {
+        await send(`/${part}/${it.id}`, {});
         reload();
       });
     } else {
@@ -142,6 +167,23 @@ function KeyRow({ it, part, reload }: { it: SearchProvider; part: (typeof KEYED)
         </b>
         <p>{it.about}</p>
         <p className="is-price">{it.price}</p>
+        {picks && (
+          <label className="picks">
+            <input
+              type="radio"
+              name={part}
+              checked={it.used === true}
+              disabled={busy}
+              onChange={() =>
+                void act(async () => {
+                  await send(`/${part}/${it.id}/use`, {});
+                  reload();
+                })
+              }
+            />
+            Use for new projects
+          </label>
+        )}
         {open && !it.connected && (
           <form
             onSubmit={(e) => {

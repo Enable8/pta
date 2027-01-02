@@ -49,7 +49,8 @@ export function tally(by: 'tool' | 'skill'): Map<string, Tally> {
   return found;
 }
 
-export const SANDBOX = 'sandboxes/daytona',
+/** The sandbox of everything from before there was a choice. */
+export const SANDBOX = 'daytona',
   IN_SANDBOX: ReadonlyArray<string> = ['shell', 'mount_dataset', 'commit_dataset', 'import_file'];
 /** Where a call went, and the name of the tool there. The name of a tool of a system says it, and lines from before `on` have only the name. */
 function placeOf({ tool, on, refused }: Call): { place: string | undefined; tool: string } {
@@ -58,7 +59,7 @@ function placeOf({ tool, on, refused }: Call): { place: string | undefined; tool
     place: refused
       ? undefined
       : system === undefined
-        ? (on ?? (IN_SANDBOX.includes(tool) ? SANDBOX : undefined))
+        ? (on ?? (IN_SANDBOX.includes(tool) ? `sandboxes/${SANDBOX}` : undefined))
         : `mcp/${system}`,
     tool: name ?? tool,
   };
