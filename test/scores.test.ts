@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { ClassifierApi, ClassifierContext, ClassifierModel, Context } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai/providers/faux';
-import type { RunCode } from '../server/graders.ts';
 
 const DATA = mkdtempSync(join(tmpdir(), 'pta-'));
 process.env.DATA_DIR = DATA;
@@ -96,7 +94,7 @@ void test('a score counts only the test rows, belongs to a version, and is not a
   assert.throws(() => scores.prepareScores({ ...order, models: ['faux/other'] }), /cannot be measured/);
   assert.ok(!existsSync(sets.scoresFile('asked')));
   faux.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage([fauxText('"yes."')])));
-  await scores.score(plan, runCode);
+  await scores.score(plan);
   const before = sets.datasetVersions('asked').length;
   commit('asked', without('asked', 'r8'), 'Removed 1 row');
   const { newest, versions } = scores.scoreboard('asked');
@@ -114,7 +112,7 @@ void test('a model that breaks leaves no score', async () => {
     answer_column: 'a',
   });
   faux.setResponses([]);
-  const [result] = await scores.score(plan, runCode);
+  const [result] = await scores.score(plan);
   assert.ok('failed' in result);
   assert.equal(scores.scoreboard('asked').versions.length, 1);
 });
@@ -164,7 +162,6 @@ void test('a decision model picks one of the answers, and is told what they mean
       prompt_column: 'q',
       answer_column: 'a',
     }),
-    runCode,
   );
   assert.ok('success' in result, JSON.stringify(result));
   assert.deepEqual([result.name, result.success, result.cost], ['Picker', 0.5, 0.001]);
@@ -178,17 +175,6 @@ void test('a decision model picks one of the answers, and is told what they mean
   );
   models.setProvider(faux.provider);
 });
-/** In the app this runs at Daytona. */
-const runCode: RunCode = async (script, texts) => {
-  const at = join(DATA, 'code');
-  writeFileSync(`${at}.py`, script);
-  writeFileSync(`${at}.json`, JSON.stringify(texts));
-  execFileSync('python3', ['-', `${at}.py`, `${at}.json`, `${at}.out`], {
-    input: graders.RUNNER,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-  return readFileSync(`${at}.out`, 'utf8');
-};
 const decision = (id: string): ClassifierModel<ClassifierApi> => ({
   type: 'classifier',
   id,
@@ -292,7 +278,7 @@ void test('a grader says how good a free text is, and is made, changed and remov
     );
   };
   write();
-  const [result] = await scores.score(plan, runCode);
+  const [result] = await scores.score(plan);
   assert.ok('success' in result, JSON.stringify(result));
   assert.deepEqual(
     [result.success, result.answers, result.examples?.length],
@@ -331,7 +317,7 @@ void test('a grader says how good a free text is, and is made, changed and remov
   // Grades of a changed grader cannot be compared with the old ones. Another description changes no grade.
   graders.saveGrader('fair', { ...fair, description: 'Other words' });
   write();
-  await scores.score(scores.prepareScores(order), runCode);
+  await scores.score(scores.prepareScores(order));
   assert.deepEqual(
     scores.scoreboard('mails').versions.map((v) => [v.places.length, v.graders.map((g) => [g.name, g.model])]),
     [[1, [['fair', 'jev']]]],
@@ -339,7 +325,7 @@ void test('a grader says how good a free text is, and is made, changed and remov
   const { style: _, ...fewer } = fair.questions;
   graders.saveGrader('fair', { ...fair, questions: fewer });
   write();
-  await scores.score(scores.prepareScores(order), runCode);
+  await scores.score(scores.prepareScores(order));
   assert.deepEqual(
     scores.scoreboard('mails').versions.map((v) => [v.places.length, Object.keys(v.places[0].answers?.['fair'] ?? {})]),
     [[1, ['length', 'language']]],
@@ -352,16 +338,21 @@ const says = (style: string, length: number | string, language: string) =>
   `Here: ${JSON.stringify({ style: { why: 'It says hey', answer: style }, length: { why: '', answer: length }, language: { why: '', answer: language } })}`;
 void test('code and an LLM grade too, together, and a broken script costs nothing', async () => {
   const script =
-      'def grade(prompt, generated, row):\n    return {"short": len(generated) < 10, "row": row["q"] == prompt}\n',
+      'function grade(prompt, generated, row) {\n  return { short: generated.length < 10, row: row.q === prompt };\n}\n',
     order = { dataset: 'mails', models: ['faux/faux-1'], prompt_column: 'q', graders: ['code', 'claude'] };
   assert.throws(
-    () => graders.saveGrader('code', { name: 'code', description: '', script: 'print(1)' }),
+    () =>
+      graders.saveGrader('code', {
+        name: 'code',
+        description: '',
+        script: 'def grade(prompt, generated, row): return 1',
+      }),
     /function grade/,
   );
   graders.saveGrader('code', { name: 'code', description: '', script });
   graders.saveGrader('claude', { ...fair, name: 'claude', model: 'faux/faux-1' });
   const plan = scores.prepareScores(order);
-  assert.match(plan.question, /Graded by code \(code\), claude \(.*\)\..* to faux, Daytona\./);
+  assert.match(plan.question, /Graded by code \(code\), claude \(.*\)\..* to faux\./);
   // Two texts, then the grades. The first grade comes in a wrong form, so it is asked again.
   let asks = 0;
   faux.setResponses(
@@ -382,7 +373,7 @@ void test('code and an LLM grade too, together, and a broken script costs nothin
       ]);
     }),
   );
-  const [result] = await scores.score(plan, runCode);
+  const [result] = await scores.score(plan);
   assert.ok('success' in result, JSON.stringify(result));
   assert.deepEqual(result.answers, {
     code: { short: 0.5, row: 1 },
@@ -408,26 +399,32 @@ void test('code and an LLM grade too, together, and a broken script costs nothin
     [2, { style: 5, length: 1, language: 1 }],
   );
   assert.deepEqual([scores.gradedBy('mails'), scores.gradedBy('work')], [['code', 'claude'], null]);
-  assert.match(scores.prepareScores({ ...order, graders: ['code'] }).question, /to faux, Daytona/);
+  assert.match(
+    scores.prepareScores({ ...order, graders: ['code'] }).question,
+    /Graded by code \(code\)\..* to faux\.$/,
+  );
   for (const [broken, says_] of [
-    ['raise ValueError("no")', /row r1/],
+    ['throw new Error("no")', /row r1\. Error: no/],
+    ['return fetch("https://example.com")', /row r1\. ReferenceError: .*fetch/],
+    ['return process.env', /row r1\. ReferenceError: .*process/],
+    ['return Number.NaN', /What it gave/],
     ['return 7', /from 0 to 1/],
     ['return {}', /from 0 to 1/],
   ] as const) {
     graders.saveGrader('code', {
       name: 'code',
       description: '',
-      script: `def grade(prompt, generated, row):\n    ${broken}\n`,
+      script: `function grade(prompt, generated, row) {\n  ${broken};\n}`,
     });
     faux.setResponses([]);
-    await assert.rejects(scores.score(scores.prepareScores(order), runCode), says_);
+    await assert.rejects(scores.score(scores.prepareScores(order)), says_);
   }
 });
 void test('a grader is tried on texts whose quality is known', async () => {
   graders.saveGrader('code', {
     name: 'code',
     description: '',
-    script: 'def grade(prompt, generated, row):\n    return row["a"] == generated\n',
+    script: 'function grade(prompt, generated, row) {\n  return row.a === generated;\n}',
   });
   const order = {
     graders: ['code'],
@@ -447,7 +444,7 @@ void test('a grader is tried on texts whose quality is known', async () => {
     ],
   );
   assert.deepEqual(
-    (await scores.tryGraders(trial, runCode)).map((by) => by['code'][0].answers),
+    (await scores.tryGraders(trial)).map((by) => by['code'][0].answers),
     [{ points: 1 }, { points: 0 }, { points: 0 }],
   );
   assert.match(
@@ -470,10 +467,7 @@ void test('a grader is tried on texts whose quality is known', async () => {
         ]),
     ),
   );
-  const twice = await scores.tryGraders(
-    scores.prepareTrial({ ...order, graders: ['code', 'claude'], times: 2 }),
-    runCode,
-  );
+  const twice = await scores.tryGraders(scores.prepareTrial({ ...order, graders: ['code', 'claude'], times: 2 }));
   assert.deepEqual(
     twice.map((by) => [by['code'].length, by['claude'].map((g) => g.answers['style'])]),
     [
@@ -501,7 +495,7 @@ void test('a deleted dataset is gone, and a score that comes later does not brin
   });
   faux.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage([fauxText('Yes')])));
   sets.deleteDataset('asked');
-  const [result] = await scores.score(plan, runCode);
+  const [result] = await scores.score(plan);
   assert.ok('failed' in result);
   assert.match(result.failed, /no dataset "asked"/);
   assert.ok(!existsSync(join(DATA, 'datasets/asked')));

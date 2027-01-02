@@ -1,8 +1,32 @@
-"""Rejection sampling, for mac.py and hosted.py alike: which of the answers that the model wrote to the training prompts it learns from."""
-import json, sys, time
+"""What the model's own answers to the training prompts are worth, for mac.py and hosted.py alike: which ones a rejection sampling learns from, and the reward of each in rl."""
+import json, re, sys, time
 
 
-def graded(folder, put, said):
+def plain(text):
+    """As plain in datasets.ts, which counts the right answers of a test: case, quotes and a full stop at the end do not matter."""
+    return re.sub(r"""^["'`*\s]+|["'`*.\s]+$""", "", text.strip().lower())
+
+class Rewards:
+    """The reward of every answer in rl. Without graders it is 1 for the answer in the row and else 0, with graders their points.
+    None stands for an answer that no grader could judge. With graders an answer that is empty or was cut off gets 0, and they are not asked."""
+    def __init__(self, folder, put, settings):
+        self.folder, self.put, self.graders, self.told = folder, put, settings.get("graders"), []
+
+    def of(self, rights, answers):
+        """`answers` has for each its row, its text, and whether the model came to its end."""
+        if not self.graders:
+            return [float(plain(text) == plain(rights[row])) for row, text, _ in answers]
+        # The same answer to the same prompt is graded once in a step.
+        new = list(dict.fromkeys((row, text) for row, text, ended in answers if ended and text))
+        if not new:
+            return [0.0] * len(answers)
+        before = len(self.told)
+        self.told += [{"row": row, "said": text} for row, text in new]
+        points = dict(zip(new, graded(self.folder, self.put, self.told, False)[before:]))
+        return [points[row, text] if ended and text else 0.0 for row, text, ended in answers]
+
+
+def graded(folder, put, said, tells=True):
     """PTA asks the graders, because the logins are there (grading.ts). It finds the answers in answers.json and adds a line to grades.jsonl for each.
     When it is closed meanwhile, this waits until it is back. None stands for an answer that no grader could judge."""
     put("answers.json", said)
@@ -15,7 +39,8 @@ def graded(folder, put, said):
             sys.exit(f"The answers could not be graded: {' '.join(broken.split())}")
         if len(got) != before:  # Every write is news to whoever follows the training.
             before = len(got)
-            put("progress.json", {"step": 0, "phase": "grading", "done": before, "of": len(said)})
+            if tells:
+                put("progress.json", {"step": 0, "phase": "grading", "done": before, "of": len(said)})
         if before >= len(said):
             return [it["score"] for it in got]
         time.sleep(1)

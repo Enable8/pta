@@ -8,14 +8,14 @@
 Fireworks and Tinker lend the GPUs, and the training loop runs here: sft on the rows' answers, or rl and opd on answers the model writes itself.
 rejection_sampling lets the untrained model answer every prompt several times, keeps the good answers (kept.py), and goes on with them as sft does.
 agent_rl has tasks.json in place of the rows: the model works on Harbor tasks in Docker on this computer, and learns from the tries that went better.
-agent_rl also trains a model of this Mac (`where` is mac). Then mackit.py stands in for the host, and nothing leaves this computer.
+rl and agent_rl also train a model of this Mac (`where` is mac). Then mackit.py stands in for the host, and nothing leaves this computer.
 Together takes the whole job, so a second start only goes on watching it.
 """
 import json, math, os, random, signal, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from kept import chosen
+from kept import Rewards, chosen
 
 mode, folder = sys.argv[1], Path(sys.argv[2])
 settings = json.loads((folder / "settings.json").read_text())
@@ -254,6 +254,7 @@ def loop():
         pad, whole = [0.0] * (len(prompt) - 1), prompt + tokens
         return kit.Datum(model_input=kit.ModelInput.from_ints(whole[:-1]), loss_fn_inputs={"target_tokens": tensor(whole[1:], "int64"), "logprobs": tensor(pad + logprobs, "float32"), "advantages": tensor(pad + marks, "float32")})
 
+    rewarded = Rewards(folder, put, settings)
     desk, key = {"turns": {}}, os.urandom(16).hex()
 
     class Door(BaseHTTPRequestHandler):
@@ -334,7 +335,7 @@ def loop():
         return got
 
     def attempts(some, model, label):
-        """The model answers each prompt several times. In rl an answer counts by how much better it did than the others to the same prompt.
+        """The model answers each prompt several times. In rl an answer counts by how much better it did than the others to the same prompt, by the answer in the row or by graders (kept.py).
         In opd each token counts by how much likelier the teacher finds it than the model did. In agent_rl a try at a task counts as an answer in rl does."""
         if tasks:
             groups = tries([data[n] for n in some], model, many, settings.get("temperature", 1.0), label).values()
@@ -345,15 +346,21 @@ def loop():
         how = kit.SamplingParams(max_tokens=room, temperature=settings.get("temperature", 1.0), stop=renderer.get_stop_sequences())
         asked = [model.sample(prompt=kit.ModelInput.from_ints(data[n][0]), num_samples=many, sampling_params=how) for n in some]
         made, rewards, gap, count, lengths, groups = [], [], 0.0, 0, [], []
-        for n, answer in zip(some, asked):
-            prompt, right, lesson = data[n]
-            group = [(list(a.tokens), list(a.logprobs)) for a in answer.result().sequences]
+        wrote = [[(list(a.tokens), list(a.logprobs)) for a in answer.result().sequences] for answer in asked]
+        if technique == "rl":
+            points = iter(rewarded.of([row[1] for row in data], [(n, read(tokens), len(tokens) < room) for n, group in zip(some, wrote) for tokens, _ in group]))
+        for n, group in zip(some, wrote):
+            prompt, _, lesson = data[n]
             lengths += [len(tokens) for tokens, _ in group]
             if technique == "rl":
-                got = [float(read(tokens) == right) for tokens, _ in group]
+                both = [(answer, point) for answer, point in zip(group, points) if point is not None]
+                if not both:  # No grader could judge any of them.
+                    continue
+                group, got = zip(*both)
                 rewards += got
                 groups.append(sum(got) / len(got))
-                marks = [[g - sum(got) / len(got)] * len(tokens) for g, (tokens, _) in zip(got, group)]
+                # With points between 0 and 1 the same ones can differ from their own mean by a rounding error, and that teaches nothing.
+                marks = [[g - groups[-1] if len(set(got)) > 1 else 0.0] * len(tokens) for g, (tokens, _) in zip(got, group)]
             else:
                 graded = [teacher.compute_logprobs(kit.ModelInput.from_ints(lesson + tokens)) for tokens, _ in group]
                 marks = [[t - s for t, s in zip(g.result()[len(lesson):], logprobs)] for g, (_, logprobs) in zip(graded, group)]

@@ -374,8 +374,8 @@ function ToolForm({
           }
           hint={
             it.kind === 'command'
-              ? '{name} stands for a parameter. It runs in the agent’s sandbox at Daytona, not on this computer.'
-              : 'Parameters come as JSON in sys.argv[1]. It runs in the agent’s sandbox at Daytona, not on this computer.'
+              ? '{name} stands for a parameter. It runs in the agent’s sandbox, closed off from this computer.'
+              : 'Parameters come as JSON in sys.argv[1]. It runs in the agent’s sandbox, closed off from this computer.'
           }
           value={it.text}
           onChange={(text) => set({ text })}

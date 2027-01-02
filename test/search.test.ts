@@ -77,6 +77,6 @@ void test('the key of Daytona is checked where every account can ask, not in the
     async (url: string) => new Response('{}', { status: url.endsWith('/api-keys/current') ? 200 : 410 }),
   );
   await connectSandbox('daytona', 'secret');
-  assert.equal(listSandboxes()[0].connected, 'key');
+  assert.equal(listSandboxes().find((s) => s.id === 'daytona')?.connected, 'key');
   disconnectSandbox('daytona');
 });

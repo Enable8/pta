@@ -1,12 +1,11 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { CodemodeSandbox } from '@earendil-works/pi-codemode';
 import type { ClassifierAnswer, ClassifierApi, ClassifierModel, ClassifierQuestion } from '@earendil-works/pi-ai';
 import { arr, bool, compile, map, num, union } from '@earendil-works/pi-schema';
 import { readJson, safeName, writeJson } from './files.ts';
 import { MODELS, downloaded, missing, odds, oddsIn } from './mac.ts';
 import type { Asked } from './mac.ts';
 import { complete, known, modelOf, models, several, textOf } from './models.ts';
-import { fileIn, putFile, runIn } from './sandbox.ts';
-import type { Sandbox } from './sandbox.ts';
 import { anObject, grader, graderShape, isObject, messageOf, read } from './shapes.ts';
 import type { Asking, Graded, Grader, JsonValue, Question, Row } from './shapes.ts';
 import { LEAD } from './team.ts';
@@ -113,7 +112,7 @@ export function saveGrader(name: string, given: unknown): Grader {
   }
   if (!isCode(it)) {
     checkAsking(it);
-  } else if (!/^def grade\(/m.test(it.script)) {
+  } else if (!/^function grade\(/m.test(it.script)) {
     throw new Error('The script needs a function grade(prompt, generated, row).');
   }
   if (isCode(it) && it.weight !== undefined && !(it.weight > 0)) {
@@ -322,40 +321,34 @@ async function askLlm({ name, model, prompt, questions }: Asking, it: Written, s
   throw new Error(`The grader ${name} did not answer in the form it was asked for.`);
 }
 
-/** Gives the points of all texts at once, as JSON. */
-export type RunCode = (script: string, texts: ReadonlyArray<Written>) => Promise<string>;
-export const RUNNER = `import json, runpy, sys, traceback
-script, given, out = sys.argv[1:]
-grade, done = runpy.run_path(script)['grade'], []
-for it in json.load(open(given)):
-    try: points = grade(it['prompt'], it['generated'], it['row'])
-    except Exception:
-        traceback.print_exc()
-        sys.exit('It failed on row ' + it['id'])
-    done.append(points if isinstance(points, dict) else {'points': points})
-with open(out, 'w') as file: json.dump(done, file)
-`;
-export const codeIn =
-  (sandbox: () => Promise<Sandbox>): RunCode =>
-  async (script, texts) => {
-    const at = await sandbox(),
-      folder = `/tmp/grader-${randomUUID()}`;
-    await putFile(at, `${folder}.py`, script);
-    await putFile(at, `${folder}.json`, JSON.stringify(texts));
-    const said = await runIn(at, `python3 - ${folder}.py ${folder}.json ${folder}.out <<'PTA'\n${RUNNER}PTA`, 120);
-    if (!said.startsWith('Exit code 0\n')) {
-      throw new Error(said.slice(-1500));
-    }
-    return fileIn(at, `${folder}.out`);
-  };
+/** A model wrote the scripts, so they run in a JavaScript engine of their own (QuickJS in WebAssembly), which has no internet, no files and no programs. */
+const closed = new CodemodeSandbox({ memoryLimitBytes: 256 * 1024 * 1024, timeoutMs: 120_000 });
+/** The points of all texts at once. */
+const ran = (script: string, texts: ReadonlyArray<Written>, signal?: AbortSignal) =>
+  closed.execute(
+    `${script}
+;return JSON.parse(${JSON.stringify(JSON.stringify(texts))}).map(({ id, prompt, generated, row }) => {
+  try {
+    const points = grade(prompt, generated, row);
+    return points !== null && typeof points === 'object' ? points : { points };
+  } catch (error) {
+    throw new Error('It failed on row ' + id + '. ' + error + '\\n' + (error?.stack ?? ''));
+  }
+});`,
+    signal ? { signal } : {},
+  );
 const pointsShape = compile(arr(map(union([num(), bool()]))));
 async function runScript(
   { name, script }: Exclude<Grader, Asking>,
   texts: ReadonlyArray<Written>,
-  run: RunCode,
+  signal?: AbortSignal,
 ): Promise<Array<Grade>> {
   try {
-    const all = read(pointsShape, JSON.parse(await run(script, texts)), 'What it gave');
+    const result = await ran(script, texts, signal);
+    if (!result.ok) {
+      throw new Error(result.error.message);
+    }
+    const all = read(pointsShape, result.value, 'What it gave');
     if (
       all.length !== texts.length ||
       all.some((points) => {
@@ -373,14 +366,9 @@ async function runScript(
   }
 }
 /** Nobody who grades is told which model wrote. */
-export async function gradeAll(
-  it: Grader,
-  texts: ReadonlyArray<Written>,
-  run: RunCode,
-  signal?: AbortSignal,
-): Promise<Array<Grade>> {
+export async function gradeAll(it: Grader, texts: ReadonlyArray<Written>, signal?: AbortSignal): Promise<Array<Grade>> {
   if (isCode(it)) {
-    return runScript(it, texts, run);
+    return runScript(it, texts, signal);
   }
   const here = deciderHere(it.model),
     by = decider(it.model);
