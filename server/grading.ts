@@ -4,7 +4,7 @@ import { readJson, readJsonl, toJsonl, writeJson } from './files.ts';
 import { codeIn, deciderHere, gradeAll, gradedOf, graderOf, isCode, mayGrade, together } from './graders.ts';
 import type { Grade, RunCode, Written } from './graders.ts';
 import { modelOf, several } from './models.ts';
-import { DOLLARS, deleteSandbox, isOpen, openSandbox } from './sandbox.ts';
+import { awayAt, deleteSandbox, isOpen, openSandbox } from './sandbox.ts';
 import type { Sandbox } from './sandbox.ts';
 import { about, mostToGrade } from './scores.ts';
 import { grader, messageOf, open } from './shapes.ts';
@@ -61,11 +61,11 @@ export function gradingOf(id: string): string {
   const asks = all.filter((g): g is Asking => !isCode(g) && !onMac(g)),
     lengths = promptsOf(id).flatMap((p) => Array.from({ length: samples }, () => p.length + 3 * max_tokens));
   const most = asks.reduce((sum, g) => sum + mostToGrade(g, lengths), 0),
-    code = all.some(isCode),
-    places = [...new Set([...asks.map((g) => modelOf(g.model).provider), ...(code ? ['Daytona'] : [])])].join(', ');
+    code = all.some(isCode) ? awayAt() : null,
+    places = [...new Set([...asks.map((g) => modelOf(g.model).provider), ...(code ? [code.name] : [])])].join(', ');
   const costs = [
     ...(asks.length ? [`at most about $${Math.max(most, 0.01).toFixed(2)} at list prices`] : []),
-    ...(code ? [`at most $${DOLLARS.toFixed(2)} an hour for the sandbox`] : []),
+    ...(code ? [`at most $${code.dollars.toFixed(2)} an hour for the sandbox`] : []),
   ].join(' and ');
   return ` The answers are graded by ${all.map((g) => `${g.name} (${isCode(g) ? 'code' : about(g.model).name})`).join(', ')}. ${costs ? `That costs ${costs} on top, and sends the prompts${code ? ', their rows' : ''} and the answers to ${places}.` : 'That costs nothing more and sends nothing away.'} PTA has to stay open until they are graded.`;
 }
@@ -73,12 +73,12 @@ export function gradingOf(id: string): string {
 /** Opens a sandbox when a script needs one, and deletes it after the work. */
 async function withCode<T>(work: (run: RunCode) => Promise<T>): Promise<T> {
   let sandbox: Sandbox | null = null;
-  // Daytona ends one after an hour.
+  // One ends by itself after an hour.
   try {
     return await work(
       codeIn(async () => {
         if (!sandbox || !(await isOpen(sandbox))) {
-          sandbox = await openSandbox({});
+          sandbox = await openSandbox();
         }
         return sandbox;
       }),
@@ -86,7 +86,7 @@ async function withCode<T>(work: (run: RunCode) => Promise<T>): Promise<T> {
   } finally {
     const it = sandbox as Sandbox | null;
     if (it) {
-      await deleteSandbox(it.id).catch(() => undefined);
+      await deleteSandbox(it.id, it.at).catch(() => undefined);
     }
   }
 }

@@ -22,6 +22,7 @@ import {
 import type { Grade, RunCode, Written } from './graders.ts';
 import { complete, known, modelOf, models, several, textOf } from './models.ts';
 import { solveTask } from './run.ts';
+import { awayAt } from './sandbox.ts';
 import { messageOf, read, scoresShape } from './shapes.ts';
 import type { Asking, Grader, Place, Row, Score, ScoreCase } from './shapes.ts';
 import { MODELS, answers, downloaded, goOn, missing, withBase } from './mac.ts';
@@ -260,11 +261,12 @@ export function prepareScores({
         ),
     0,
   );
-  const by = graders.map((g) => `${g.name} (${isCode(g) ? 'code' : about(g.model).name})`).join(', ');
+  const code = graders.some(isCode) ? awayAt() : null,
+    by = graders.map((g) => `${g.name} (${isCode(g) ? 'code' : about(g.model).name})`).join(', ');
   return {
     ...plan,
     texts: { cases, instructions, graders },
-    question: `Measure ${names} on ${many}? Graded by ${by}. ${priced(most + grading, `the rows and what the models write${asks.length ? ', and the prompts of the graders,' : ''}`, [...paid, ...asks.map((g) => g.model)], [...there, ...(graders.some(isCode) ? ['Daytona'] : [])])}${onMac}`,
+    question: `Measure ${names} on ${many}? Graded by ${by}. ${priced(most + grading, `the rows and what the models write${asks.length ? ', and the prompts of the graders,' : ''}`, [...paid, ...asks.map((g) => g.model)], [...there, ...(code ? [code.name] : [])])}${onMac}`,
   };
 }
 function nameOf(model: string): string {

@@ -252,7 +252,8 @@ const keyed = {
 };
 /** `signIn`: the person can approve in the browser, and is shown a new key to paste. */
 const provider = obj({ ...keyed, about, signIn: bool() }, open),
-  searchProvider = obj({ ...keyed, about: str(), price: str() }, open);
+  /** `here`: it runs on this computer and needs no key. `used`: the sandbox that new projects get. */
+  searchProvider = obj({ ...keyed, about: str(), price: str(), here: opt(bool()), used: opt(bool()) }, open);
 const providers = obj({ local: obj({ about, missing: nullable(str()) }, open), hosted: arr(provider) }, open);
 /** An open model that this Mac can train. `gb`, `run` and `train` in GB: its download, and what it takes on the graphics chip to answer and to be trained. */
 const openModel = obj(

@@ -1,234 +1,174 @@
-import { compile, num, arr, nullable, obj, opt, str } from '@earendil-works/pi-schema';
-import type { Validator } from '@earendil-works/pi-schema';
+import { DAYTONA } from './daytona.ts';
+import { DOCKER } from './docker.ts';
 import { connectionOf, keyFor, removeKey, saveKey } from './providers.ts';
 import type { Keyed } from './providers.ts';
-import { anObject, open, read, stringIn } from './shapes.ts';
-import type { JsonObject, SearchProvider } from './shapes.ts';
+import type { SearchProvider } from './shapes.ts';
+import { compile, obj, str } from '@earendil-works/pi-schema';
+import { readJson, writeJson } from './files.ts';
+import { mine } from './who.ts';
 
-/** A computer at Daytona where one agent can run commands. It has internet and the records that the project kept (`records.ts`), but no files and no keys of this computer. */
-const API = 'https://api.daytona.com',
-  CORES = 1,
-  GIB = 2;
-/** Minutes until it is deleted, and minutes without a command. Daytona keeps both, so it also ends when this server is gone. */
-const MINUTES = 60,
-  IDLE = 15;
-/** List prices from daytona.com/pricing on 28 December 2026, dollars per hour. It cannot use more than its limits, and its disk is free. */
-export const DOLLARS = CORES * 0.0706 + GIB * 0.0113;
-/** List price of a volume, dollars for a GiB and month. */
-const KEPT_DOLLARS = 0.08;
+/**
+ * A computer where one agent can run commands. It has internet and the records that the project kept (`records.ts`), but
+ * no files and no keys of this computer. Who gives it is a `Provider`: a new one is a file like `daytona.ts`, its logo in
+ * `providers/logos`, and its name in PROVIDERS.
+ */
+export type Box = {
+  id: string;
+  /** Where its commands go, if the provider has an address for each. */ url: string;
+};
+/** Every function gets the key of the person first. */
+export interface Provider extends Keyed {
+  about: string;
+  price: string;
+  /** At most, for an hour. */ dollars: number;
+  /** It runs on this computer and has no key. Nothing that goes into it leaves. */ here?: true;
+  /** Costs nothing, and gives the status of the answer: 401 is a wrong key. */
+  check: (key: string) => Promise<number>;
+  /** Waits until it runs. It has to end by itself after about an hour. The files of a volume stand at `path`, and every box that has it sees the same. */
+  open: (key: string, volume?: { id: string; path: string }) => Promise<Box>;
+  isOpen: (key: string, box: Box) => Promise<boolean>;
+  /** `end`: the exit code, or null when it is not known. `text`: what it printed, errors too. */
+  run: (
+    key: string,
+    box: Box,
+    command: string,
+    seconds: number,
+  ) => Promise<{ end: number | 'running' | 'stopped' | null; text: string }>;
+  /** Null when the file has more than `most` bytes. */
+  read: (key: string, box: Box, path: string, most: number) => Promise<string | null>;
+  /** Makes the folders above it too. */
+  write: (key: string, box: Box, path: string, text: string) => Promise<void>;
+  /** Gives the one with this name when it is there already. */
+  openVolume: (key: string, name: string) => Promise<string>;
+  /** These two are content when it is gone already. */
+  remove: (key: string, id: string) => Promise<void>;
+  removeVolume: (key: string, id: string) => Promise<void>;
+}
+const PROVIDERS: ReadonlyArray<Provider> = [DOCKER, DAYTONA];
+/** Where everything was before there was a choice. */
+const BEFORE = DAYTONA.id;
+/** `at`: the provider. */
+export type Sandbox = Box & { at?: string };
+
 const MOST_SECONDS = 120,
   MOST_TEXT = 20_000,
   MOST_BYTES = 50_000_000;
-const DAYTONA: Keyed = {
-  id: 'daytona',
-  name: 'Daytona',
-  logo: 'daytona.png',
-  keys: 'https://app.daytona.com/dashboard/keys',
-  env: 'DAYTONA_API_KEY',
-};
 
-export const listSandboxes = (): Array<SearchProvider> => [
-  {
-    ...DAYTONA,
-    about: 'A shell for each agent, away from this computer',
-    price: `at most $${DOLLARS.toFixed(2)} an hour, $${KEPT_DOLLARS.toFixed(2)} per GB a month for kept records, $100 free to start`,
-    connected: connectionOf(DAYTONA),
-  },
-];
-const known = (id: string) => {
-  if (id !== DAYTONA.id) {
+export const listSandboxes = (): Array<SearchProvider> =>
+  PROVIDERS.map((it) => ({
+    id: it.id,
+    name: it.name,
+    logo: it.logo,
+    keys: it.keys,
+    env: it.env,
+    about: it.about,
+    price: it.price,
+    connected: connectionOf(it),
+    used: keyFor(it) !== null && it.id === nextPlace(),
+    ...(it.here ? { here: true } : null),
+  }));
+function known(id: string): Provider {
+  const it = PROVIDERS.find((p) => p.id === id);
+  if (!it) {
     throw new Error('There is no such sandbox provider.');
   }
-};
-const ask = (key: string, url: string, method = 'GET', body?: unknown, seconds = 30, form?: FormData) =>
-  fetch(url, {
-    method,
-    headers: {
-      authorization: `Bearer ${key}`,
-      ...(body === undefined ? null : { 'content-type': 'application/json' }),
-    },
-    ...(form ? { body: form } : body === undefined ? null : { body: JSON.stringify(body) }),
-    redirect: 'error',
-    signal: AbortSignal.timeout(seconds * 1000),
-  });
+  return it;
+}
 export async function connectSandbox(id: string, text: string): Promise<void> {
-  known(id);
-  await saveKey(DAYTONA, text, async (key) => (await ask(key, `${API}/api-keys/current`)).status);
+  const it = known(id),
+    alone = !connected().some((p) => p.id !== id);
+  if (it.here) {
+    // Before saveKey, which would not say what is missing.
+    await it.check('');
+    await saveKey(it, 'here', () => Promise.resolve(200));
+  } else {
+    await saveKey(it, text, it.check);
+  }
+  // One that is added later changes nothing until the person picks it.
+  if (alone) {
+    pickSandbox(id);
+  }
 }
-export function disconnectSandbox(id: string): void {
-  known(id);
-  removeKey(DAYTONA.id);
-}
+export const disconnectSandbox = (id: string): void => removeKey(known(id).id);
 
-function keyNow(): string {
-  const key = keyFor(DAYTONA);
+function withKey(id: string = BEFORE): { it: Provider; key: string } {
+  const it = known(id),
+    key = keyFor(it);
   if (!key) {
-    throw new Error('Daytona is not connected. The person can connect it on the page Connectors.');
+    throw new Error(`${it.name} is not connected. The person can connect it on the page Connectors.`);
   }
-  return key;
+  return { it, key };
+}
+const connected = () => PROVIDERS.filter((it) => keyFor(it) !== null);
+const CHOICE = () => mine('sandbox.json'),
+  choiceShape = compile(obj({ at: str() }));
+/** The person picks where new projects work. */
+export function pickSandbox(id: string): void {
+  withKey(id);
+  writeJson(CHOICE(), { at: id });
+}
+/** Where a new project works: what the person picked, as long as it is connected. */
+export function nextPlace(): string {
+  const all = connected().map((it) => it.id),
+    picked = readJson(CHOICE(), choiceShape)?.at ?? BEFORE;
+  return all.includes(picked) ? picked : (all[0] ?? BEFORE);
+}
+/** Said before a yes: where something may go that runs in a sandbox, and what that costs in an hour. None when it stays on this computer. */
+export function awayAt(): { name: string; dollars: number } | null {
+  const all = connected(),
+    away = all.length ? all.find((it) => !it.here) : known(BEFORE);
+  return away ? { name: away.name, dollars: away.dollars } : null;
 }
 
-const createdShape = compile(obj({ id: str(), toolbox_proxy_url: str() }, open)),
-  stateShape = compile(obj({ status: str() }, open));
-const ranShape = compile(
-  obj(
-    {
-      state: str(),
-      exitCode: opt(nullable(num())),
-      reason: opt(nullable(str())),
-      logs: opt(nullable(obj({ frames: arr(obj({ data: str() }, open)) }, open))),
-    },
-    open,
-  ),
-);
-async function answer<T>(response: Response, shape: Validator<T>): Promise<T> {
-  const body: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new Error(
-      `Daytona: ${(anObject.check(body) ? stringIn(body, 'message') : undefined) ?? 'no reason given'} (${response.status})`,
-    );
+export async function openSandbox(volume?: { id: string; path: string; at: string }): Promise<Required<Sandbox>> {
+  if (!connected().length) {
+    throw new Error('No sandbox is connected. The person can connect one on the page Connectors.');
   }
-  return read(shape, body, 'The answer of Daytona');
+  const at = volume?.at ?? nextPlace(),
+    { it, key } = withKey(at);
+  return { ...(await it.open(key, volume && { id: volume.id, path: volume.path })), at };
 }
-
-export type Sandbox = { id: string; url: string };
-export async function openSandbox(more: JsonObject): Promise<Sandbox> {
-  const key = keyNow();
-  const { id, toolbox_proxy_url: url } = await answer(
-    await ask(key, `${API}/sandboxes`, 'POST', {
-      cpu: 0.5,
-      cores_max: CORES,
-      memory_mib: 1024,
-      memory_max_mib: GIB * 1024,
-      persistent: false,
-      labels: { app: 'pta' },
-      create_timeout_seconds: 120,
-      lifecycle_policy: {
-        timeout_seconds: MINUTES * 60,
-        on_timeout: 'delete',
-        idle_expiry_seconds: IDLE * 60,
-        on_idle_timeout: 'delete',
-      },
-      ...more,
-    }),
-    createdShape,
-  );
-  try {
-    // The key goes along to this address.
-    if (!url.startsWith('https://')) {
-      throw new Error('Daytona named an address that is not encrypted.');
-    }
-    const { status } = await answer(
-      await ask(key, `${API}/sandboxes/${encodeURIComponent(id)}?wait=running&timeout_ms=60000`, 'GET', undefined, 70),
-      stateShape,
-    );
-    if (status !== 'running') {
-      throw new Error(`The sandbox did not start. Daytona says: ${status}.`);
-    }
-  } catch (error) {
-    await ask(key, `${API}/sandboxes/${encodeURIComponent(id)}`, 'DELETE').catch(() => null);
-    throw error;
-  }
-  return { id, url };
+export async function isOpen(box: Sandbox): Promise<boolean> {
+  const { it, key } = withKey(box.at);
+  return it.isOpen(key, box);
 }
-export async function isOpen({ id }: Sandbox): Promise<boolean> {
-  const response = await ask(keyNow(), `${API}/sandboxes/${encodeURIComponent(id)}`);
-  return response.status !== 404 && (await answer(response, stateShape)).status === 'running';
-}
-export async function runIn({ id, url }: Sandbox, command: string, seconds = 60): Promise<string> {
-  const most = Math.min(Math.max(seconds, 1), MOST_SECONDS) * 1000;
-  const { state, exitCode, reason, logs } = await answer(
-    await ask(
-      keyNow(),
-      `${url}/${encodeURIComponent(id)}/processes?waitMs=${most + 2000}&logs=text`,
-      'POST',
-      { shellCommand: command, timeoutMs: most },
-      most / 1000 + 15,
-    ),
-    ranShape,
-  );
-  const text = logs?.frames.map((f) => f.data).join('') ?? '',
-    end =
-      state !== 'terminal'
+export async function runIn(box: Sandbox, command: string, seconds = 60): Promise<string> {
+  const { it, key } = withKey(box.at),
+    most = Math.min(Math.max(seconds, 1), MOST_SECONDS),
+    { end, text } = await it.run(key, box, command, most),
+    says =
+      end === 'running'
         ? 'Still running'
-        : reason === 'timed_out'
-          ? `Stopped after ${most / 1000} seconds`
-          : `Exit code ${exitCode ?? 'unknown'}`;
-  return `${end}\n${text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT / 2)}\n[... ${text.length - MOST_TEXT} characters left out ...]\n${text.slice(-MOST_TEXT / 2)}` : text}`;
+        : end === 'stopped'
+          ? `Stopped after ${most} seconds`
+          : `Exit code ${end ?? 'unknown'}`;
+  return `${says}\n${text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT / 2)}\n[... ${text.length - MOST_TEXT} characters left out ...]\n${text.slice(-MOST_TEXT / 2)}` : text}`;
 }
 /** A file as it is, without a model in between. */
-export async function fileIn({ id, url }: Sandbox, path: string): Promise<string> {
-  const response = await ask(
-    keyNow(),
-    `${url}/${encodeURIComponent(id)}/files/download?path=${encodeURIComponent(path)}`,
-    'GET',
-    undefined,
-    MOST_SECONDS,
-  );
-  if (!response.ok) {
-    await answer(response, anObject);
+export async function fileIn(box: Sandbox, path: string): Promise<string> {
+  const { it, key } = withKey(box.at),
+    text = await it.read(key, box, path, MOST_BYTES);
+  if (text === null) {
+    throw new Error(`The file is larger than ${MOST_BYTES / 1_000_000} MB. Write smaller ones.`);
   }
-  const parts: Array<Uint8Array> = [];
-  let bytes = 0;
-  for await (const part of response.body ?? []) {
-    bytes += part.length;
-    if (bytes > MOST_BYTES) {
-      throw new Error(`The file is larger than ${MOST_BYTES / 1_000_000} MB. Write smaller ones.`);
-    }
-    parts.push(part);
-  }
-  return Buffer.concat(parts).toString('utf8');
+  return text;
 }
-export async function putFile({ id, url }: Sandbox, path: string, text: string): Promise<void> {
-  const form = new FormData();
-  form.append('file', new Blob([text]), 'file');
-  const response = await ask(
-    keyNow(),
-    `${url}/${encodeURIComponent(id)}/files/upload?path=${encodeURIComponent(path)}`,
-    'POST',
-    undefined,
-    MOST_SECONDS,
-    form,
-  );
-  if (!response.ok) {
-    await answer(response, anObject);
-  }
+export async function putFile(box: Sandbox, path: string, text: string): Promise<void> {
+  const { it, key } = withKey(box.at);
+  await it.write(key, box, path, text);
 }
-
-// Volumes. A bucket one, because there every sandbox sees the same files at once.
-
-const volumeShape = compile(obj({ id: str() }, open)),
-  at = (id: string) => `${API}/volumes/${encodeURIComponent(id)}`;
-export async function openVolume(name: string): Promise<string> {
-  const key = keyNow(),
-    made = await ask(key, `${API}/volumes`, 'POST', { name, type: 'bucket' });
-  // Made before, and this server ended before it could note the id.
-  return (await answer(made.status === 409 ? await ask(key, at(name)) : made, volumeShape)).id;
+export async function openVolume(name: string): Promise<{ id: string; at: string }> {
+  const at = nextPlace(),
+    { it, key } = withKey(at);
+  return { id: await it.openVolume(key, name), at };
 }
-/** One that is gone already is as good as deleted. */
-const gone = async (response: Response) => {
-  if (!response.ok && response.status !== 404) {
-    await answer(response, anObject);
-  }
-};
-export async function deleteSandbox(id: string): Promise<void> {
-  const url = `${API}/sandboxes/${encodeURIComponent(id)}`,
-    there = await ask(keyNow(), url);
-  if (there.status === 404 || (await answer(there, stateShape)).status === 'deleted') {
-    return;
-  }
-  await gone(await ask(keyNow(), url, 'DELETE'));
+/** What is on this computer can be deleted after the person took it off the page, too. */
+const toDelete = (at: string = BEFORE) => (known(at).here ? { it: known(at), key: '' } : withKey(at));
+export async function deleteSandbox(id: string, at?: string): Promise<void> {
+  const { it, key } = toDelete(at);
+  await it.remove(key, id);
 }
-export async function deleteVolume(id: string): Promise<void> {
-  // It takes a few seconds until Daytona has let go of the sandboxes that had it.
-  for (let turn = 0; turn < 10; turn++) {
-    const response = await ask(keyNow(), at(id), 'DELETE');
-    if (response.status !== 409) {
-      return gone(response);
-    }
-    await new Promise((later) => {
-      setTimeout(later, 2000);
-    });
-  }
-  throw new Error('Daytona has not let go of the records of this project yet. Delete it again in a minute.');
+export async function deleteVolume(id: string, at?: string): Promise<void> {
+  const { it, key } = toDelete(at);
+  await it.removeVolume(key, id);
 }

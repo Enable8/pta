@@ -256,6 +256,10 @@ app.post('/api/sandboxes/:id', async (c) => {
   await sandboxes.connectSandbox(c.req.param('id'), String((await c.req.json<{ key: string }>()).key ?? ''));
   return c.json({});
 });
+app.post('/api/sandboxes/:id/use', (c) => {
+  sandboxes.pickSandbox(c.req.param('id'));
+  return c.json({});
+});
 app.delete('/api/sandboxes/:id', (c) => {
   sandboxes.disconnectSandbox(c.req.param('id'));
   return c.json({});
