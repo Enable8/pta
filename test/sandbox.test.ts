@@ -44,7 +44,7 @@ void test('Docker is added without a key when it runs, and new projects use what
   assert.deepEqual(used(), ['docker'], 'the only one');
   assert.throws(() => sandboxes.pickSandbox('daytona'), /Daytona is not connected/);
   process.env['DAYTONA_API_KEY'] = 'key';
-  assert.deepEqual([used(), sandboxes.awayAt()?.name], [['docker'], 'Daytona'], 'a second one changes nothing');
+  assert.deepEqual(used(), ['docker'], 'a second one changes nothing');
   sandboxes.pickSandbox('daytona');
   assert.deepEqual([used(), sandboxes.nextPlace()], [['daytona'], 'daytona']);
   sandboxes.disconnectSandbox('docker');
@@ -53,7 +53,6 @@ void test('Docker is added without a key when it runs, and new projects use what
   sandboxes.pickSandbox('docker');
   assert.deepEqual(used(), ['docker']);
   delete process.env['DAYTONA_API_KEY'];
-  assert.equal(sandboxes.awayAt(), null);
 });
 void test('a container is closed off, has the records, and goes with the project', async () => {
   const box = await openWithRecords('trip');

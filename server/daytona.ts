@@ -67,7 +67,6 @@ export const DAYTONA: Provider = {
   env: 'DAYTONA_API_KEY',
   about: 'A shell for each agent, away from this computer',
   price: `at most $${DOLLARS.toFixed(2)} an hour, $${KEPT_DOLLARS.toFixed(2)} per GB a month for kept records, $100 free to start`,
-  dollars: DOLLARS,
   check: async (key) => (await ask(key, at('api-keys', 'current'))).status,
   async open(key, volume) {
     const { id, toolbox_proxy_url: url } = await answer(

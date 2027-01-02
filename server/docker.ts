@@ -80,7 +80,6 @@ export const DOCKER: Provider = {
   here: true,
   about: 'A shell for each agent, on this computer',
   price: 'Free',
-  dollars: 0,
   async check() {
     await ready();
     await image();

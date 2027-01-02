@@ -19,10 +19,9 @@ import {
   mayGrade,
   together,
 } from './graders.ts';
-import type { Grade, RunCode, Written } from './graders.ts';
+import type { Grade, Written } from './graders.ts';
 import { complete, known, modelOf, models, several, textOf } from './models.ts';
 import { solveTask } from './run.ts';
-import { awayAt } from './sandbox.ts';
 import { messageOf, read, scoresShape } from './shapes.ts';
 import type { Asking, Grader, Place, Row, Score, ScoreCase } from './shapes.ts';
 import { MODELS, answers, downloaded, goOn, missing, withBase } from './mac.ts';
@@ -261,12 +260,11 @@ export function prepareScores({
         ),
     0,
   );
-  const code = graders.some(isCode) ? awayAt() : null,
-    by = graders.map((g) => `${g.name} (${isCode(g) ? 'code' : about(g.model).name})`).join(', ');
+  const by = graders.map((g) => `${g.name} (${isCode(g) ? 'code' : about(g.model).name})`).join(', ');
   return {
     ...plan,
     texts: { cases, instructions, graders },
-    question: `Measure ${names} on ${many}? Graded by ${by}. ${priced(most + grading, `the rows and what the models write${asks.length ? ', and the prompts of the graders,' : ''}`, [...paid, ...asks.map((g) => g.model)], [...there, ...(code ? [code.name] : [])])}${onMac}`,
+    question: `Measure ${names} on ${many}? Graded by ${by}. ${priced(most + grading, `the rows and what the models write${asks.length ? ', and the prompts of the graders,' : ''}`, [...paid, ...asks.map((g) => g.model)], there)}${onMac}`,
   };
 }
 function nameOf(model: string): string {
@@ -336,13 +334,12 @@ export function prepareTrial({ graders: names, times = 1, dataset, prompt_column
 /** For each text what every grader gave, once for each time it was asked. */
 export async function tryGraders(
   { graders, times, texts }: Pick<ReturnType<typeof prepareTrial>, 'graders' | 'times' | 'texts'>,
-  run: RunCode,
   signal?: AbortSignal,
 ): Promise<Array<Record<string, Array<Grade>>>> {
   const given: Array<Record<string, Array<Grade>>> = texts.map(() => ({}));
   for (const it of graders) {
     const asked = isCode(it) ? 1 : times,
-      grades = await gradeAll(it, Array.from({ length: asked }, () => texts).flat(), run, signal);
+      grades = await gradeAll(it, Array.from({ length: asked }, () => texts).flat(), signal);
     given.forEach((by, n) => {
       by[it.name] = Array.from({ length: asked }, (_, time) => grades[time * texts.length + n]);
     });
@@ -371,7 +368,6 @@ const free = async (model: string, system: string, cases: ReadonlyArray<Case>, a
 async function onTexts(
   model: string,
   { cases, instructions, graders }: NonNullable<Plan['texts']>,
-  run: RunCode,
   signal?: AbortSignal,
 ): Promise<Array<ScoreCase>> {
   const mine = local(model),
@@ -400,7 +396,7 @@ async function onTexts(
   const all = cases.map((c, n) => written(c, texts[n].said)),
     given: Array<{ name: string; grades: Array<Grade> }> = [];
   for (const it of graders) {
-    given.push({ name: it.name, grades: await gradeAll(it, all, run, signal) });
+    given.push({ name: it.name, grades: await gradeAll(it, all, signal) });
   }
   return cases.map(({ id }, n) => {
     const answers = Object.fromEntries(given.map(({ name, grades }) => [name, grades[n].answers]));
@@ -622,13 +618,12 @@ type Result =
 /** One model after the other, each saved when it is done. One that fails is reported and leaves no score. */
 export async function score(
   { dataset, models: wanted, version, told, table, texts }: Plan,
-  run: RunCode,
   signal?: AbortSignal,
 ): Promise<Array<Result>> {
   // A script that is broken shows it here, before a model was paid.
   if (texts) {
     for (const it of texts.graders.filter(isCode)) {
-      await gradeAll(it, [written(texts.cases[0], 'A first try.')], run);
+      await gradeAll(it, [written(texts.cases[0], 'A first try.')], signal);
     }
   }
   const results: Array<Result> = [];
@@ -640,7 +635,7 @@ export async function score(
       const cases = await (table
           ? onTable(model, table, signal)
           : texts
-            ? onTexts(model, texts, run, signal)
+            ? onTexts(model, texts, signal)
             : onTasks(model, dataset, signal)),
         made = {
           model,

@@ -13,7 +13,7 @@ import { arr, int, num, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import type { Schema, Static } from '@earendil-works/pi-schema';
 import { ready } from './datasets.ts';
 import { readJson, writeJson } from './files.ts';
-import { gradersFor, gradingOf, keepGraders, tryScripts } from './grading.ts';
+import { gradersFor, gradingOf, keepGraders, sendsAway, tryScripts } from './grading.ts';
 import { MODELS, missing, progressOf } from './mac.ts';
 import { anObject, read } from './shapes.ts';
 import type { JsonObject, Run, Settings } from './shapes.ts';
@@ -80,8 +80,6 @@ const every = {
 };
 /** Techniques in which the model answers the prompts itself while it trains. */
 const sampled = {
-  name,
-  where: oneOf(['tinker', 'fireworks'], { description: 'Where it trains' }),
   ...every,
   prompts_per_step: int({ description: 'Prompts in one step' }),
   samples: int({ description: 'Answers the model gives to each prompt of a step' }),
@@ -96,7 +94,23 @@ const sft = obj({
   ...every,
   batch_size: int({ description: 'Rows in one step' }),
 });
-const rl = obj(sampled);
+const rl = obj({
+  name,
+  where: oneOf(['mac', 'tinker', 'fireworks'], { description: 'Where it trains. "mac" is this computer' }),
+  ...sampled,
+  answer_column: opt(
+    str({
+      description:
+        'The column with the right answer. Without graders an answer earns 1 when it is this one, where case, quotes and a full stop at the end do not matter, and else 0. With graders it may be left out, and then nothing stands beside the answers to the test rows',
+    }),
+  ),
+  graders: opt(
+    arr(str(), {
+      description:
+        'Names of graders, for free text or an answer that can be partly right. The reward of an answer is the mean of their points, by weight',
+    }),
+  ),
+});
 /** The model's own good answers take the place of the answers in the rows. */
 const rejection = obj({
   name,
@@ -121,6 +135,8 @@ const rejection = obj({
   batch_size: int({ description: 'Good answers in one step' }),
 });
 const opd = obj({
+  name,
+  where: oneOf(['tinker', 'fireworks'], { description: 'Where it trains' }),
   ...sampled,
   teacher_model: str({
     description:
@@ -168,7 +184,10 @@ const samplingOf = ({
   samples,
   max_tokens,
   temperature = 1,
-}: Static<typeof rl>) => ({
+}: Pick<
+  Static<typeof rl>,
+  'max_steps' | 'learning_rate' | 'seq_len' | 'prompts_per_step' | 'samples' | 'max_tokens' | 'temperature'
+>) => ({
   max_steps,
   learning_rate,
   seq_len,
@@ -234,7 +253,7 @@ async function train(
   return inputRequired({
     inputRequests: {
       start: inputRequired.elicit({
-        message: await question(id, gradingOf(id)),
+        message: await question(id, gradingOf(id), sendsAway(id)),
         requestedSchema: { type: 'object', properties: {} },
       }),
     },
@@ -345,9 +364,9 @@ export const handler = createMcpHandler(({ era }) => {
     server,
     old,
     'rl',
-    'Reinforcement learning: the model answers each prompt several times, and answers that are the one in the answer column become more likely. At Tinker or Fireworks.',
+    'Reinforcement learning: the model answers each prompt several times, and answers that earn more than the others to the same prompt become more likely. What an answer earns says the answer column, or graders. On this Mac, or at Tinker or Fireworks.',
     rl,
-    (given) => ({ ...samplingOf(given), technique: 'rl' }),
+    (given) => ({ ...samplingOf(given), ...(given.graders ? { graders: given.graders } : null), technique: 'rl' }),
   );
   offer(
     server,

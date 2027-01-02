@@ -20,7 +20,6 @@ export type Box = {
 export interface Provider extends Keyed {
   about: string;
   price: string;
-  /** At most, for an hour. */ dollars: number;
   /** It runs on this computer and has no key. Nothing that goes into it leaves. */ here?: true;
   /** Costs nothing, and gives the status of the answer: 401 is a wrong key. */
   check: (key: string) => Promise<number>;
@@ -113,13 +112,6 @@ export function nextPlace(): string {
     picked = readJson(CHOICE(), choiceShape)?.at ?? BEFORE;
   return all.includes(picked) ? picked : (all[0] ?? BEFORE);
 }
-/** Said before a yes: where something may go that runs in a sandbox, and what that costs in an hour. None when it stays on this computer. */
-export function awayAt(): { name: string; dollars: number } | null {
-  const all = connected(),
-    away = all.length ? all.find((it) => !it.here) : known(BEFORE);
-  return away ? { name: away.name, dollars: away.dollars } : null;
-}
-
 export async function openSandbox(volume?: { id: string; path: string; at: string }): Promise<Required<Sandbox>> {
   if (!connected().length) {
     throw new Error('No sandbox is connected. The person can connect one on the page Connectors.');

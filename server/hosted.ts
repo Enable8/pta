@@ -8,7 +8,7 @@ import type { Conversation } from './mac.ts';
 import { answerShape, open, read, replyShape, timedShape } from './shapes.ts';
 import type { Answer, Prompt, Reply, Run, Settings } from './shapes.ts';
 
-/** Training at Fireworks, Tinker and Together. The work is done by hosted.py in a process of its own, which goes on when the server stops. hosted.py also trains a model of this Mac on Harbor tasks, so that is planned here too. */
+/** Training at Fireworks, Tinker and Together. The work is done by hosted.py in a process of its own, which goes on when the server stops. hosted.py also trains a model of this Mac by rl and agent_rl, so that is planned here too. */
 export type Host = Exclude<Run['where'], 'mac' | 'prime'>;
 export const HOSTS: Readonly<Record<Host, { name: string; env: string }>> = {
   fireworks: { name: 'Fireworks', env: 'FIREWORKS_API_KEY' },
@@ -239,18 +239,19 @@ export function question(
     threshold,
   }: Awaited<ReturnType<typeof plan>>,
   from?: string,
+  away = false,
 ): string {
   const long = where === 'together' ? `${epochs} ${epochs === 1 ? 'pass' : 'passes'}` : `${max_steps} steps`;
   const each = `. In each step it answers ${batch_size} prompts ${samples} times with at most ${max_tokens} tokens, and learns from `;
   const tries = `. In each step it works on ${batch_size} tasks ${samples} times each, with at most ${max_turns} answers of ${max_tokens} tokens for a try, and learns from the tries that went better than the others`;
   const how = {
     sft: '',
-    rl: `${each}the answers that equal the one in the row`,
+    rl: `${each}${graders?.length ? `the points that ${graders.join(', ')} give them` : 'the answers that equal the one in the row'}`,
     opd: `${each}how ${teacher ? teacher.chat : `${from === undefined ? 'the untrained model' : `"${from}"`} with the teacher's instructions`} grades them`,
     agent_rl: tries,
     rejection_sampling: picking({ samples, max_tokens, graders, threshold }),
   }[technique];
-  return `${from === undefined ? '' : `goes on from "${from}", `}trains ${model} for ${long}${how}${tested(test_at)}${how || test_at?.length ? '. It' : ' and'} costs ${most > 0 ? `at most $${most.toFixed(2)}` : where === 'mac' ? 'nothing, and no record leaves this computer' : 'nothing: this model is free there'}.${where === 'together' ? '' : ' This computer has to stay awake until it is done.'}`;
+  return `${from === undefined ? '' : `goes on from "${from}", `}trains ${model} for ${long}${how}${tested(test_at)}${how || test_at?.length ? '. It' : ' and'} costs ${most > 0 ? `at most $${most.toFixed(2)}` : where === 'mac' ? (away ? 'nothing by itself' : 'nothing, and no record leaves this computer') : 'nothing: this model is free there'}.${where === 'together' ? '' : ' This computer has to stay awake until it is done.'}`;
 }
 
 const onPath = (program: string): boolean =>

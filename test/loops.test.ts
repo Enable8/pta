@@ -122,11 +122,16 @@ const lines = (...rows: Array<[string, string]>) =>
         })}\n`,
     )
     .join('');
-function loop(name: string, more: object) {
+const ROWS: Array<[string, string]> = [
+  ['one', 'yes'],
+  ['two', 'no'],
+  ['six', 'maybe'],
+];
+function loop(name: string, more: object, train = ROWS) {
   const folder = join(DATA, name),
     text = (file: string) => readFileSync(join(folder, file), 'utf8');
   mkdirSync(join(folder, 'dataset'), { recursive: true });
-  writeFileSync(join(folder, 'dataset/train.jsonl'), lines(['one', 'yes'], ['two', 'no'], ['six', 'maybe']));
+  writeFileSync(join(folder, 'dataset/train.jsonl'), lines(...train));
   writeFileSync(join(folder, 'test.jsonl'), lines(['ten', 'yes'], ['ice', 'no']));
   writeFileSync(
     join(folder, 'settings.json'),
@@ -196,6 +201,40 @@ void test('rl also keeps how the prompts went, and free text has no rounds', { s
   assert.deepEqual(steps()[0], { step: 1, reward: 1 / 3, all_right: 0, all_wrong: 1 / 3, tokens: 2.5, cut_off: 0.5 });
   assert.equal(has('rounds.json'), false);
 });
+const practice = { technique: 'rl', samples: 2, max_tokens: 4, temperature: 1, max_steps: 1 };
+void test('in rl an answer is right as the test counts it, also in other case or with a full stop', { skip }, () => {
+  const { it, steps } = loop('plain', practice, [
+    ['one', 'Yes.'],
+    ['two', '"NO"'],
+    ['six', 'maybe'],
+  ]);
+  assert.equal(it.status, 0, it.stderr);
+  assert.partialDeepStrictEqual(steps()[0], { reward: 1 / 3, all_right: 0, all_wrong: 1 / 3 });
+});
+const rewarded = (name: string, more: object, ...grades: Array<object>) => {
+  mkdirSync(join(DATA, name), { recursive: true });
+  writeFileSync(join(DATA, name, 'grades.jsonl'), grades.map((g) => `${JSON.stringify(g)}\n`).join(''));
+  return loop(name, { ...practice, graders: ['g'], ...more });
+};
+void test(
+  'in rl the points of graders are the reward, in every step, and an answer without one is left out',
+  { skip },
+  () => {
+    const points = [0.25, 0.75, null, 0.5, 1, 1].map((score) => ({ score })),
+      { it, told, steps } = rewarded('points', { max_steps: 2 }, ...points, ...points.map(() => ({ score: 0.5 })));
+    assert.equal(it.status, 0, it.stderr);
+    assert.deepEqual(
+      steps().map((s) => s['reward']),
+      [0.7, 0.5],
+    );
+    const answers = told('answers.json');
+    assert.ok(Array.isArray(answers) && answers.length === 12, 'each step adds its answers');
+    // "yes" has 3 tokens, so it was cut off here, and no grader is asked about it.
+    const cut = rewarded('cut-points', { max_tokens: 3 }, ...[1, 1, 1].map((score) => ({ score })));
+    assert.equal(cut.it.status, 0, cut.it.stderr);
+    assert.deepEqual(cut.steps()[0]['reward'], 0.5);
+  },
+);
 const picks = { technique: 'rejection_sampling', samples: 4, max_tokens: 4, temperature: 1 };
 void test('rejection_sampling keeps each good answer once, and learns from those alone', { skip }, () => {
   const { it, told, steps } = loop('picks', picks);

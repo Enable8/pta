@@ -335,7 +335,7 @@ export type Question = Static<typeof question>;
 const titled = { name: str(), description: str() };
 /** Asks a decision model or an LLM. In the prompt, {generated} stands for the text to grade, and {prompt} for the task it was written for. */
 const asking = obj({ ...titled, model: str(), prompt: str(), questions: map(question) });
-/** Python with a function grade(prompt, generated, row). It runs in a sandbox, never on this computer. */
+/** JavaScript with a function grade(prompt, generated, row). It runs on this computer, closed off from it and from the internet. */
 const coded = obj({ ...titled, script: str(), weight });
 export const grader = union([asking, coded]);
 export type Asking = Static<typeof asking>;
@@ -483,6 +483,7 @@ export const scoreboardShape = compile(
 
 /**
  * Without a technique it is sft. `batch_size`: rows in a step for sft, prompts in a step for rl and opd, each answered `samples` times with at most `max_tokens`.
+ * rl: an answer earns 1 when it is the one in the row, or with `graders` the points they give it.
  * rejection_sampling: every prompt is answered `samples` times before the first step. What the `graders` give at least `threshold`, or without them what equals the row, is kept, and a step takes `batch_size` of these.
  * agent_rl: `batch_size` tasks in a step, each tried `samples` times in a container. A try takes at most `max_turns` answers of `max_tokens`, and its whole conversation at most `seq_len`.
  */

@@ -49,7 +49,6 @@ const sets = await import('../server/datasets.ts'),
 after(() => rmSync(DATA, { recursive: true, force: true }));
 const idOf = (name: string) => MODELS.find((m) => m.id.includes(name))?.id ?? '',
   order = { dataset: 'cases', prompt_column: 'q', answer_column: 'a', instructions: 'Is it so?' };
-const never = () => Promise.reject(new Error('No code runs here.'));
 sets.createDataset('cases', 'table', 'Cases');
 await sets.addRows('cases', [
   ...Array.from({ length: 20 }, (_, n) => ({ data: { q: `question ${n}`, a: 'Yes', split: 'test' }, sources: [] })),
@@ -68,7 +67,7 @@ void test('the open models of this Mac are measured before any training, for fre
     plan.question,
     /^Measure Gemma 4 E4B on 20 test rows of cases\? It costs nothing and no record leaves this computer\. The base model answers on this Mac.*downloads 5\.2 GB\.$/,
   );
-  const [result] = await scores.score(plan, never);
+  const [result] = await scores.score(plan);
   assert.ok('success' in result, JSON.stringify(result));
   assert.deepEqual([result.name, result.success, result.cost, result.seconds], ['Gemma 4 E4B', 0.8, 0, 2]);
   const { folder, system } = JSON.parse(readFileSync(join(DATA, 'told.json'), 'utf8'));
@@ -77,16 +76,13 @@ void test('the open models of this Mac are measured before any training, for fre
   assert.equal(scores.scoreboard('cases').versions[0].recommended, undefined, 'one alone is no choice');
 });
 void test('the fastest of the models that are too close to the best one to tell apart is recommended', async () => {
-  await scores.score(
-    scores.prepareScores({ ...order, models: ['Qwen3-4B', 'gemma-4-e2b', 'granite'].map(idOf) }),
-    never,
-  );
+  await scores.score(scores.prepareScores({ ...order, models: ['Qwen3-4B', 'gemma-4-e2b', 'granite'].map(idOf) }));
   const [{ bases, recommended, places }] = scores.scoreboard('cases').versions;
   assert.deepEqual([bases.length, places[0].name, recommended], [4, 'Gemma 4 E4B', idOf('gemma-4-e2b')]);
 });
 void test('a decision model of this Mac gets the question and the answers apart, and no work that has to be written', async () => {
   const kev = idOf('kev-4b'),
-    [result] = await scores.score(scores.prepareScores({ ...order, models: [kev] }), never);
+    [result] = await scores.score(scores.prepareScores({ ...order, models: [kev] }));
   assert.ok('success' in result, JSON.stringify(result));
   const { answers, on, system } = JSON.parse(readFileSync(join(DATA, 'told.json'), 'utf8'));
   assert.deepEqual(
@@ -121,7 +117,7 @@ void test('the open models work on Harbor tasks too', async () => {
     plan.question,
     /^Measure Granite 4\.1 3B, Gemma 4 E2B on 2 tasks of jobs\? It costs nothing\. On this Mac a model works on one task after the other/,
   );
-  const results = await scores.score(plan, never);
+  const results = await scores.score(plan);
   assert.deepEqual(
     results.map((r) => ('success' in r ? [r.success, r.cost, r.seconds, r.cases] : r)),
     [

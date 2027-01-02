@@ -128,9 +128,8 @@ void test('deleting takes the large file from the shared folder too, and leaves 
   assert.ok(existsSync(join(DATA, 'elsewhere')), 'nothing outside of the folder is touched');
   assert.throws(() => remove('../../runs'), /no local model/);
 });
-const nothing = () => Promise.reject(new Error('No script runs')),
-  near = (given: Record<string, number>) =>
-    Object.fromEntries(Object.entries(given).map(([q, n]) => [q, Math.round(n * 100) / 100]));
+const near = (given: Record<string, number>) =>
+  Object.fromEntries(Object.entries(given).map(([q, n]) => [q, Math.round(n * 100) / 100]));
 void test('a decision model on this Mac grades, also one that was trained here, and nothing leaves the Mac', async () => {
   const graders = await import('../server/graders.ts'),
     scores = await import('../server/scores.ts'),
@@ -172,7 +171,7 @@ void test('a decision model on this Mac grades, also one that was trained here, 
   const plan = scores.prepareTrial(order);
   assert.equal(plan.question, null, 'it is free and private, so nobody is asked');
   // The stand-in gives the second answer 90%: yes, the best level, and the wrong language.
-  assert.deepEqual(near((await scores.tryGraders(plan, nothing))[0]['fair'][0].answers), {
+  assert.deepEqual(near((await scores.tryGraders(plan))[0]['fair'][0].answers), {
     kind: 0.9,
     length: 0.9,
     language: 0.1,
@@ -197,6 +196,6 @@ void test('a decision model on this Mac grades, also one that was trained here, 
   );
   assert.ok(graders.askable().some((m) => m.id === 'mac/mine' && m.name === 'mine, on this Mac'));
   graders.saveGrader('fair', { ...grader, model: 'mac/mine' });
-  assert.equal(near((await scores.tryGraders(scores.prepareTrial(order), nothing))[0]['fair'][0].answers)['kind'], 0.9);
+  assert.equal(near((await scores.tryGraders(scores.prepareTrial(order)))[0]['fair'][0].answers)['kind'], 0.9);
   release();
 });

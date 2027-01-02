@@ -39,7 +39,7 @@ import { checkTask } from './run.ts';
 import { IN_SANDBOX, NEVER, SANDBOX, happened, noteCall, tally } from './calls.ts';
 import type { Did } from './calls.ts';
 import { askThere, commandOf, customTools, requestOf } from './custom.ts';
-import { codeIn, isCode, listGraders, saveGrader } from './graders.ts';
+import { listGraders, saveGrader } from './graders.ts';
 import { resultOf, servers, toolNames } from './mcp.ts';
 import { NOT_OPEN, keepRecords, keepShape, openWithRecords, recordsOf, withKeep } from './records.ts';
 import { LEAD, instructions, library, originOfRole, roles, roster, skillText } from './team.ts';
@@ -789,13 +789,7 @@ const scoreModels = defineTool({
       return refused('Nothing was measured.');
     }
     return {
-      ...show(
-        await score(
-          plan,
-          codeIn(async () => (await sandboxOf(api, context)) ?? (await newSandbox(api, context))),
-          context.abortSignal,
-        ),
-      ),
+      ...show(await score(plan, context.abortSignal)),
       details: { dataset: order.dataset },
     };
   },
@@ -825,7 +819,7 @@ const listGradersTool = defineTool({
 const saveGraderTool = defineTool({
   name: 'save_grader',
   description:
-    'Make a grader for free text, or replace the one with this name. Give either `script`, or `model`, `prompt` and `questions`. A script is Python with a function grade(prompt, generated, row) that gives a number from 0 to 1, or several by name such as {"short": True, "language": 0.5}. It runs in the sandbox. Take it for all that code can tell: length, language, a word that must or must not be there. A model reads the prompt and answers the questions: a decision model answers fast and cheaply, an LLM also says why. In the prompt, {generated} stands for the text to grade and {prompt} for the task it was written for. Everything else it has to know stands in the prompt. A question, or a whole script, with `weight` 3 counts three times as much as one with 1, which is what it gets when you give none. A new weight needs no new measurement. A noul is a yes or no, and yes has to be the good answer. A score goes through its levels from the worst to the best. A choice names the `right` option. The person sees and changes it under Graders. Nothing is asked yet, so it costs nothing.',
+    'Make a grader for free text, or replace the one with this name. Give either `script`, or `model`, `prompt` and `questions`. A script is JavaScript with a function grade(prompt, generated, row) that gives a number from 0 to 1, or several by name such as {short: true, language: 0.5}. It has no internet, no files and no packages. In a pattern, \\w and \\b know only English letters: for other languages take \\p{L} with the flag u. Take it for all that code can tell: length, language, a word that must or must not be there. A model reads the prompt and answers the questions: a decision model answers fast and cheaply, an LLM also says why. In the prompt, {generated} stands for the text to grade and {prompt} for the task it was written for. Everything else it has to know stands in the prompt. A question, or a whole script, with `weight` 3 counts three times as much as one with 1, which is what it gets when you give none. A new weight needs no new measurement. A noul is a yes or no, and yes has to be the good answer. A score goes through its levels from the worst to the best. A choice names the `right` option. The person sees and changes it under Graders. Nothing is asked yet, so it costs nothing.',
   parameters: obj({
     name: str({ description: 'Lowercase letters, digits and hyphens' }),
     description: str({ description: 'What it is for, in one plain sentence' }),
@@ -877,11 +871,7 @@ const tryGradersTool = defineTool({
     if (answer && (answer.kind !== 'value' || !answer.value.yes)) {
       return refused('Nothing was graded.');
     }
-    const grades = await tryGraders(
-      plan,
-      codeIn(async () => (await sandboxOf(api, context)) ?? (await newSandbox(api, context))),
-      context.abortSignal,
-    );
+    const grades = await tryGraders(plan, context.abortSignal);
     return show(grades.map((by, n) => ({ ...order.texts[n], grades: by })));
   },
 });
@@ -915,7 +905,7 @@ const askTrained = defineTool({
 
 /** These work in the one sandbox of the agent, so each runs alone. */
 const alone = (name: string): boolean =>
-  [shell, mountTool, commitTool, tryGradersTool].some((t) => t.name === name) ||
+  [shell, mountTool, commitTool].some((t) => t.name === name) ||
   customTools().some(({ tool }) => tool.kind !== 'http' && tool.name === name);
 /** The calls of one step run together. One that runs alone waits for those before it, and those after it wait for it. The harness itself would run the whole step one by one. */
 export const inTurn = (tool: ToolRegistration): ToolRegistration => ({
@@ -1188,15 +1178,6 @@ function usedBy(
   const searched = fieldIn(details, 'searched');
   if (name === 'web_search') {
     return searchedShape.check(searched) ? { on: `search/${stringIn(args, 'provider')}`, did: searched } : null;
-  }
-  const asked = fieldIn(args, 'graders'),
-    scripts = Array.isArray(asked)
-      ? listGraders()
-          .filter((g) => isCode(g) && asked.includes(g.name))
-          .map((g) => g.name)
-      : [];
-  if (scripts.length) {
-    return { on: `sandboxes/${at}`, did: [{ text: scripts.join(', ') }] };
   }
   if (!IN_SANDBOX.includes(name) && !customTools().some(({ tool }) => tool.kind !== 'http' && tool.name === name)) {
     return null;

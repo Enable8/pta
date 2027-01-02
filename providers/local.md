@@ -2,10 +2,10 @@
 techniques: SFT, RL
 weights: A small add-on (LoRA)
 models: 8 models
-data: Table datasets for SFT, Harbor tasks for RL
+data: Table datasets for SFT and RL, Harbor tasks for RL
 price: Free
 result: Stays on this Mac, in data/runs
-agents: Yes, SFT with table datasets and RL with Harbor tasks (agent_rl)
+agents: Yes, SFT and RL with table datasets (sft, rl), and RL with Harbor tasks (agent_rl)
 ---
 | Model | Techniques | Weights |
 | --- | --- | --- |
@@ -18,6 +18,6 @@ agents: Yes, SFT with table datasets and RL with Harbor tasks (agent_rl)
 | Kev 4B (4-bit), a decision model | SFT | LoRA and head |
 | Kev 0.8B, a decision model | SFT | LoRA and head |
 
-RL here is practice on Harbor tasks (agent_rl), with the containers in Docker on this Mac. rl on a table and opd are not done here.
+RL here is practice on a table with one right answer in each row, or with graders (rl), or on Harbor tasks with the containers in Docker on this Mac (agent_rl). opd is not done here.
 
 This is what PTA can do on this Mac, not all that the Mac could do.
