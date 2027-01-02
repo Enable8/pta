@@ -22,6 +22,9 @@ function nowOf({ items, live }: Pick<Conversation, 'items' | 'live'>): Now {
   if (live.calls.some((c) => c.status === 'sleeping' && stringIn(c.details, 'question'))) {
     return { state: 'asks', things: [] };
   }
+  if (live.calls.some((c) => stringIn(c.details, 'waitsFor'))) {
+    return { state: 'waits', things: [] };
+  }
   const calls = [...items.flatMap((i) => (i.type === 'assistant' ? i.blocks : [])), ...live.blocks].flatMap((b) =>
     b.type === 'call' && live.calls.some((c) => c.id === b.id) ? [b] : [],
   );

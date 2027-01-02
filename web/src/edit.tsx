@@ -134,7 +134,7 @@ export const Title = ({
 export const usedText = (calls: number, last: string | null) =>
   last === null ? 'Not used yet' : `${count(calls, 'call')}, last ${when(last)}`;
 
-export type Kind = 'tools' | 'skills' | 'mcp';
+export type Kind = 'tools' | 'skills' | 'mcp' | 'messages';
 /** The agents, and one way to change them. A change shows at once and is sent in turn, so quick clicks do not undo each other. */
 export function useAgents() {
   const { data, error, reload } = useApi('/team', agentsShape),

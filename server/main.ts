@@ -64,6 +64,7 @@ const { LOGIN, LOGINS, as, everyone } = await import('./who.ts'),
   trainingServer = (await import('./training-mcp.ts')).handler,
   { endpoint, endpointOf, turn } = await import('./endpoint.ts'),
   { gradeWaiting } = await import('./grading.ts'),
+  { stayAwake } = await import('./awake.ts'),
   { tellEnded, tellOnTheWay, training: inTraining } = await import('./listening.ts');
 const PORT = Number(process.env.PORT || 4320),
   HOME = `http://127.0.0.1:${PORT}`,
@@ -398,6 +399,7 @@ setInterval(
   () => everyone(() => void triggers.tick().catch((error: unknown) => console.error('Triggers:', messageOf(error)))),
   60_000,
 );
+setInterval(() => void stayAwake().catch((error: unknown) => console.error('Awake:', messageOf(error))), 60_000);
 
 const server = serve({ fetch: app.fetch, port: PORT, hostname: '127.0.0.1' }, () => console.log(HOME));
 const end = () => {

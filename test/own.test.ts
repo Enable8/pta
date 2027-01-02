@@ -367,7 +367,7 @@ void test('an open chat gets a change at once', async () => {
   const { tools: has } = await root.agent(BACKGROUND_CONTEXT);
   assert.deepEqual(
     has.map((t) => t.name),
-    ['read_skill'],
+    ['read_skill', 'send_message'],
   );
   team.resetRole('lead');
   await chats.refresh();
